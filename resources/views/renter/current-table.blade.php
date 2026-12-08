@@ -1,11 +1,16 @@
 <div class="tab-pane fade show" id="pills-home" role="tabpanel"
     aria-labelledby="pills-home-tab" tabindex="0">
     <div class="card card-body shadow-none" style="padding: 10px;line-height: 5px;">
-        <div class="row g-3 new_box" style="padding: 0px 30px;">
+        <div class="row g-3 new_box" style="padding: 0px 30px;line-height: normal;">
 
             @if(@$list_data)
+                @php $fgKey = null; @endphp
                 @foreach ($list_data as $key => $row)
-                <div class="col-md-6 col-lg5">
+                @if ($fgKey !== trim((string) $row->fg_floor_name))
+                    @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                    @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'first' => $loop->first])
+                @endif
+                <div class="col-md-6 col-lg5" style="line-height: 5px;">
                     <div class="card bg-lightGray card-check shadow-sm h-100">
                         <div class="card-body text-center">
                             <h5 class="card-title" style="color: black"><b>{{ @$row->room_for_rent->room->name ?? '-' }}</b></h5>
@@ -37,15 +42,7 @@
                     <th class="text-center">
                         ห้อง</th>
                     <th class="text-center">
-                        เบอร์ติดต่อ</th>
-                    <th class="text-center">
-                        ยานพาหนะ
-                    </th>
-                    <th class="text-center">
                         วันที่เข้าพัก
-                    </th>
-                    <th class="text-center">
-                        สัญญาเช่า
                     </th>
                     <th class="text-center">
                         วันสิ้นสุดสัญญาเช่า
@@ -53,47 +50,27 @@
                     <th class="text-center">
                         อายุสัญญา(เดือน)
                     </th>
-                    {{-- <th class="text-center">
-                        
-                    </th> --}}
+                    <th class="text-center">
+                        จัดการ
+                    </th>
                 </tr>
             </thead>
             <tbody>
+                @php $fgKey = null; @endphp
                 @foreach ($list_data as $key => $row)
+                    @if ($fgKey !== trim((string) $row->fg_floor_name))
+                        @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                        @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 7])
+                    @endif
                     <tr class="odd">
                         <td class="text-center">{{ $loop->iteration + (($list_data->currentPage() - 1) * $list_data->perPage()) }}</td>
                         <td class="text-left">{{ $row->prefix.' '.$row->name.' '.$row->surname }}</td>
                         <td class="text-center">{{ @$row->room_name ?? '-' }}</td>
-                        <td class="text-center">{{ $row->phone }}</td>
-                        <td class="text-center">
-                            @foreach ($row->vehicles as $vehicles)
-                            @php
-                                if ($vehicles->ref_room_id != $row->room_id){
-                                    continue;
-                                }
-                            @endphp
-                                {{ $vehicles->car_registration." ".$vehicles->detail }}
-                                <br>
-                            @endforeach
-                            
-                            {{-- {{@$row->vehicle->car_registration ?? '-'}} --}}
-                        </td>
                         <td class="text-center">
                             @if(@$row->room_for_rent->room->contract->contract_date)
                             {{ date('d/m/Y', strtotime(@$row->room_for_rent->room->contract->contract_date)) }}
                             @else
                             -
-                            @endif
-                        </td>
-                        <td class="text-center">
-                            @if(@$row->room_for_rent->occupancy->booking_type == 1)
-                                <b class="text-info">
-                                    รายวัน
-                                </b>
-                            @else
-                                <b class="text-primary">
-                                    รายเดือน
-                                </b>
                             @endif
                         </td>
                         <td class="text-center">
@@ -146,13 +123,14 @@
                             </b>
                             {{-- {{ $row->room_for_rent->room->name }} --}}
                         </td>
-                        {{-- <td class="text-center">
+                        <td class="text-center">
                             <div class="d-inline-block text-nowrap">
-                                <button class="btn btn-sm btn-icon btn-text-secondary rounded-pill waves-effect waves-light me-2">
-                                    <i class="ti ti-eye ti-md" style="color:#6f6b7d !important;"></i>
-                                </button>
+                                <a href="javascript:void(0)" onclick="showRenterDetail({{ (int) $row->room_for_rent_id }})"
+                                    class="btn btn-sm btn-label-secondary waves-effect waves-light">
+                                    <i class="ti ti-eye me-1"></i> ดูรายละเอียด
+                                </a>
                             </div>
-                        </td> --}}
+                        </td>
                     </tr>
                 @endforeach
             </tbody>

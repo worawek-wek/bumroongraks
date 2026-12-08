@@ -37,5 +37,13 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+
+        // abort(403) จาก AJAX (Perm::authorize / switchBranch) → JSON ให้ script กลาง inc_js เด้ง Swal "ไม่มีสิทธิ์"
+        $this->renderable(function (\Symfony\Component\HttpKernel\Exception\HttpException $e, $request) {
+            if ($e->getStatusCode() === 403 && ($request->ajax() || $request->wantsJson())) {
+                $msg = $e->getMessage() ?: \App\Support\Perm::message();
+                return response()->json(['message' => $msg, 'title' => 'ไม่มีสิทธิ์', 'text' => $msg, 'permission' => true], 403);
+            }
+        });
     }
 }

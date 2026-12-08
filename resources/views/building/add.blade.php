@@ -53,8 +53,8 @@
                 </div>
                 <div class="col-sm-3">
                     <label>เลือกจังหวัด</label>
-                    <select name="ref_province_id" id="select2Basic" class="select2 form-select form-select-lg">
-                        <option selected>เลือกจังหวัด</option>
+                    <select name="ref_province_id" id="select2Basic" class="select2 form-select form-select-lg" data-placeholder="เลือกจังหวัด">
+                        <option value=""></option>
                         @foreach ($province as $pro)
                             <option value="{{ $pro->id }}">{{ $pro->name_in_thai }}</option>
                         @endforeach
@@ -62,8 +62,8 @@
                 </div>
                 <div class="col-sm-3">
                     <label>เลือกอำเภอ</label>
-                    <select name="ref_district_id" id="select2District" class="select2 form-select form-select-lg">
-                        <option selected>เลือกอำเภอ</option>
+                    <select name="ref_district_id" id="select2District" class="select2 form-select form-select-lg" data-placeholder="เลือกอำเภอ">
+                        <option value=""></option>
                         @foreach ($district as $dis)
                             <option value="{{ $dis->id }}">{{ $dis->name_in_thai }}</option>
                         @endforeach
@@ -71,8 +71,8 @@
                 </div>
                 <div class="col-sm-3">
                     <label>เลือกตำบล</label>
-                    <select name="ref_subdistrict_id" id="select2Subdistrict" class="select2 form-select form-select-lg">
-                        <option selected>เลือกตำบล</option>
+                    <select name="ref_subdistrict_id" id="select2Subdistrict" class="select2 form-select form-select-lg" data-placeholder="เลือกตำบล">
+                        <option value=""></option>
                         @foreach ($subdistrict as $sub_dis)
                             <option value="{{ $sub_dis->id }}">{{ $sub_dis->name_in_thai }}</option>
                         @endforeach

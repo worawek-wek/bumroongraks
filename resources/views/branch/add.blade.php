@@ -53,8 +53,8 @@
                 </div>
                 <div class="col-sm-3">
                     <label>เลือกจังหวัด <span class="text-danger">*</span></label>
-                    <select name="ref_province_id" id="select2Basic" class="select2 form-select form-select-lg" required>
-                        <option selected>เลือกจังหวัด</option>
+                    <select name="ref_province_id" id="select2Basic" class="form-select" data-placeholder="เลือกจังหวัด" required>
+                        <option value=""></option>
                         @foreach ($province as $pro)
                             <option value="{{ $pro->id }}">{{ $pro->name_in_thai }}</option>
                         @endforeach
@@ -62,8 +62,8 @@
                 </div>
                 <div class="col-sm-3">
                     <label>เลือกอำเภอ <span class="text-danger">*</span></label>
-                    <select name="ref_district_id" id="select2District" class="select2 form-select form-select-lg" required>
-                        <option selected>เลือกอำเภอ</option>
+                    <select name="ref_district_id" id="select2District" class="form-select" data-placeholder="เลือกอำเภอ" required>
+                        <option value=""></option>
                         @foreach ($district as $dis)
                             <option value="{{ $dis->id }}">{{ $dis->name_in_thai }}</option>
                         @endforeach
@@ -71,8 +71,8 @@
                 </div>
                 <div class="col-sm-3">
                     <label>เลือกตำบล <span class="text-danger">*</span></label>
-                    <select name="ref_subdistrict_id" id="select2Subdistrict" class="select2 form-select form-select-lg" required>
-                        <option selected>เลือกตำบล</option>
+                    <select name="ref_subdistrict_id" id="select2Subdistrict" class="form-select" data-placeholder="เลือกตำบล" required>
+                        <option value=""></option>
                         @foreach ($subdistrict as $sub_dis)
                             <option value="{{ $sub_dis->id }}">{{ $sub_dis->name_in_thai }}</option>
                         @endforeach
@@ -88,8 +88,7 @@
                     <div class="leaflet-map" id="dragMap"></div>
                 </div>
                 <div class="col-sm-6">
-                    <label>เบอร์โทรติดต่อสาขา <span class="text-danger">*</span></label>
-                    <input name="phone" type="tel" class="form-control" id="" placeholder="เบอร์โทรติดต่อสาขา" pattern="^\d{9,10}$" required/>
+                    @include('partials.phone-multi-input', ['phones' => [], 'label' => 'เบอร์โทรติดต่อสาขา'])
                 </div>
                 <div class="col-sm-6">
                     <label>อีเมลติดต่อสาขา </label>
@@ -177,8 +176,8 @@
                 var provinceId = $(this).val();
                 
                 // เคลียร์ dropdown สำหรับอำเภอและตำบล
-                $('#select2District').empty().append('<option selected disabled hidden value="">เลือกอำเภอ</option>');
-                $('#select2Subdistrict').empty().append('<option selected disabled hidden value="">เลือกตำบล</option>');
+                $('#select2District').empty().append('<option value=""></option>');
+                $('#select2Subdistrict').empty().append('<option value=""></option>');
 
                 if (provinceId) {
                     $.ajax({
@@ -197,7 +196,7 @@
                 var districtId = $(this).val();
                 
                 // เคลียร์ dropdown สำหรับตำบล
-                $('#select2Subdistrict').empty().append('<option selected disabled hidden value="">เลือกตำบล</option>');
+                $('#select2Subdistrict').empty().append('<option value=""></option>');
 
                 if (districtId) {
                     $.ajax({
@@ -225,8 +224,7 @@
                 }
             });
         });
-    $('#select2District').select2();
-    $('#select2Subdistrict').select2();
+    // จังหวัด/อำเภอ/ตำบล ไม่ใช้ select2 — script กลาง address-autocomplete.js แปลงเป็นช่องพิมพ์ค้นหาให้ (เหมือนหน้าข้อมูลหอพัก)
     $('#select2Billing_date').select2();
     $('#select2Payment_end_date').select2();
     const draggableMap = L.map('dragMap').setView([13.7563, 100.5018], 12);

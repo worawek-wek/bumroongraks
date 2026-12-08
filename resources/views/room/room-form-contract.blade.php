@@ -1,7 +1,23 @@
         {{-- อันนี้แหละ หน้า สัญญาเช่า -> Form ทำสัญญา --}}
         {{-- อันนี้แหละ หน้า สัญญาเช่า -> Form ทำสัญญา --}}
         {{-- อันนี้แหละ หน้า สัญญาเช่า -> Form ทำสัญญา --}}
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+        @php
+            // "ทำสัญญาแล้วหรือยัง" — ใช้แทน room.status == 2 (ห้องเป็นมีผู้พักอาศัยตั้งแต่เช็คอิน ก่อนทำสัญญา)
+            $contract_done = $contract_done ?? (bool) optional(optional($room)->occupancy)->contract;
+
+            // ยอดค่าบริการ/ส่วนลด "ของห้องนี้" (ตั้งใน ตั้งค่า > ค่าบริการ/ส่วนลด > แก้ไขรายห้อง) — แต่ละห้องคิดไม่เท่ากันได้
+            // ห้องที่ยังไม่ได้ตั้ง → ถอยไปใช้ราคากลางของบริการ/ส่วนลดนั้น
+            $room_service_price  = \App\Models\RoomHasService::where('ref_room_id', optional($room)->id)->pluck('price', 'ref_service_id');
+            $room_discount_price = \App\Models\RoomHasDiscount::where('ref_room_id', optional($room)->id)->pluck('price', 'ref_discount_id');
+        @endphp
+        {{-- ผู้เช่าที่ฟอร์มนี้กำลังแสดงอยู่ — ให้ JS sync dropdown "เลือกข้อมูลจากผู้เช่า" ให้ตรงกัน
+             (ไม่ใส่ name เพื่อไม่ให้ชนกับ select name="ref_renter_id" ตอน submit) --}}
+        <input type="hidden" id="contract_form_renter_id" value="{{ @$contract->renter_id ?? @$contract->ref_renter_id }}">
+        {{-- ค่าตั้งต้นของการเตือน "ช่วงสัญญาทับการจองอื่น" (สคริปต์ท้ายไฟล์) --}}
+        <input type="hidden" id="contract_overlap_cfg" data-url="{{ url('check-date-rent-room/'.optional($room)->id) }}" data-exclude="{{ optional($room)->ref_occupancy_id }}">
+
+        {{-- โหลด jQuery เฉพาะตอนหน้ายังไม่มี (เช่น include ก่อน inc_js) — ห้ามโหลดซ้ำตอนเข้า modal ผ่าน AJAX (ทับ $ ของหน้า → plugin/สคริปต์กลาง inc_js เช่นแก้ select2 เลื่อนไม่ได้ ไม่ทำงาน) --}}
+        <script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></scr'+'ipt>');</script>
         <link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet" />
         <script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
         <link rel="stylesheet" href="assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.css" />
@@ -10,43 +26,62 @@
 
         <div class="col-sm-5">
             <label for="exampleFormControlInput1" class="form-label">ชื่อผู้เข้าพัก</label>
-            <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="" value="{{ @$contract->renter?->fullName() ?? $contract->fullName() }}" />
+            {{-- แสดงคำนำหน้า + ชื่อ + นามสกุล; ส่งคำนำหน้าไปแยกใน hidden เพื่อให้ฝั่งบันทึกตัดออกก่อน split ชื่อ/นามสกุล --}}
+            <input type="hidden" name="prefix" value="{{ @$contract->prefix }}">
+            <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="" value="{{ trim((@$contract->prefix ? $contract->prefix.' ' : '').(@$contract->full_name ?? '')) }}" />
         </div>
         <div class="col-sm-7">
             <label for="exampleFormControlInput2" class="form-label">ที่อยู่ผู้เข้าพัก</label>
-            <input type="text" name="address" class="form-control" id="exampleFormControlInput2" placeholder="" value="{{ @$contract->contracts_address ?? $contract->fullThaiAddress() }}" />
+            <input type="text" name="address" class="form-control" id="exampleFormControlInput2" placeholder="" value="{{ @$contract->contracts_address ?? optional($contract)->fullThaiAddress() }}" />
         </div>
         <div class="col-sm-6">
             <label for="exampleFormControlInput3" class="form-label">เบอร์โทรผู้เข้าพัก</label>
             <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="" value="{{ @$contract->phone }}" />
         </div>
         <div class="col-sm-6">
-            <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชนผู้เข้าพัก</label>
+            <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน/Passport ผู้เข้าพัก</label>
             <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="" value="{{ @$contract->id_card_number }}" />
         </div>
         <div class="col-sm-6">
-            <label for="contract_date" class="form-label">วันที่ทำสัญญา</label>
-            <input type="text" name="contract_date" class="form-control" placeholder="" id="contract_date" required autocomplete="off" value="{{ @$contract->contract_date != '' ? date('d/m/Y', strtotime($contract->contract_date)) : date('d/m/Y', strtotime(@$contract->start_stay_date)); }}"/>
+            @include('room.partials.id-card-image-field', [
+                'renter_image' => @$contract->id_card_image,
+                'uid' => 'contract',
+            ])
         </div>
-        <div class="col-sm-6">
-            <label class="form-label">ระยะเวลาสัญญา(เดือน)</label>
-            <input type="number" name="period" class="form-control" placeholder="" value="{{ @$contract->period }}" required id="period"/>
-        </div>
-        <div class="col-sm-6">
-            <label for="contract_end_date" class="form-label">วันที่สิ้นสุดสัญญา </label>
-            <input type="text" name="contract_end_date" class="form-control" placeholder="" id="contract_end_date" required autocomplete="off" value="{{ date('d/m/Y', strtotime(@$contract->end_stay_date ?? @$contract->contract_end_date)) }}"/>
+        @php $isDaily = optional(optional($room)->occupancy)->booking_type == 1; @endphp
+        <div class="col-sm-12">
+            <div class="row g-2">
+                <div class="col-sm-4">
+                    <label for="contract_date" class="form-label">วันที่ทำสัญญา</label>
+                    <input type="text" name="contract_date" class="form-control" placeholder="" id="contract_date" required autocomplete="off" value="{{ @$contract->contract_date != '' ? date('d/m/Y', strtotime($contract->contract_date)) : date('d/m/Y', strtotime(@$contract->start_stay_date)); }}"/>
+                </div>
+                <div class="col-sm-4">
+                    <label for="period" class="form-label">ระยะเวลาสัญญา({{ $isDaily ? 'วัน' : 'เดือน' }})</label>
+                    <input type="number" name="period" class="form-control" placeholder="" value="{{ @$contract->period }}" required id="period"/>
+                </div>
+                <div class="col-sm-4">
+                    <label for="contract_end_date" class="form-label">วันที่สิ้นสุดสัญญา </label>
+                    <input type="text" name="contract_end_date" class="form-control" placeholder="" id="contract_end_date" required autocomplete="off" value="{{ date('d/m/Y', strtotime(@$contract->end_stay_date ?? @$contract->contract_end_date)) }}"/>
+                </div>
+            </div>
         </div>
         <div></div>
-        @if (@$room->status != 2)
+        @if (!$contract_done)
         <table class="table table-detail table-bordered mb-4" id="discount-table">
             <tbody>
-                <tr>
-                    <td>ค่าเช่าห้อง (Room rate)</td>
-                    <td class="text-end" width="18%">
-                        {{ number_format($room->rent) }}
-                        <input type="hidden" id="room-rent" value="{{ $room->rent }}">
-                    </td>
-                </tr>
+                {{-- ค่าเช่าแยกตามรายการในหน้าตั้งค่าค่าเช่าห้อง (ค่าเช่าห้อง + รายการค่าเช่าของสาขา) --}}
+                @foreach ($room->rent_breakdown as $rent_row)
+                    <tr>
+                        <td>{{ $rent_row['name'] }}{{ $loop->first ? ' (Room rate)' : '' }}</td>
+                        <td class="text-end" width="18%">
+                            {{ number_format($rent_row['price']) }}
+                            @if ($loop->first)
+                                {{-- ยอดรวมค่าเช่าทั้งหมด ใช้คำนวณยอดรวมของฟอร์ม --}}
+                                <input type="hidden" id="room-rent" value="{{ $room->monthly_rent }}">
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
         
                 <tr>
                     <td class="align-top">
@@ -83,7 +118,7 @@
                                         type="number" 
                                         class="form-control text-end" 
                                         id="service_price_{{ $ser2->id }}" 
-                                        value="{{ (int) $ser2->price }}" 
+                                        value="{{ (float) ($room_service_price[$ser2->id] ?? $ser2->price) }}"
                                         oninput="calculateTotal()"
                                         readonly
                                     >
@@ -126,7 +161,7 @@
                                         type="number" 
                                         class="form-control text-end" 
                                         id="discount_price_{{ $dis2->id }}" 
-                                        value="{{ (int) $dis2->price }}" 
+                                        value="{{ (float) ($room_discount_price[$dis2->id] ?? $dis2->price) }}"
                                         oninput="calculateTotal()"
                                         readonly
                                     >
@@ -216,7 +251,8 @@
             </button>
         </div>
         <div></div>
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+{{-- ห้ามโหลด jQuery ซ้ำใน partial นี้ (ถูกโหลดด้วย AJAX เข้า modal ผังห้อง) — เดิมมี <script src="jquery-3.6.0"> ทับ window.$ ของหน้า
+     ทำให้ plugin (select2/datepicker) หาย → script ของแท็บสัญญาที่โหลดทีหลังพังที่ .select2() → เลือกโอนเงินแล้วช่องแนบสลิปไม่ขึ้นจนกว่าจะรีเฟรช --}}
 <script>
   $(document).ready(function () {
     let depositIndex = 1;
@@ -321,13 +357,21 @@
         @endif
 
         <div></div>
+        <div class="col-sm-12">
+            <div class="form-check">
+                <input type="hidden" name="contract[1][use_start_living_meter]" value="0" />
+                <input type="checkbox" class="form-check-input" id="use_start_living_meter" name="contract[1][use_start_living_meter]" value="1" {{ (int) (@$contract->use_start_living_meter ?? 1) === 1 ? 'checked' : '' }} />
+                <label class="form-check-label" for="use_start_living_meter">ใช้เลขมิเตอร์แรกเข้าในการคำนวณบิล</label>
+                <small class="text-muted d-block">ติ๊ก = ใช้เลขมิเตอร์(เข้าพัก)ด้านล่างเป็นเลขตั้งต้น • ไม่ติ๊ก = ใช้เลขมิเตอร์ปัจจุบันของห้อง (เลขสุดท้ายของผู้เช่าคนก่อน)</small>
+            </div>
+        </div>
         <div class="col-sm-6">
             <label for="water_meter_start_living" class="form-label">เลขมิเตอร์น้ำประปา(เข้าพัก)*</label>
-            <input type="number" name="contract[1][water_meter_start_living]" class="form-control" id="water_meter_start_living" placeholder="" value="{{ (int) @$contract->water_meter_start_living ?? (int) $meter->water_unit }}" step="1" min="0" />
+            <input type="number" name="contract[1][water_meter_start_living]" class="form-control" id="water_meter_start_living" placeholder="" value="{{ (int) (@$contract->water_meter_start_living ?? $meter->water_unit) }}" step="1" min="0" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
         </div>
         <div class="col-sm-6">
             <label for="electricity_meter_start_living" class="form-label">เลขมิเตอร์ค่าไฟ(เข้าพัก)*</label>
-            <input type="number" name="contract[1][electricity_meter_start_living]" class="form-control" placeholder="" required value="{{ (int) @$contract->electricity_meter_start_living ?? (int) $meter->electricity_unit }}" step="1" min="0" />
+            <input type="number" name="contract[1][electricity_meter_start_living]" class="form-control" id="electricity_meter_start_living" placeholder="" required value="{{ (int) (@$contract->electricity_meter_start_living ?? $meter->electricity_unit) }}" step="1" min="0" oninput="this.value=this.value.replace(/[^0-9]/g,'')" />
         </div>
         <div class="col-sm-12">
             <label for="" class="form-label">หมายเหตุ</label>
@@ -337,28 +381,40 @@
 <!-- JavaScript คำนวณรวม -->
 <script>
     // คำนวณวันที่เริ่มต้นเมื่อเอกสารโหลดเสร็จ
-    updateContractDateTo();
+    if (typeof updateContractDateTo === 'function') { updateContractDateTo(); }
 
     function initContractFormScript() {
-        const contractDateField = $('#contract_date');
-        const periodField = $('#period');
-        const contractDateToField = $('#contract_end_date');
+        // หน้า check-in-detail include ฟอร์มนี้ก่อน inc_js → ฟอร์มโหลด jQuery (CDN) ของตัวเอง แล้วผูกปฏิทินไว้กับ jQuery ตัวนั้น
+        // จากนั้น inc_js โหลด jQuery ใหม่ทับ $ → ถ้าใช้ $ ปัจจุบัน จะมองไม่เห็นปฏิทิน (data/event อยู่คนละตัว)
+        // = เลือกวันจากปฏิทินแล้วไม่คำนวณ และ sync ปฏิทินวันสิ้นสุดไม่ได้ → ใช้ jQuery ตัวที่ init ปฏิทิน (contractDpJq)
+        const jq = window.contractDpJq || $;
+        const contractDateField = jq('#contract_date');
+        const periodField = jq('#period');
+        const contractDateToField = jq('#contract_end_date');
 
         // ใช้ on('input') เพื่อให้ตอบสนองทันทีที่พิมพ์
-        contractDateField.on('input', updateContractDateTo);
-        periodField.on('input', updateContractDateTo);
+        // เลือกวันจากปฏิทินยิง change/changeDate ไม่ใช่ input → ต้องดักด้วย ไม่งั้นแก้วันที่เริ่มสัญญาแล้ววันสิ้นสุดไม่ตาม
+        // namespace .calcEnd + off ก่อน กันผูกซ้ำเมื่อ initContractFormScript ถูกเรียกหลายรอบ
+        contractDateField.off('.calcEnd').on('input.calcEnd change.calcEnd changeDate.calcEnd', updateContractDateTo);
+        periodField.off('.calcEnd').on('input.calcEnd change.calcEnd', updateContractDateTo);
 
         function updateContractDateTo() {
             const contractDate = contractDateField.val();
-            const periodMonths = parseInt(periodField.val(), 10);
+            const periodVal = parseInt(periodField.val(), 10);
+            const isDaily = {{ $isDaily ? 'true' : 'false' }};
 
-            if (contractDate && periodMonths && !isNaN(periodMonths)) {
+            if (contractDate && periodVal && !isNaN(periodVal)) {
                 const dateParts = contractDate.split('/');
                 const contractDateObject = new Date(dateParts[2], dateParts[1] - 1, dateParts[0]);
 
-                // ✅ บวกเดือนตาม period (เดือนชนเดือน)
                 const endDateObject = new Date(contractDateObject);
-                endDateObject.setMonth(endDateObject.getMonth() + periodMonths);
+                if (isDaily) {
+                    // ✅ รายวัน: วันสิ้นสุด = วันเริ่ม + (จำนวนวัน - 1) ตามสูตรระบบ
+                    endDateObject.setDate(endDateObject.getDate() + (periodVal - 1));
+                } else {
+                    // ✅ รายเดือน: บวกตามจำนวนเดือน (เดือนชนเดือน)
+                    endDateObject.setMonth(endDateObject.getMonth() + periodVal);
+                }
 
                 // 🔧 ปรับให้ "วันก่อนหน้า" ถ้าต้องการให้นับสิ้นสุดก่อนวันเริ่ม 1 วัน
                 // endDateObject.setDate(endDateObject.getDate() - 1);
@@ -369,6 +425,11 @@
                 const year = endDateObject.getFullYear();
 
                 contractDateToField.val(`${day}/${month}/${year}`);
+                // sync ปฏิทินให้เปิดมาที่วันที่คำนวณ (val() อย่างเดียวปฏิทินยังจำวันนี้)
+                // update แบบไม่ส่ง argument ไม่ยิง change → ไม่วนกลับมาคำนวณซ้ำ
+                if (contractDateToField.data('datepicker')) {
+                    contractDateToField.datepicker('update');
+                }
             }
         }
 
@@ -377,6 +438,46 @@
 
 </script>
 
+<script>
+    // เตือนทันทีเมื่อช่วงสัญญาทับการจองอื่นของห้อง (เช่นมีจองซ้อนรออยู่) — server เช็คซ้ำตอนบันทึก (insert/update_contract)
+    // partial นี้ถูกโหลดซ้ำผ่าน AJAX และโหลด jQuery ใหม่ทุกรอบ → $(document).off() ของ jQuery ตัวใหม่ลบ handler ของตัวเก่าไม่ได้ (เคยเด้งซ้ำ 4 ครั้ง)
+    // จึง bind ด้วย native listener "ครั้งเดียวต่อหน้า" (ธง window) แล้วอ่านห้อง/การเข้าพักจาก #contract_overlap_cfg ของฟอร์มล่าสุด
+    window.contractOverlapState = window.contractOverlapState || { timer: null, lastKey: '' };
+    window.contractOverlapState.lastKey = ''; // ฟอร์มเพิ่งโหลดใหม่ → เริ่มนับใหม่
+    if (!window.contractOverlapBound) {
+        window.contractOverlapBound = true;
+        var contractOverlapIds = ['contract_date', 'period', 'contract_end_date'];
+        var onContractDateChange = window.contractOverlapOnChange = function (e) {
+            if (!e.target || contractOverlapIds.indexOf(e.target.id) === -1) return;
+            var st = window.contractOverlapState;
+            clearTimeout(st.timer);
+            st.timer = setTimeout(function () { // รอให้ updateContractDateTo คำนวณวันสิ้นสุดก่อน
+                var cfg = document.getElementById('contract_overlap_cfg');
+                var start = (document.getElementById('contract_date') || {}).value;
+                var end = (document.getElementById('contract_end_date') || {}).value;
+                if (!cfg || !start || !end) return;
+                var key = cfg.dataset.url + '|' + start + '|' + end;
+                if (key === st.lastKey) return; // ช่วงเดิม ไม่ต้องเตือนซ้ำ
+                st.lastKey = key;
+                var q = new URLSearchParams({ start_date: start, end_date: end, exclude_occupancy_id: cfg.dataset.exclude || '' });
+                fetch(cfg.dataset.url + '?' + q.toString(), { headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } })
+                    .then(function (r) { return r.json(); })
+                    .then(function (res) {
+                        if (res && res.status === false) {
+                            Swal.fire({ title: 'ช่วงสัญญาทับการจองอื่น', html: res.message, icon: 'warning' });
+                        }
+                    })
+                    .catch(function () {});
+            }, 600);
+        };
+        document.addEventListener('input', onContractDateChange);
+        document.addEventListener('change', onContractDateChange);
+    }
+    // datepicker ยิง change ผ่าน jQuery (ไม่ถึง native listener) — bind ซ้ำได้ไม่เป็นไร เพราะ timer ใช้ร่วมกัน (debounce เหลือครั้งเดียว)
+    $(document).off('change.contractOverlap').on('change.contractOverlap', '#contract_date, #contract_end_date', function (e) {
+        window.contractOverlapOnChange(e);
+    });
+</script>
 <script>
     $('#deduction_booking_date').datepicker({
         format: 'dd/mm/yyyy', // กำหนดรูปแบบวันที่
@@ -390,4 +491,28 @@
             autoclose: true,      // ปิด datepicker เมื่อเลือกวันที่
             todayHighlight: true  // ไฮไลต์วันที่ปัจจุบัน
         });
+    $('#contract_end_date').datepicker({
+            format: 'dd/mm/yyyy', // กำหนดรูปแบบวันที่
+            autoclose: true,      // ปิด datepicker เมื่อเลือกวันที่
+            todayHighlight: true  // ไฮไลต์วันที่ปัจจุบัน
+        });
+    // จำ jQuery ตัวที่ผูกปฏิทินไว้ — initContractFormScript ใช้ตัวนี้ (inc_js อาจโหลด jQuery ใหม่ทับ $ ภายหลัง)
+    window.contractDpJq = jQuery;
+    // ค่าที่คำนวณไว้ก่อน init ปฏิทิน → sync ให้ปฏิทินเปิดมาที่วันที่นั้น
+    $('#contract_date, #contract_end_date').datepicker('update');
+</script>
+<script>
+    // ซ่อน/แสดงช่องกรอกเลขมิเตอร์แรกเข้า ตามการติ๊ก "ใช้เลขมิเตอร์แรกเข้าในการคำนวณบิล"
+    // ไม่ติ๊ก = ระบบใช้เลขมิเตอร์ย้ายออกของผู้เช่าคนก่อน ไม่ได้ใช้เลขที่กรอก → ซ่อนช่องไว้ (disable กัน required บล็อก)
+    (function () {
+        function toggleStartLivingMeterFields() {
+            var checked = $('#use_start_living_meter').is(':checked');
+            var $fields = $('#water_meter_start_living, #electricity_meter_start_living');
+            $fields.prop('disabled', !checked);
+            $fields.closest('.col-sm-6').toggle(checked);
+        }
+        $(document).off('change.startLivingMeter', '#use_start_living_meter')
+                   .on('change.startLivingMeter', '#use_start_living_meter', toggleStartLivingMeterFields);
+        toggleStartLivingMeterFields(); // ตั้งสถานะเริ่มต้นตอนโหลดฟอร์ม
+    })();
 </script>

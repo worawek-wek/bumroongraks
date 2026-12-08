@@ -34,6 +34,7 @@
             text-align: center;
         }
     </style>
+@include('partials.report-pdf-heading', ['reportTitle' => 'ภาพรวม'])
 <table
     class="datatables-products table table-bordered dataTable no-footer dtr-column"
     id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info"
@@ -71,21 +72,21 @@
                 <td class="  control" tabindex="0" style="display: none;">
                 </td>
                 <td class="sorting_1">{{ $row->room_name }}</td>
-                <td><span class="text-truncate">{{ number_format($row->invoice->payment_rent_room->price ?? 0) }}</span>
+                <td><span class="text-truncate">{{ number_format($row->rent) }}</span>
                 </td>
-                <td><span>{{ number_format($row->water_amount) }}</span></td>
-                <td><span>{{ number_format($row->electricity_amount) }}</span></td>
-                <td><span>{{ number_format($row->invoice->payment_car_parking_fee->price ?? 0) }}</span></td>
-                <td><span>{{ number_format($row->invoice->payment_motorcycle_parking_fee->price ?? 0) }}</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
+                <td><span>{{ number_format($row->water) }}</span></td>
+                <td><span>{{ number_format($row->electricity) }}</span></td>
+                <td><span>{{ number_format($row->car_parking) }}</span></td>
+                <td><span>{{ number_format($row->motorcycle_parking) }}</span></td>
+                <td><span>{{ number_format($row->common_fee) }}</span></td>
+                <td><span>{{ number_format($row->electricity_over) }}</span></td>
+                <td><span>{{ number_format($row->booking) }}</span></td>
+                <td><span>{{ number_format($row->booking_refund) }}</span></td>
+                <td><span>{{ number_format($row->deposit) }}</span></td>
+                <td><span>{{ number_format($row->booking_deducted) }}</span></td>
+                <td><span>{{ number_format($row->move_out_water) }}</span></td>
+                <td><span>{{ number_format($row->move_out_electricity) }}</span></td>
+                <td><span>{{ number_format($row->deposit_refund) }}</span></td>
             </tr>
             
         @empty

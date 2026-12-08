@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -75,10 +75,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -91,6 +90,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -102,7 +102,7 @@
                                             <div class="col-sm-12">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-sitemap text-main ti-xl" style="margin-right: 10px;"></i>
-                                                    เลือกรอบบิล
+                                                    บิลค่าเช่า
                                                 </h4>
                                             </div>
                                         </div>
@@ -214,13 +214,13 @@
                                                 </div>
                                     </div>
                                     <div class="row border-top mt-3 border-light p-3">
-                                            <div class="col-md-2" style="padding-right: unset !important;">
+                                            {{-- <div class="col-md-2" style="padding-right: unset !important;">
                                                 <select onchange='loadData("{{$page_url}}/datatable")' name="booking_type" id="selectpickerBuilding" class="select2 form-select p_search" data-style="btn-default">
                                                         <option value="all">ทั้งหมด</option>
                                                         <option value="1">รายวัน</option>
                                                         <option value="2">รายเดือน</option>
                                                 </select>
-                                            </div>
+                                            </div> --}}
                                             <div class="col-md-2" style="padding-right: unset !important;">
                                                 <select onchange='loadData("{{$page_url}}/datatable")' name="building" id="selectpickerBuilding" class="select2 form-select form-select-lg p_search" data-style="btn-default">
                                                         <option value="all">ทุกตึก</option>
@@ -231,14 +231,15 @@
                                             </div>
                                             <!-- Group -->
                                             <div class="col-md-2" style="padding-right: unset !important;">
-                                            <select onchange='loadData("{{$page_url}}/datatable")' name="floor" id="selectpickerFloor" class="select2 form-select form-select-lg p_search" data-style="btn-default">
+                                            {{-- ชั้นเลือกได้หลังเลือกตึก (โหลดชั้นของตึกนั้นผ่าน /get-floors — ดู script ท้ายหน้า) --}}
+                                            <select onchange='loadData("{{$page_url}}/datatable")' name="floor" id="selectpickerFloor" class="select2 form-select form-select-lg p_search" data-style="btn-default" disabled>
                                                     <option value="all">ทุกชั้น</option>
                                                     @foreach ($floors as $f)
                                                         <option value="{{ $f->id }}">{{ $f->name }}</option>
                                                     @endforeach
                                             </select>
                                             </div>
-                                            <div class="col-md-6 text-end" style="padding-right: unset !important;">
+                                            <div class="col-md-8 d-flex gap-2 justify-content-end align-items-start flex-wrap flex-lg-nowrap bill-action-btns" style="padding-right: unset !important;">
                                                 {{-- <button
                                                         class="btn btn-success buttons-collection  btn-info waves-effect waves-light d-write change_status_all_check"
                                                         tabindex="0" aria-controls="DataTables_Table_0"
@@ -249,8 +250,8 @@
                                                     <span><i class="ti ti-send"></i> ชำระเงิน</span>
                                                 </button> --}}
                                                 
-                                                @if(Auth::user()->user_has_branch->position->id == 1)
-                                                        <button class="btn btn-danger buttons-collection waves-effect waves-light"
+                                                @if(Auth::user()->isOwner())
+                                                        <button class="btn btn-danger buttons-collection waves-effect waves-light text-nowrap"
                                                                 type="button"
                                                                 onclick="cancel_bill()"
                                                                 >
@@ -259,7 +260,7 @@
                                                 @endif
                                                 <button 
                                                         style="padding-right: 14px;padding-left: 14px;"
-                                                        class="btn btn-success buttons-collection btn-warning waves-effect waves-light me-2 d-write"
+                                                        class="btn btn-success buttons-collection btn-warning waves-effect waves-light text-nowrap d-write"
                                                         tabindex="0" aria-controls="DataTables_Table_0"
                                                         type="button" aria-haspopup="dialog"
                                                         aria-expanded="false"
@@ -269,7 +270,7 @@
                                                 </button>
                                                 <button
                                                         style="padding-right: 14px;padding-left: 14px;"
-                                                        class="btn btn-success buttons-collection btn-primary waves-effect waves-light me-2 d-write"
+                                                        class="btn btn-success buttons-collection btn-primary waves-effect waves-light text-nowrap d-write"
                                                         tabindex="0" aria-controls="DataTables_Table_0"
                                                         type="button" aria-haspopup="dialog"
                                                         aria-expanded="false"
@@ -281,7 +282,7 @@
                                                 </button>
                                                 <button
                                                         style="padding-right: 14px;padding-left: 14px;"
-                                                        class="btn btn-success buttons-collection btn-danger waves-effect waves-light me-2 d-write"
+                                                        class="btn btn-success buttons-collection btn-danger waves-effect waves-light text-nowrap d-write"
                                                         tabindex="0" aria-controls="DataTables_Table_0"
                                                         type="button" aria-haspopup="dialog"
                                                         aria-expanded="false"
@@ -297,15 +298,14 @@
                                             <div class="d-flex align-items-center mb-2 mb-md-0">
                                                 <label class="">Show</label>
                                                 <select onchange='loadData("{{$page_url}}/datatable")' name="limit" class="form-select ms-2 me-2 p_search" style="width:100px">
-                                                    <option value="10">10</option>
                                                     <option value="50">50</option>
                                                     <option value="100">100</option>
-                                                    <option value="150">150</option>
+                                                    <option value="500">500</option>
                                                 </select>
                                                 <ul class="nav nav-pills" id="pills-tablayout" role="tablist">
                                                     <li class="nav-item me-1" role="presentation">
                                                         <button type="button" onclick="ch_div('pills-home')"
-                                                            class="btn btn-icon btn-sm btn-label-secondary waves-effect"
+                                                            class="btn btn-icon btn-sm btn-label-secondary waves-effect active"
                                                             id="pills-home-tab" data-bs-toggle="pill"
                                                             data-bs-target="#pills-home" type="button" role="tab"
                                                             aria-controls="pills-home" aria-selected="true">
@@ -314,7 +314,7 @@
                                                     </li>
                                                     <li class="nav-item" role="presentation">
                                                         <button type="button" onclick="ch_div('pills-profile')"
-                                                            class="btn btn-icon btn-sm btn-label-secondary waves-effect active"
+                                                            class="btn btn-icon btn-sm btn-label-secondary waves-effect"
                                                             data-bs-toggle="pill" data-bs-target="#pills-profile"
                                                             type="button" role="tab" aria-controls="pills-profile"
                                                             aria-selected="false">
@@ -366,8 +366,8 @@
         <div class="drag-target"></div>
     </div>
     <!--set rent Modal -->
-    <div class="modal fade modalHeadDecor" id="invoice" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+    <div class="modal fade modalHeadDecor" id="invoice" tabindex="-1" aria-hidden="true" data-bs-focus="false">
+        <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
             <div class="modal-content rounded-0" id="viewInvoice">
                 
             </div>
@@ -562,6 +562,7 @@
             $.ajax({
                 type: "GET",
                 url: "{{ $page_url }}/"+id,
+                cache: false, // กันเบราว์เซอร์คืน HTML เดิม ให้ดึงรายละเอียดบิลสดเสมอ
                 success: function(data) {
                     $("#viewInvoice").html(data);
                 }
@@ -707,8 +708,29 @@
         var page = "{{$page_url}}/datatable";
         var searchData = {};
         loadData(page);
+
+        // เลือกตึก → รีเซ็ตชั้นเป็น "ทุกชั้น" แล้วโหลดเฉพาะชั้นของตึกนั้น (เหมือนผังห้อง room/index)
+        $('#selectpickerBuilding').on('change', function() {
+            var building = $(this).val();
+            var $floor = $('#selectpickerFloor');
+            var hadFloor = $floor.val() && $floor.val() != 'all';
+            $floor.empty().append('<option value="all">ทุกชั้น</option>').prop('disabled', true);
+            // onchange ของตึกยิง loadData ไปก่อนแล้วโดยยังติดชั้นเดิม (ของตึกเก่า) → โหลดใหม่ด้วย "ทุกชั้น"
+            if (hadFloor) { loadData(page); }
+            if (!building || building == 'all') { return; }
+            $.ajax({
+                url: '/get-floors/' + building,
+                type: 'GET',
+                success: function(data) {
+                    $floor.prop('disabled', false);
+                    data.forEach(function(floor) {
+                        $floor.append($('<option>').val(floor.id).text(floor.name));
+                    });
+                }
+            });
+        });
         
-        var ch = "pills-profile";
+        var ch = "pills-home"; // ค่าเริ่มต้นแสดงแบบ Box
         function ch_div(id_ch){
             ch = id_ch;
         }

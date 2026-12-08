@@ -57,7 +57,7 @@ class ExportExcelController extends Controller
                 ,"สถานะ"
             ];		
         
-        $results = User::orderBy('deleted_at','ASC');
+        $results = User::with(['branch', 'position'])->orderBy('deleted_at','ASC'); // eager load กัน N+1 (เดิม branch / position ยิง query ทีละแถว)
 
         if($request->ref_branch_id != "null"){
             $results = $results->where('ref_branch_id', $request->ref_branch_id);
@@ -95,7 +95,12 @@ class ExportExcelController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
 
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save('upload/export_excel/ข้อมูลพนักงาน'.date('d-m-Y').'.xlsx');
         return redirect('upload/export_excel/ข้อมูลพนักงาน'.date('d-m-Y').'.xlsx');
@@ -235,7 +240,12 @@ class ExportExcelController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
 
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save('upload/export_excel/ข้อมูลการลา-'.date('d-m-Y').'.xlsx');
         return redirect('upload/export_excel/ข้อมูลการลา-'.date('d-m-Y').'.xlsx');
@@ -262,7 +272,7 @@ class ExportExcelController extends Controller
             $limit = $request['limit'];
         }
 
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
 
         $data['list_data'] = $results->appends(request()->query());
         $data['query'] = request()->query();

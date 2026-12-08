@@ -18,7 +18,12 @@
                 </tr>
             </thead>
             <tbody>
+                @php $fgKey = null; @endphp
                 @foreach ($list_data as $key => $row)
+                    @if ($fgKey !== trim((string) $row->fg_floor_name))
+                        @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                        @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 4])
+                    @endif
                     <tr class="odd">
                         <td class="text-center" style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#editModal" onclick="view({{ $row->id }})">
                             {{ $loop->iteration + (($list_data->currentPage() - 1) * $list_data->perPage()) }}

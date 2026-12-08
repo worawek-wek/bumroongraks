@@ -67,10 +67,7 @@
                 <div class="mb-3" style="border: 1px solid #dbdade;padding: 15px 2px;">
                     <div class="d-flex">
                         <div class="flex-grow-1 ms-3">
-                        <b class="text-black">รายละเอียดหัวบิล</b> <br>
-                            {{ $invoice->room_for_rent->renter->prefix.' '.$invoice->room_for_rent->renter->name.' '.$invoice->room_for_rent->renter->surname }} <br>
-                            เลขประจำตัวผู้เสียภาษี {{ $invoice->room_for_rent->renter->id_card_number }} <br>
-                            โทร {{ $invoice->room_for_rent->renter->phone }}
+                        @include('partials.bill-head', ['doc' => $invoice])
                         </div>
                     </div>
                 </div>
@@ -78,7 +75,7 @@
                     <thead>
                         <tr>
                             <th>รายการ</th>
-                            <th>จำนวนเงิน (บาท)</th>
+                            <th class="text-end">จำนวนเงิน (บาท)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -138,7 +135,7 @@
                         <tr>
                             <th>รวม</th>
                             <th class="text-end mb-0 fw-bold total-price">
-                                {{ number_format($invoice->room_for_rent->room->rent + $invoice->water_amount+$invoice->electricity_amount) }}
+                                {{ number_format($invoice->room_for_rent->room->monthly_rent + $invoice->water_amount+$invoice->electricity_amount) }}
                             </th>
                         </tr>
                     </tfoot>

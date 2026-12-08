@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
         @include('layout/inc_header')
@@ -34,10 +34,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -50,6 +49,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -89,8 +89,8 @@
                                                 </div>
                                                 <div class="col-sm-3">
                                                     <label>เลือกจังหวัด <span class="text-danger">*</span></label>
-                                                    <select name="ref_province_id" id="select2Basic" class="select2 form-select form-select-lg" required>
-                                                        <option selected>เลือกจังหวัด</option>
+                                                    <select name="ref_province_id" id="select2Basic" class="form-select" data-placeholder="เลือกจังหวัด" required>
+                                                        <option value=""></option>
                                                         @foreach ($province as $pro)
                                                             <option @if ($pro->id == $branch->ref_province_id)
                                                                 selected
@@ -100,8 +100,8 @@
                                                 </div>
                                                 <div class="col-sm-3">
                                                     <label>เลือกอำเภอ <span class="text-danger">*</span></label>
-                                                    <select name="ref_district_id" id="select2District" class="select2 form-select form-select-lg" required>
-                                                        <option selected>เลือกอำเภอ</option>
+                                                    <select name="ref_district_id" id="select2District" class="form-select" data-placeholder="เลือกอำเภอ" required>
+                                                        <option value=""></option>
                                                         @foreach ($district as $dis)
                                                             <option @if ($dis->id == $branch->ref_district_id)
                                                                 selected
@@ -111,8 +111,8 @@
                                                 </div>
                                                 <div class="col-sm-3">
                                                     <label>เลือกตำบล <span class="text-danger">*</span></label>
-                                                    <select name="ref_subdistrict_id" id="select2Subdistrict" class="select2 form-select form-select-lg" required>
-                                                        <option selected>เลือกตำบล</option>
+                                                    <select name="ref_subdistrict_id" id="select2Subdistrict" class="form-select" data-placeholder="เลือกตำบล" required>
+                                                        <option value=""></option>
                                                         @foreach ($subdistrict as $sub_dis)
                                                             <option @if ($sub_dis->id == $branch->ref_subdistrict_id)
                                                                 selected
@@ -132,10 +132,7 @@
                                                     <div class="leaflet-map" id="dragMap"></div>
                                                 </div>
                                                 <div class="col-sm-6">
-                                                    <label for="" class="form-label">เบอร์โทรติดต่อหอพัก<span
-                                                            class="text-danger">*</span></label>
-                                                    <input type="tel" name="phone" class="form-control" id="" placeholder=""  pattern="^\d{9,10}$"
-                                                    value="{{ $branch->phone }}" required />
+                                                    @include('partials.phone-multi-input', ['phones' => $branch->phone_list, 'label' => 'เบอร์โทรติดต่อหอพัก'])
                                                 </div>
                                                 <div class="col-sm-6">
                                                     <label for="" class="form-label">อีเมลติดต่อหอพัก </label>
@@ -245,8 +242,8 @@
                 var provinceId = $(this).val();
                 
                 // เคลียร์ dropdown สำหรับอำเภอและตำบล
-                $('#select2District').empty().append('<option selected disabled hidden value="">เลือกอำเภอ</option>');
-                $('#select2Subdistrict').empty().append('<option selected disabled hidden value="">เลือกตำบล</option>');
+                $('#select2District').empty().append('<option value=""></option>');
+                $('#select2Subdistrict').empty().append('<option value=""></option>');
 
                 if (provinceId) {
                     $.ajax({
@@ -265,7 +262,7 @@
                 var districtId = $(this).val();
                 
                 // เคลียร์ dropdown สำหรับตำบล
-                $('#select2Subdistrict').empty().append('<option selected disabled hidden value="">เลือกตำบล</option>');
+                $('#select2Subdistrict').empty().append('<option value=""></option>');
 
                 if (districtId) {
                     $.ajax({

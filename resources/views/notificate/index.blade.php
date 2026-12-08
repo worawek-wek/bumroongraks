@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -18,6 +18,41 @@
 }
 .modalHeadDecor .modal-header {
     padding: 0;
+}
+.noti-type-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border: 1.5px solid var(--tab-color);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--tab-color);
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .15s ease;
+}
+.noti-type-tab:hover {
+    background: color-mix(in srgb, var(--tab-color) 10%, #fff);
+}
+.noti-type-tab.active {
+    background: var(--tab-color);
+    color: #fff;
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--tab-color) 40%, transparent);
+}
+.noti-type-count {
+    min-width: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 20px;
+    text-align: center;
+    background: color-mix(in srgb, var(--tab-color) 15%, #fff);
+    color: var(--tab-color);
+}
+.noti-type-tab.active .noti-type-count {
+    background: rgba(255,255,255,.25);
+    color: #fff;
 }
 
 .modalHeadDecor .modal-title {
@@ -42,10 +77,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -58,6 +92,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -69,7 +104,7 @@
                                             <div class="col-sm-12">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-copy text-main ti-md me-2"></i>
-                                                    สรุปการแจ้ง
+                                                    การแจ้ง
                                                 </h4>
                                             </div>
                                             <div class="col-sm-12">
@@ -90,6 +125,31 @@
                                     </div>
                                     
                                     <div class="card-body">
+                                        {{-- แท็บประเภทการแจ้ง — กดแล้วกรองตารางตามประเภท (ค่าเก็บใน hidden noti_type ส่งไปกับ loadData) --}}
+                                        <input type="hidden" name="noti_type" class="p_search" value="">
+                                        <div class="noti-type-tabs d-flex flex-wrap gap-2 px-3 pt-3">
+                                            <button type="button" class="noti-type-tab active" data-type="" style="--tab-color: #54BAB9;">
+                                                <i class="ti ti-list"></i> ทั้งหมด
+                                                <span class="noti-type-count">{{ $type_counts->sum() }}</span>
+                                            </button>
+                                            @foreach (\App\Models\Notificate::allowedTypeList() as $nt_value => $nt)
+                                                <button type="button" class="noti-type-tab" data-type="{{ $nt_value }}" style="--tab-color: {{ $nt['color'] }};">
+                                                    @include('partials.notificate-icon', ['type' => $nt_value])
+                                                    {{ $nt['label'] }}
+                                                    <span class="noti-type-count">{{ $type_counts[$nt_value] ?? 0 }}</span>
+                                                </button>
+                                            @endforeach
+                                        </div>
+                                        {{-- กรองสถานะ: รอช่างอนุมัติ → อนุมัติ → เสร็จสิ้น / ยกเลิก (ค่าเก็บใน hidden noti_status) --}}
+                                        <div class="d-flex align-items-center gap-2 px-3 pt-3">
+                                            <label class="mb-0 text-nowrap" for="notiStatusSelect">สถานะ</label>
+                                            <select id="notiStatusSelect" name="noti_status" class="form-select p_search" style="width: auto; min-width: 200px;">
+                                                <option value="">ทุกสถานะ ({{ $status_counts->sum() }})</option>
+                                                @foreach (\App\Models\Notificate::STATUSES as $st_value => $st)
+                                                    <option value="{{ $st_value }}">{{ $st['label'] }} ({{ $status_counts[$st_value] ?? 0 }})</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
                                         <div class="tab-content p-0">
                                             <div class="tab-pane fade show active" id="navs-pills-top-home"
                                                 role="tabpanel">
@@ -180,25 +240,7 @@
                     @csrf
                     <div class="modal-body">
                         <div class="row g-3 p-4">
-                            <div class="form-check mt-3">
-                            <input
-                                name="type"
-                                class="form-check-input"
-                                type="radio"
-                                value="1"
-                                id="defaultRadio1"
-                                checked />
-                            <label class="form-check-label" for="defaultRadio1"> การแจ้งซ่อม </label>
-                            </div>
-                            <div class="form-check">
-                            <input
-                                name="type"
-                                class="form-check-input"
-                                type="radio"
-                                value="2"
-                                id="defaultRadio2"/>
-                            <label class="form-check-label" for="defaultRadio2"> อื่น ๆ </label>
-                            </div>
+                            @include('partials.notificate-type-radios')
 
                             <div class="col-sm-6">
                                 <label for="" class="form-label">เลือกห้อง</label>
@@ -208,20 +250,22 @@
                                     @endforeach
                                 </select>
                             </div>
-                            
+
+                            @include('partials.notificate-equipment-fields') {{-- แสดงเฉพาะแจ้งซ่อมแซม --}}
+
                             <div class="col-sm-12">
                                 <label for="" class="form-label">เรื่องที่แจ้ง</label>
                                 <input name="title" class="form-control">
                             </div>
 
                             <div class="col-sm-12">
-                                <label for="" class="form-label">รายละเอียด</label>
-                                <textarea name="detail" class="form-control"></textarea>
+                                <label for="" class="form-label">รายละเอียด (ธุรการ)</label>
+                                <textarea name="detail" class="form-control" placeholder="อาการ / ปัญหาที่ได้รับแจ้ง"></textarea>
                             </div>
 
                             <div class="col-sm-10 mt-3">
-                                <label for="image_notificate">แนบหลักฐานการโอน</label>
-                                <input type="file" class="form-control mb-2" id="image_notificate" name="image_notificate">
+                                <label for="image_notificate">แนบรูปภาพ</label>
+                                <input type="file" class="form-control mb-2" id="image_notificate" name="image_notificate" accept="image/*">
                                 <div class="preview-container">
                                     <img id="preview_image_notificate" src="" alt="Preview 1" style="display: none; width:30%">
                                 </div>
@@ -237,9 +281,10 @@
             </div>
         </div>
     </div>
-    <div class="modal fade modalHeadDecor" id="insurance" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-lg" role="document" id="view">
-            
+    {{-- data-bs-focus="false" กัน focus trap ของ BS5.3 ดึงโฟกัส/เลื่อนจอตอน Swal ยืนยันอนุมัติเปิด --}}
+    <div class="modal fade modalHeadDecor" id="insurance" tabindex="-1" aria-hidden="true" data-bs-focus="false">
+        <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+            <div class="modal-content rounded-0" id="viewNotificate"></div>
         </div>
     </div>
     
@@ -274,15 +319,42 @@
             // alert(page);
         }
 
+        // แท็บประเภทการแจ้ง → ตั้งค่า noti_type แล้วโหลดตารางใหม่ (เริ่มหน้า 1)
+        $(document).on('click', '.noti-type-tab', function () {
+            $('.noti-type-tab').removeClass('active');
+            $(this).addClass('active');
+            $('input[name="noti_type"]').val($(this).data('type'));
+            loadData("{{$page_url}}/datatable");
+        });
+        // select สถานะ → โหลดตารางใหม่ (ค่า noti_status ส่งไปกับ loadData ผ่าน class p_search)
+        $(document).on('change', '#notiStatusSelect', function () {
+            loadData("{{$page_url}}/datatable");
+        });
+        // ค้นหา (หน่วงเล็กน้อยระหว่างพิมพ์)
+        var notiSearchTimer = null;
+        $(document).on('input', 'input[name="search"].p_search', function () {
+            clearTimeout(notiSearchTimer);
+            notiSearchTimer = setTimeout(function () { loadData("{{$page_url}}/datatable"); }, 400);
+        });
+
+        // รายละเอียดการแจ้ง — ใช้ partial เดียวกับผังห้อง (room/notificate-detail ผ่าน notificate/view/{id})
+        // เดิมเรียก notificate/{id} ซึ่งชน route notificate/{branch_id} (หน้า index ทั้งหน้า) จึงเปิดดูไม่ได้
         function view(id){
+            $("#viewNotificate").html('<div class="p-5 text-center text-muted">กำลังโหลด...</div>');
             $.ajax({
                 type: "GET",
-                url: "{{ $page_url }}/"+id,
+                url: "/notificate/view/"+id,
                 success: function(data) {
-                    $("#view").html(data);
+                    $("#viewNotificate").html(data);
+                },
+                error: function() {
+                    $("#viewNotificate").html('<div class="p-5 text-center text-danger">โหลดข้อมูลไม่สำเร็จ</div>');
                 }
             });
         }
+
+        // ปุ่มอนุมัติ/เสร็จสิ้น/ยกเลิก ใน modal รายละเอียด = notiAction() กลาง (partials/notificate-alerts) → เสร็จแล้วโหลดตารางใหม่
+        window.onNotificateChanged = function () { loadData(page); };
 
         $('#insert_notificate').on('submit', function(event) {
             event.preventDefault(); // ป้องกันการส่งฟอร์มปกติ
@@ -306,20 +378,26 @@
                 }
             }).then((result) => {
                 if (result.isConfirmed) {
+                    // FormData — ส่งรูปแนบได้ (เดิม serialize ส่งไฟล์ไม่ไป)
                     $.ajax({
-                        url: '{{$page_url}}', // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
+                        url: '/notificate',
                         type: 'POST',
-                        data: $(this).serialize(),
+                        data: new FormData(this),
+                        contentType: false,
+                        processData: false,
                         success: function(response) {
                             if(response == true){
                                 $('#insert_notificate')[0].reset();
+                                $('#preview_image_notificate').hide();
                                 Swal.fire('เพิ่มการแจ้งเรียบร้อยแล้ว', '', 'success');
                                 $('#addserviceModal').modal('hide');
                                 loadData(page);
+                                window.loadNotiAlerts && window.loadNotiAlerts();
                             }
                         },
                         error: function(error) {
-                            Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                            // 422 จาก store (สต็อกไม่พอ/ไม่ระบุจำนวน) ส่ง message มา
+                            Swal.fire('เกิดข้อผิดพลาด', (error.responseJSON && error.responseJSON.message) || '', 'error');
                             console.error('เกิดข้อผิดพลาด:', error);
                         }
                     });

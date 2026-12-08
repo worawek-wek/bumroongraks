@@ -31,7 +31,87 @@ class VehicleController extends Controller
         $data['type'] = VehicleType::get();
         $data['page_url'] = 'vehicle';
 
+        // ห้องที่มีผู้เข้าพักอยู่ (สำหรับ modal เพิ่มยานพาหนะ) + ผู้เช่าปัจจุบันของแต่ละห้อง
+        $rooms = Room::where('rooms.status', 2)
+                    ->whereNotNull('rooms.ref_occupancy_id')
+                    ->whereHas('floor.building', function ($query) {
+                        $query->where('ref_branch_id', session("branch_id"));
+                    })
+                    ->orderBy('rooms.name')
+                    ->get();
+
+        // ดึงผู้เช่าของทุกห้องครั้งเดียว + eager load renter (เดิม query ทีละห้อง + ทีละผู้เช่า)
+        $rfrs_by_room = $rooms->isEmpty() ? collect() : \App\Models\RoomForRents::with('renter')
+                        ->whereIn('ref_occupancy_id', $rooms->pluck('ref_occupancy_id')->unique()->values())
+                        ->whereIn('ref_room_id', $rooms->pluck('id'))
+                        ->where('status', 1)
+                        ->orderBy('id')
+                        ->get()
+                        ->groupBy(function ($r) { return $r->ref_room_id.'-'.$r->ref_occupancy_id; });
+
+        $room_options = [];
+        foreach ($rooms as $room) {
+            $rfrs = $rfrs_by_room->get($room->id.'-'.$room->ref_occupancy_id, collect());
+            $renters = [];
+            foreach ($rfrs as $rfr) {
+                $renter = $rfr->renter;
+                if (!$renter) {
+                    continue;
+                }
+                $renters[] = [
+                    'rfr_id' => $rfr->id,
+                    'name'   => trim(($renter->prefix ?? '') . ' ' . ($renter->name ?? '') . ' ' . ($renter->surname ?? '')),
+                ];
+            }
+            if (count($renters)) {
+                $room_options[] = [
+                    'id'      => $room->id,
+                    'name'    => $room->name,
+                    'renters' => $renters,
+                ];
+            }
+        }
+        $data['room_options'] = $room_options;
+
         return view('vehicle/index', $data);
+    }
+
+    // เพิ่มยานพาหนะจากหน้าเมนูยานพาหนะ
+    public function store(Request $request)
+    {
+        $request->validate([
+            'ref_room_for_rent_id' => 'required|integer',
+            'ref_type_id'          => 'required|integer',
+            'car_registration'     => 'required|string|max:255',
+        ]);
+
+        $rfr = \App\Models\RoomForRents::where('id', $request->ref_room_for_rent_id)
+                    ->where('status', 1)
+                    ->first();
+        $room = $rfr ? Room::find($rfr->ref_room_id) : null;
+
+        if (!$rfr || !$room || $room->ref_occupancy_id != $rfr->ref_occupancy_id
+            || optional(optional($room->floor)->building)->ref_branch_id != session("branch_id")) {
+            return response()->json(['status' => false, 'message' => 'ไม่พบผู้เช่าปัจจุบันของห้องนี้'], 422);
+        }
+
+        try {
+            $vehi = new Vehicle();
+            $vehi->ref_renter_id = $rfr->ref_renter_id;
+            $vehi->ref_room_for_rent_id = $rfr->id;
+            $vehi->ref_room_id = $room->id;
+            $vehi->ref_type_id = $request->ref_type_id;
+            $vehi->car_registration = trim($request->car_registration);
+            $vehi->detail = $request->detail ?? '';
+            $vehi->remark = ($request->remark ?? '') !== '' ? $request->remark : '-';
+            $vehi->save();
+
+            DB::commit();
+            return response()->json(['status' => true]);
+        } catch (\Illuminate\Database\QueryException $err) {
+            DB::rollBack();
+            return response()->json(['status' => false, 'message' => 'บันทึกไม่สำเร็จ'], 500);
+        }
     }
     public function current_datatable(Request $request)
     {
@@ -62,7 +142,15 @@ class VehicleController extends Controller
         }
 
         $limit = $request['limit'] ?? 15;
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง) ; ห้องเดียวกันคงลำดับเดิม (ล่าสุดก่อน)
+        $results->getCollection()->load('room_for_rent.room.floor')->each(function ($row) {
+            $fgRoom = optional($row->room_for_rent)->room;
+            $row->fg_floor_name = optional(optional($fgRoom)->floor)->name;
+            $row->fg_building_id = optional(optional($fgRoom)->floor)->ref_building_id;
+            $row->fg_room_name = optional($fgRoom)->name;
+        });
+        $results = $this->sortByFloorGroup($results, 'fg_room_name');
 
 
         $data['list_data'] = $results->appends(request()->query());
@@ -76,6 +164,7 @@ class VehicleController extends Controller
         }
 
 
+        $results->getCollection()->load(['renter', 'type']); // eager load ที่ view ใช้ต่อแถว กัน N+1 (หลัง re=1 เพื่อให้ JSON เหมือนเดิม)
         return view('vehicle/current-table', $data);
     }
     public function old_datatable(Request $request)
@@ -104,7 +193,15 @@ class VehicleController extends Controller
         }
 
         $limit = $request['limit'] ?? 15;
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง) ; ห้องเดียวกันคงลำดับเดิม (ล่าสุดก่อน)
+        $results->getCollection()->load('room_for_rent.room.floor')->each(function ($row) {
+            $fgRoom = optional($row->room_for_rent)->room;
+            $row->fg_floor_name = optional(optional($fgRoom)->floor)->name;
+            $row->fg_building_id = optional(optional($fgRoom)->floor)->ref_building_id;
+            $row->fg_room_name = optional($fgRoom)->name;
+        });
+        $results = $this->sortByFloorGroup($results, 'fg_room_name');
 
         $data['list_data'] = $results->appends(request()->query());
         $data['query'] = request()->query();
@@ -116,6 +213,7 @@ class VehicleController extends Controller
             return $data['list_data'];
         }
 
+        $results->getCollection()->load(['renter', 'type']); // eager load ที่ view ใช้ต่อแถว กัน N+1 (หลัง re=1 เพื่อให้ JSON เหมือนเดิม)
         return view('vehicle/old-table', $data);
     }
     public function current_export_excel(Request $request)
@@ -149,7 +247,7 @@ class VehicleController extends Controller
         if (@$request->ref_type_id != "all") {
             $results = $results->where('vehicles.ref_type_id', $request->ref_type_id);
         }
-        $results = $results->get();
+        $results = $results->get()->load(['room.room_for_rent_s.renter.vehicles.room_for_rent.room', 'type']); // eager load กัน N+1 (เดิมยิง query ซ้อนหลายชั้นทีละแถว)
         // หัวตาราง
         $sheet->fromArray([
             [ 'ข้อมูลยานพาหนะ ' . session('branch_name') ], // แถวแรก เป็นชื่อสาขา
@@ -205,6 +303,7 @@ class VehicleController extends Controller
         }
 
         // บันทึกไฟล์
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
         return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
@@ -254,12 +353,17 @@ class VehicleController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
         return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
@@ -293,7 +397,7 @@ class VehicleController extends Controller
             $results = $results->where('vehicles.ref_type_id', $request->ref_type_id);
         }
 
-        $results = $results->get();
+        $results = $results->get()->load(['room_for_rent.room', 'renter', 'type']); // eager load กัน N+1
 
         $branch = Branch::find(session("branch_id"));
 
@@ -332,12 +436,17 @@ class VehicleController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
         return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");

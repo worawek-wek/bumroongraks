@@ -34,6 +34,7 @@
             text-align: center;
         }
     </style>
+@include('partials.report-pdf-heading', ['reportTitle' => 'ภาพรวมหนี้สูญ'])
 <table class="datatables-products table dataTable no-footer dtr-column"
     id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
     <thead class="border-top">
@@ -101,13 +102,9 @@
                 <td><span>{{ $row->receipt_number }}</span></td>
                 <td><span>{{ date('d/m/Y', strtotime($row->payment_date)) }}</span></td>
                 <td><span>
-                    @if ($row->payment_method == 1)
-                        เงินสด
-                    @else
-                        โอนเงิน
-                    @endif     
+                    {{ \App\Models\IncomeExpenses::PAYMENT_CHANNELS[$row->payment_method] ?? '-' }}
                 </span></td>
-                <td><span>{{ $row->user->name }}</span></td>
+                <td><span>{{ optional($row->user)->name }}</span></td>
                 {{-- <td><span>{{ $row->rent }}</span></td> --}}
                 <td><span>{{ $row->water_amount }}</span></td>
                 <td><span>{{ $row->electricity_amount }}</span></td>

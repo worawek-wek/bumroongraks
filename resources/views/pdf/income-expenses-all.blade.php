@@ -91,11 +91,12 @@
                     <td class="text-center">{{ $row->label }}</td>
                     <td class="text-center">{{ $row->room->name ?? "รายจ่ายของ Office" }}</td>
                     <td class="text-center">{{ @$row->category->name }}</td>
-                    @if ($row->type == 1)
-                        <td class="text-center text-success">{{ number_format($row->receipt->total_amount ?? $row->total_amount, 2) }}</td>
-                    @else
-                        <td class="text-center text-danger">-{{ number_format($row->amount, 2) }}</td>
-                    @endif
+                    {{-- ใบที่ยกเลิก = 0.00 (ผลรวมตรงกับยอดสรุป) — IncomeExpenses::displayAmountOf --}}
+                    @php $amount_value = \App\Models\IncomeExpenses::displayAmountOf($row); @endphp
+                    <td class="text-center {{ $amount_value < 0 ? 'text-danger' : ($amount_value > 0 ? 'text-success' : '') }}">
+                        {{ number_format($amount_value, 2) }}
+                        @if (\App\Models\IncomeExpenses::isCancelled($row)) <br><small>(ยกเลิกแล้ว)</small> @endif
+                    </td>
                     <td class="text-center">{{ $row->user->name }}</td>
                 </tr>
             @endforeach

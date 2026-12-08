@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -23,10 +23,9 @@
 {{-- //////////////////////////////////// --}}
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -39,9 +38,11 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
+                        <h4 class="mb-0"><i class="tf-icons ti ti-chart-pie-3 text-main ti-md"></i> รายงานบิลค่าเช่า</h4> {{-- หัวเรื่องหน้า (inc_js จัดตำแหน่ง/ระยะให้) --}}
                         <div class="row ">
                             <div class="col-sm-12">
                                 <div class="card mb-3">
@@ -58,20 +59,6 @@
                                                     <!-- <label><input type="search" class="form-control"
                                                                 placeholder="Search Product"
                                                                 aria-controls="DataTables_Table_0"></label> -->
-                                                    <div class="dataTables_length mx-n2 ms-2"
-                                                        id="DataTables_Table_0_length">
-                                                        <label>Show
-                                                            <select name="limit" name="DataTables_Table_0_length" onchange='loadData("{{$page_url}}/datatable")'
-                                                                aria-controls="DataTables_Table_0" class="form-select p_search">
-                                                                <option value="7">7</option>
-                                                                <option value="10">10</option>
-                                                                <option value="20">20</option>
-                                                                <option value="50">50</option>
-                                                                <option value="70">70</option>
-                                                                <option value="100">100</option>
-                                                            </select>
-                                                        </label>
-                                                    </div>
                                                 </div>
                                                 <div
                                                     class="d-flex justify-content-start justify-content-md-end align-items-baseline">

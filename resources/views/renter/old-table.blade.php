@@ -1,175 +1,26 @@
 <div class="tab-pane fade show" id="pills-home" role="tabpanel"
     aria-labelledby="pills-home-tab" tabindex="0">
-    <div class="card card-body shadow-none" style="padding: 10px;line-height: 5px;">
+    <div class="card card-body shadow-none" style="padding: 10px;">
+        {{-- ผู้เช่าเก่า (เดิมเป็นข้อมูลตัวอย่าง hard-code) — จัดกลุ่มหัว "ชั้น · ตึก" แบบผังห้อง --}}
         <div class="row g-3 new_box" style="padding: 0px 30px;">
-            <div class="col-md-6 col-lg5">
-                <div
-                    class="card bg-label-success card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A101</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-success h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ชำระเงินแล้ว
+            @php $fgKey = null; @endphp
+            @foreach ($list_data as $key => $row)
+                @if ($fgKey !== trim((string) $row->fg_floor_name))
+                    @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                    @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'first' => $loop->first])
+                @endif
+                <div class="col-md-6 col-lg5" style="cursor: pointer; line-height: 5px;" onclick="showRenterDetail({{ (int) $row->room_for_rent_id }})">
+                    <div class="card bg-lightGray card-check shadow-sm h-100">
+                        <div class="card-body text-center">
+                            <h5 class="card-title" style="color: black"><b>{{ $row->room_name ?? '-' }}</b></h5>
+                            <p style="color: rgb(40, 40, 40);font-weight: 430;">{{ $row->prefix.' '.$row->name.' '.$row->surname }}</p>
+                            <div class="text-danger text-center" style="margin-top: 0;margin-bottom: 0;">
+                                ย้ายออก {{ $row->move_out_date ? date('d/m/Y', strtotime($row->move_out_date)) : '-' }}
+                            </div>
                         </div>
                     </div>
                 </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div
-                    class="card bg-label-success card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A102</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-success h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ชำระเงินแล้ว
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div
-                    class="card bg-label-success card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A103</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-success h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ชำระเงินแล้ว
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-label-success card-check shadow-sm">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A104</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-success h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ชำระเงินแล้ว
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-label-success card-check shadow-sm">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A105</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-success h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ชำระเงินแล้ว
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A106</b></h5>
-                            <p>ไม่มีผู้เช่า</p>
-                        <div class="h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ห้องว่าง
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A107</b></h5>
-                            <p>ไม่มีผู้เช่า</p>
-                        <div class="h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ห้องว่าง
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A108</b></h5>
-                            <p>ไม่มีผู้เช่า</p>
-                        <div class="h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ห้องว่าง
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A109</b></h5>
-                            <p>ไม่มีผู้เช่า</p>
-                        <div class="h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ห้องว่าง
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A110</b></h5>
-                            <p>ไม่มีผู้เช่า</p>
-                        <div class="h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ห้องว่าง
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-label-danger card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A106</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-danger h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ค้างชำระ
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-label-danger card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A107</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-danger h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ค้างชำระ
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-label-danger card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A108</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-danger h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ค้างชำระ
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-label-danger card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A109</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-danger h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ค้างชำระ
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-label-danger card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title" style="color: black"><b>A110</b></h5>
-                            <p style="color: rgb(40, 40, 40);font-weight: 430;">นางสาว มาลินี ประเทศา</p>
-                        <div class="text-danger h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            ค้างชำระ
-                        </div>
-                    </div>
-                </div>
-            </div>
+            @endforeach
         </div>
     </div>
 </div>
@@ -188,11 +39,6 @@
                     <th class="text-center">
                         ห้อง</th>
                     <th class="text-center">
-                        เบอร์ติดต่อ</th>
-                    <th class="text-center">
-                        ยานพาหนะ
-                    </th>
-                    <th class="text-center">
                         วันที่เข้าพัก
                     </th>
                     <th class="text-center">
@@ -201,13 +47,32 @@
                     <th class="text-center">
                         อายุสัญญา
                     </th>
-                    {{-- <th class="text-center">
-                        
-                    </th> --}}
+                    <th class="text-center text-danger">
+                        วันที่ย้ายออก
+                    </th>
+                    <th class="text-center">
+                        จัดการ
+                    </th>
                 </tr>
             </thead>
             <tbody>
+                @php $fgKey = null; @endphp
                 @foreach ($list_data as $key => $row)
+                    @if ($fgKey !== trim((string) $row->fg_floor_name))
+                        @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                        @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 8])
+                    @endif
+                    @php
+                        // สัญญาของการเข้าพักครั้งนั้น (ไม่ใช้ room->contract เพราะจะได้สัญญาของผู้เช่าปัจจุบันในห้องนั้นแทน)
+                        $old_contract = $contracts[$row->occupancy_id] ?? null;
+                        $old_contract_end = null;
+                        if ($old_contract) {
+                            $old_contract_end = $old_contract->contract_end_date
+                                ?: ($old_contract->contract_date && $old_contract->period
+                                    ? date('Y-m-d', strtotime("+{$old_contract->period} months", strtotime($old_contract->contract_date)))
+                                    : null);
+                        }
+                    @endphp
                     <tr class="odd">
                         <td class="text-center">
                             {{ $loop->iteration + (($list_data->currentPage() - 1) * $list_data->perPage()) }}
@@ -217,54 +82,27 @@
                         </td>
                         <td class="text-center">{{ @$row->room_name ?? '-' }}
                         </td>
-                        <td class="text-center">{{ $row->phone }}
+                        <td class="text-center">
+                            {{ optional($old_contract)->contract_date ? date('d/m/Y', strtotime($old_contract->contract_date)) : '-' }}
                         </td>
                         <td class="text-center">
-                            @foreach ($row->vehicles as $vehicles)
-                            @php
-                                if ($vehicles->ref_room_id != $row->room_id){
-                                    continue;
-                                }
-                            @endphp
-                                {{ $vehicles->car_registration." ".$vehicles->detail }}
-                                <br>
-                            @endforeach
+                            {{ $old_contract_end ? date('d/m/Y', strtotime($old_contract_end)) : '-' }}
                         </td>
                         <td class="text-center">
-                            @if(@$row->room_for_rent->room->contract->contract_date)
-                            {{ date('d/m/Y', strtotime(@$row->room_for_rent->room->contract->contract_date)) }}
-                            @else
-                            -
-                            @endif
+                            {{ optional($old_contract)->period ?? '-' }}
+                        </td>
+                        <td class="text-center text-danger">
+                            {{-- วันที่ย้ายออก = วันที่ใบย้ายออก(สรุป) ของการเข้าพักครั้งนั้น (subquery ใน RenterController::old_datatable) --}}
+                            {{ $row->move_out_date ? date('d/m/Y', strtotime($row->move_out_date)) : '-' }}
                         </td>
                         <td class="text-center">
-                            @if(@$row->room_for_rent->room->contract->contract_date)
-                                @php
-                                    $contractDate = @$row->room_for_rent->room->contract->contract_date;
-                                    $period = @$row->room_for_rent->room->contract->period;
-                                    $endDate = null;
-
-                                    if ($contractDate && $period) {
-                                        $endDate = date('d/m/Y', strtotime("+{$period} months", strtotime($contractDate)));
-                                    }
-                                @endphp
-
-                                {{ $endDate ?? '-' }}
-                            @else
-                            -
-                            @endif
-                        </td>
-                        <td class="text-center">
-                            {{ @$row->room_for_rent->room->contract->period }}
-                            {{-- {{ $row->room_for_rent->room->name }} --}}
-                        </td>
-                        {{-- <td class="text-center">
                             <div class="d-inline-block text-nowrap">
-                                <button class="btn btn-sm btn-icon btn-text-secondary rounded-pill waves-effect waves-light me-2">
-                                    <i class="ti ti-eye ti-md" style="color:#6f6b7d !important;"></i>
-                                </button>
+                                <a href="javascript:void(0)" onclick="showRenterDetail({{ (int) $row->room_for_rent_id }})"
+                                    class="btn btn-sm btn-label-secondary waves-effect waves-light">
+                                    <i class="ti ti-eye me-1"></i> ดูรายละเอียด
+                                </a>
                             </div>
-                        </td> --}}
+                        </td>
                     </tr>
                 @endforeach
             </tbody>

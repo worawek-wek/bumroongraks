@@ -35,7 +35,11 @@
                                         <i class="ti ti-user"></i> รายละเอียด
                                     </h5>
                                 </div>
-                                <div class="d-flex">
+                                <div class="d-flex flex-wrap">
+                                    {{-- รูปประจำตัว --}}
+                                    <div class="col-12 col-sm-2 text-center pt-2 mb-3">
+                                        @include('partials.user-avatar', ['avatarUser' => $user, 'size' => 110, 'zoom' => true])
+                                    </div>
                                     <div class="col-sm-5">
                                         <ul class="list-unstyled mb-4 mt-2" style="padding: 0 20px;">
                                             <li class="d-flex align-items-center mb-3">
@@ -57,7 +61,7 @@
                                             <i class="ti ti-flag text-heading"></i><span class="fw-medium mx-2 me-4 text-heading">Email:</span> <span>{{ $user->email }}</span>
                                             </li>
                                             <li class="d-flex align-items-center mb-3">
-                                            <i class="ti ti-flag text-heading"></i><span class="fw-medium mx-2 me-4 text-heading">วันที่เข้าทำงาน:</span> <span>{{ $user->work_start_date }}</span>
+                                            <i class="ti ti-flag text-heading"></i><span class="fw-medium mx-2 me-4 text-heading">วันที่เข้าทำงาน:</span> <span>{{ $user->work_start_date ? date('d/m/Y', strtotime($user->work_start_date)) : '-' }}</span>
                                             </li>
                                             <li class="d-flex align-items-center mb-3">
                                             <i class="ti ti-file-description text-heading"></i><span class="fw-medium mx-2 me-4 text-heading">หมายเหตุ:</span> <span>{{ $user->remark }}</span>
@@ -79,10 +83,32 @@
                                 <i class="ti ti-pencil"></i> แก้ไข
                             </h5>
                         </div>
-                        <form id="edit_user">		
+                        <form id="edit_user">
                             @csrf
+                            {{-- บอก update_user ว่าฟอร์มนี้มีส่วน Permission (ไม่ติ๊กเลย = ปิดทุกสิทธิ์ ไม่ใช่ error) --}}
+                            <input type="hidden" name="permission_form" value="1">
                             
                             <div class="row g-3 p-4">
+                                {{-- รูปประจำตัว: เลือกไฟล์ → พรีวิวทันที ; ลบรูป = ส่ง remove_profile_image=1 --}}
+                                <div class="col-12">
+                                    <label class="form-label">รูปประจำตัว</label>
+                                    <div class="d-flex align-items-center gap-3 flex-wrap">
+                                        <div id="userAvatarPreview">
+                                            @include('partials.user-avatar', ['avatarUser' => $user, 'size' => 90])
+                                        </div>
+                                        <div>
+                                            <input type="file" name="profile_image" id="userProfileImage" class="d-none" accept="image/jpeg,image/png,image/gif,image/webp">
+                                            <input type="hidden" name="remove_profile_image" id="userRemoveProfileImage" value="0">
+                                            <button type="button" class="btn btn-sm btn-label-primary" onclick="document.getElementById('userProfileImage').click()">
+                                                <i class="ti ti-upload me-1"></i>{{ $user->profileImageUrl() ? 'เปลี่ยนรูป' : 'เพิ่มรูป' }}
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-label-danger {{ $user->profileImageUrl() ? '' : 'd-none' }}" id="userRemoveProfileBtn">
+                                                <i class="ti ti-trash me-1"></i>ลบรูป
+                                            </button>
+                                            <div class="small text-muted mt-1">ไฟล์ jpg, png, gif, webp ขนาดไม่เกิน 2MB</div>
+                                        </div>
+                                    </div>
+                                </div>
                                 <div class="col-sm-6">
                                     <label for="" class="form-label">ชื่อพนักงาน</label><span class="text-danger"> *</span>
                                     <input name="name" value="{{ $user->name }}" type="text" class="form-control" placeholder="ชื่อพนักงาน" required />
@@ -105,7 +131,7 @@
                                 </div>
                                 <div class="col-sm-6">
                                     <label for="" class="form-label">ตำแหน่ง</label>
-                                    <select name="ref_position_id" id="select2Position2" class="select2 form-select form-select-lg" data-allow-clear="true">
+                                    <select name="ref_position_id" id="select2Position2" class="select2 form-select form-select-lg" data-allow-clear="true" data-original="{{ $user->user_has_branch->ref_position_id }}">
                                         @foreach ($position as $pos)
                                             <option @if ($user->user_has_branch->ref_position_id == $pos->id)
                                                 selected
@@ -172,6 +198,21 @@
                                     <i class="ti ti-pencil"></i> Permission
                                 </h5>
                             </div>
+                            {{-- เทียบกับสิทธิ์เริ่มต้นของตำแหน่งที่เลือก (อัปเดตสดด้วย JS ด้านล่าง) --}}
+                            <div class="px-4">
+                                <div id="permMismatchBox" class="alert d-none d-flex flex-wrap align-items-center gap-2 mb-0" role="alert">
+                                    <span id="permMismatchText" class="me-auto"></span>
+                                    <button type="button" id="permResetBtn" class="btn btn-sm btn-warning d-none">
+                                        <i class="ti ti-refresh ti-xs me-1"></i> ปรับสิทธิ์ให้ตรงกับตำแหน่ง
+                                    </button>
+                                </div>
+                                {{-- ขึ้นเมื่อ Permission/ตำแหน่ง ถูกแก้จากตอนเปิดฟอร์ม → คืนค่าเหมือนตอนยังไม่แก้ --}}
+                                <div id="permUndoWrap" class="d-none text-end mt-2">
+                                    <button type="button" id="permUndoBtn" class="btn btn-sm btn-label-secondary">
+                                        <i class="ti ti-arrow-back-up ti-xs me-1"></i> ยกเลิกการแก้ไขสิทธิ์
+                                    </button>
+                                </div>
+                            </div>
                             <div class="row g-3 p-4">
                                 @foreach ($permission as $permiss)
                                 @php
@@ -183,7 +224,7 @@
                                     <div class="col-md-4">
                                         <div class="card card-action mb-4">
                                             <div class="card-header collapsed">
-                                            <div class="card-action-title">{{ $permiss['permission_group']->name }}</div>
+                                            <div class="card-action-title">{{ $permiss['permission_group']->name }} <span class="perm-group-diff"></span></div>
                                                 <div class="card-action-element">
                                                     <ul class="list-inline mb-0">
                                                         <li class="list-inline-item">
@@ -198,8 +239,9 @@
                                                 <div class="card-body pt-0">
                                                     @foreach ($permiss['permission'] as $item)
                                                     <div class="my-2">
-                                                        <input name="permission_id[]" class="form-check-input me-2" type="checkbox" id="permiss{{ $item['id'] }}" value="{{ $item['permission_group_has_user_branch_id'] }}" {{ $item['permission_group_has_user_branch_status'] == 1 ?'checked':''; }} onclick="toggleSelectFields12()">
+                                                        <input name="permission_id[]" class="form-check-input me-2" type="checkbox" data-permission-id="{{ $item['id'] }}" id="permiss{{ $item['id'] }}" value="{{ $item['permission_group_has_user_branch_id'] }}" {{ $item['permission_group_has_user_branch_status'] == 1 ?'checked':''; }} onclick="toggleSelectFields12()">
                                                         <label class="form-check-label" for="permiss{{ $item['id'] }}"> {{ $item['name'] }}</label>
+                                                        <span class="perm-diff"></span>
                                                     </div>
                                                     @endforeach
                                                 </div>
@@ -338,7 +380,9 @@
                     $.ajax({
                         url: '{{$page_url}}/{{$user->id}}', // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                         type: 'POST',
-                        data: $(this).serialize(),
+                        data: new FormData(this), // FormData — มีไฟล์รูปประจำตัว
+                        contentType: false,
+                        processData: false,
                         success: function(response) {
                             if(response == true){
                                 Swal.fire('แก้ไขพนักงานเรียบร้อยแล้ว', '', 'success');
@@ -346,9 +390,13 @@
                                 view('{{$user->id}}');
                             }
                         },
-                        error: function(error) {
-                            Swal.fire('เกิดข้อผิดพลาด', '', 'error');
-                            console.error('เกิดข้อผิดพลาด:', error);
+                        error: function(xhr) {
+                            var msg = '';
+                            if (xhr.responseJSON && xhr.responseJSON.errors) {
+                                $.each(xhr.responseJSON.errors, function (k, v) { msg += v + '<br>'; });
+                            }
+                            Swal.fire({ title: 'เกิดข้อผิดพลาด', html: msg, icon: 'error' });
+                            console.error('เกิดข้อผิดพลาด:', xhr);
                         }
                     });
                 } else if (result.isDismissed) {
@@ -357,6 +405,131 @@
             });
         });
         
+        // เปลี่ยนตำแหน่ง → ติ๊ก Permission ตามสิทธิ์เริ่มต้นของตำแหน่งใหม่ (ปรับต่อเองได้ก่อนกดบันทึก)
+        // เก็บสถานะ Permission เดิมของผู้ใช้ไว้ — เปลี่ยนตำแหน่งแล้วเปลี่ยนใจกลับ (หรือล้างตำแหน่ง) ต้องคืนค่าเดิม
+        var permOriginal = {};
+        $('#edit_user input[name="permission_id[]"]').each(function(){
+            permOriginal[$(this).data('permission-id')] = this.checked;
+        });
+        // สิทธิ์เริ่มต้นของทุกตำแหน่ง [position_id => {permission_id: status}] (คิดฝั่ง server มาแล้ว ไม่ต้องยิง ajax)
+        var positionDefaults = @json($position_defaults);
+        var $permInputs = $('#edit_user input[name="permission_id[]"]');
+
+        function permToast(title){
+            Swal.fire({ toast: true, position: 'top-end', timer: 2500, showConfirmButton: false, icon: 'info', title: title });
+        }
+        function permPositionName(){
+            return $.trim($('#select2Position2 option:selected').text());
+        }
+        function permApplyDefaults(defaults){
+            $permInputs.each(function(){
+                var pid = $(this).data('permission-id');
+                if (defaults[pid] !== undefined) $(this).prop('checked', defaults[pid] == 1);
+            });
+        }
+
+        // แสดงว่าสิทธิ์ที่ติ๊กอยู่ ต่างจากสิทธิ์ของตำแหน่งที่เลือกตรงไหน (พิเศษ = ตำแหน่งไม่ให้แต่ติ๊ก, ถูกตัด = ตำแหน่งให้แต่ไม่ติ๊ก)
+        function permRefreshDiff(){
+            var defaults = positionDefaults[$('#select2Position2').val()];
+            var extra = 0, missing = 0;
+            $permInputs.each(function(){
+                var def = defaults ? defaults[$(this).data('permission-id')] : undefined;
+                var $tag = $(this).siblings('.perm-diff').empty();
+                if (def === undefined) return;
+                if (this.checked && def != 1) {
+                    extra++;
+                    $tag.html('<span class="badge bg-label-info ms-1" title="ตำแหน่งนี้ไม่ได้ให้สิทธิ์นี้">สิทธิ์พิเศษ</span>');
+                } else if (!this.checked && def == 1) {
+                    missing++;
+                    $tag.html('<span class="badge bg-label-danger ms-1" title="ตำแหน่งนี้ให้สิทธิ์นี้ แต่ผู้ใช้ถูกตัด">ถูกตัด</span>');
+                }
+            });
+            // นับรายกลุ่มไว้ที่หัวการ์ด (การ์ดพับอยู่ จะได้รู้ว่ากลุ่มไหนต่าง)
+            $('#edit_user .perm-group-diff').each(function(){
+                var n = $(this).closest('.card').find('.perm-diff .badge').length;
+                $(this).html(n ? '<span class="badge bg-warning rounded-pill ms-1" title="ไม่ตรงกับตำแหน่ง">' + n + '</span>' : '');
+            });
+
+            // มีการแก้จากตอนเปิดฟอร์มไหม (ตำแหน่ง หรือ checkbox ใดเปลี่ยน) → แสดงปุ่มคืนค่าเดิม
+            var dirty = $('#select2Position2').val() != $('#select2Position2').data('original');
+            $permInputs.each(function(){
+                var pid = $(this).data('permission-id');
+                if (permOriginal[pid] !== undefined && this.checked !== permOriginal[pid]) dirty = true;
+            });
+            $('#permUndoWrap').toggleClass('d-none', !dirty);
+
+            // ใช้ d-none (!important) — .hide() ถูก CSS ธีมทับจนยังโผล่
+            var $box = $('#permMismatchBox').removeClass('alert-warning alert-secondary d-none');
+            if (!defaults) {
+                $box.addClass('alert-secondary');
+                $('#permMismatchText').text('ยังไม่ได้เลือกตำแหน่ง');
+                $('#permResetBtn').addClass('d-none');
+            } else if (extra + missing === 0) {
+                $box.addClass('d-none'); // ตรงกับตำแหน่ง → ไม่ต้องแสดงอะไร
+            } else {
+                $box.addClass('alert-warning');
+                $('#permMismatchText').html('<i class="ti ti-alert-triangle me-1"></i> ไม่ตรงกับสิทธิ์ตามตำแหน่ง <b></b> (<span></span>)');
+                $('#permMismatchText b').text(permPositionName());
+                $('#permMismatchText span').text((extra + missing) + ' รายการ');
+                $('#permResetBtn').removeClass('d-none');
+            }
+        }
+
+        $permInputs.on('change', permRefreshDiff);
+
+        // เปลี่ยนตำแหน่ง → ติ๊กตามสิทธิ์ของตำแหน่งใหม่ ; กลับมาตำแหน่งเดิม/ล้างตำแหน่ง → คืนค่าเดิมของผู้ใช้
+        $('#select2Position2').on('change', function(){
+            var positionId = $(this).val();
+            if (!positionId || positionId == $(this).data('original')) {
+                permApplyDefaults(permOriginal);
+                if (positionId) permToast('คืนค่า Permission เดิมของผู้ใช้แล้ว');
+            } else if (positionDefaults[positionId]) {
+                permApplyDefaults(positionDefaults[positionId]);
+                permToast('ตั้ง Permission ตามสิทธิ์ของตำแหน่งที่เลือกแล้ว');
+            }
+            permRefreshDiff();
+        });
+
+        // รีเซ็ตให้ตรงกับสิทธิ์ของตำแหน่งที่เลือกอยู่ (ยังไม่บันทึกจนกว่าจะกดบันทึก)
+        $('#permResetBtn').on('click', function(){
+            var defaults = positionDefaults[$('#select2Position2').val()];
+            if (!defaults) return;
+            permApplyDefaults(defaults);
+            permRefreshDiff();
+            permToast('ปรับสิทธิ์ให้ตรงกับตำแหน่งแล้ว — กดบันทึกเพื่อยืนยัน');
+        });
+
+        // คืนค่าเหมือนตอนเปิดฟอร์ม (ตำแหน่งเดิม + Permission เดิม) — ยังไม่บันทึกจนกว่าจะกดบันทึก
+        $('#permUndoBtn').on('click', function(){
+            var $pos = $('#select2Position2');
+            if ($pos.val() != $pos.data('original')) {
+                $pos.val(String($pos.data('original'))).trigger('change'); // handler change คืน Permission เดิมให้ด้วย
+            } else {
+                permApplyDefaults(permOriginal);
+                permRefreshDiff();
+                permToast('คืนค่า Permission เดิมของผู้ใช้แล้ว');
+            }
+        });
+
+        permRefreshDiff();
+
+        // ===== รูปประจำตัว: พรีวิว / ลบ (ยังไม่บันทึกจนกว่าจะกดบันทึก) =====
+        $('#userProfileImage').on('change', function () {
+            var f = this.files && this.files[0];
+            if (!f) return;
+            if (!/^image\//.test(f.type)) { Swal.fire('กรุณาเลือกไฟล์รูปภาพ', '', 'warning'); this.value = ''; return; }
+            if (f.size > 2 * 1024 * 1024) { Swal.fire('รูปต้องมีขนาดไม่เกิน 2MB', '', 'warning'); this.value = ''; return; }
+            $('#userAvatarPreview').html($('<img class="rounded-circle" style="width:90px;height:90px;object-fit:cover;border:1px solid #e3e6ea;">').attr('src', URL.createObjectURL(f)));
+            $('#userRemoveProfileImage').val(0);
+            $('#userRemoveProfileBtn').removeClass('d-none');
+        });
+        $('#userRemoveProfileBtn').on('click', function () {
+            $('#userProfileImage').val('');
+            $('#userRemoveProfileImage').val(1);
+            $('#userAvatarPreview').html('<span class="rounded-circle d-inline-flex align-items-center justify-content-center fw-semibold" style="width:90px;height:90px;background:rgba(84,186,185,.18);color:#2f7f7e;font-size:38px;">{{ $user->initials() }}</span>');
+            $(this).addClass('d-none');
+        });
+
         $('#bs-datepicker-format2').datepicker({
             format: 'dd/mm/yyyy', // กำหนดรูปแบบวันที่
             autoclose: true,      // ปิด datepicker เมื่อเลือกวันที่

@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -33,10 +33,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -49,6 +48,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -60,7 +60,7 @@
                                             <div class="col-sm-6">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-layout-board-split text-main ti-md"></i>
-                                                    ตั้งค่าผังห้อง
+                                                    ผังห้อง
                                                 </h4>
                                             </div>
                                             <!-- <div class="col-sm-6 text-end">

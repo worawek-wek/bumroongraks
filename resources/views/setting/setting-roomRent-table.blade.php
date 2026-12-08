@@ -1,130 +1,30 @@
 <div class="tab-pane fade" id="pills-home" role="tabpanel"
 aria-labelledby="pills-home-tab" tabindex="0">
 <div class="card card-body shadow-none">
+    {{-- มุมมอง Box (เดิมเป็นข้อมูลตัวอย่าง hard-code) — จัดกลุ่มหัว "ชั้น · ตึก" แบบผังห้อง --}}
     <div class="row g-3">
-        <div class="col-md-6 col-lg5">
-            <div
-                class="card bg-label-success card-check card-selected shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A101</h5>
-                    <div class="text-success h5 text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        4,000/เดือน
+        @php $fgKey = null; @endphp
+        @foreach ($list_data as $row)
+            @if ($fgKey !== trim((string) $row->fg_floor_name))
+                @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'first' => $loop->first])
+            @endif
+            <div class="col-md-6 col-lg5">
+                <div class="card {{ ($row->rent_room_day > 0 || $row->monthly_rent > 0) ? 'bg-label-success' : 'bg-label-secondary' }} card-check shadow-sm h-100">
+                    <div class="card-body text-center">
+                        <h5 class="card-title mb-2">{{ $row->name }}</h5>
+                        <div class="mb-1 {{ $row->rent_room_day > 0 ? 'text-info' : 'text-secondary' }}" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#editDayModal" onclick="view_day({{ $row->id }})">
+                            <span class="ti-sm ti ti-cash-banknote me-1"></span>
+                            {{ $row->rent_room_day > 0 ? number_format($row->rent_room_day).'/วัน' : 'ยังไม่กำหนดรายวัน' }}
+                        </div>
+                        <div class="{{ $row->monthly_rent > 0 ? 'text-primary' : 'text-secondary' }}" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#editMonthModal" onclick="view_month({{ $row->id }})">
+                            <span class="ti-sm ti ti-cash-banknote me-1"></span>
+                            {{ $row->monthly_rent > 0 ? number_format($row->monthly_rent).'/เดือน' : 'ยังไม่กำหนดรายเดือน' }}
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div
-                class="card bg-label-success card-check card-selected shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A102</h5>
-                    <div class="text-success h5 text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        4,000/เดือน
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div
-                class="card bg-label-success card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A103</h5>
-                    <div class="text-success h5 text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        4,000/เดือน
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-label-success card-check shadow-sm">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A104</h5>
-                    <div class="text-success h5 text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        4,000/เดือน
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-label-success card-check shadow-sm">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A105</h5>
-                    <div class="text-success h5 text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        4,000/เดือน
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A106</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        ยังไม่ได้กำหนดค่าเช่า
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A107</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        ยังไม่ได้กำหนดค่าเช่า
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A108</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        ยังไม่ได้กำหนดค่าเช่า
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A109</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        ยังไม่ได้กำหนดค่าเช่า
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A110</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span
-                            class="ti-sm ti ti-cash-banknote me-1"></span>
-                        ยังไม่ได้กำหนดค่าเช่า
-                    </div>
-                </div>
-            </div>
-        </div>
+        @endforeach
     </div>
 </div>
 </div>
@@ -160,7 +60,12 @@ aria-labelledby="pills-profile-tab" tabindex="0">
         </tr>
     </thead>
     <tbody>
+    @php $fgKey = null; @endphp
     @foreach ($list_data as $row)
+        @if ($fgKey !== trim((string) $row->fg_floor_name))
+            @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+            @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 5])
+        @endif
         <tr class="odd">
             <td class="  control" tabindex="0" style="display: none;">
             </td>
@@ -180,9 +85,9 @@ aria-labelledby="pills-profile-tab" tabindex="0">
                     @endif
                 </span>
                 <span
-                    @if ($row->rent+$row->furniture_rental+$row->air_rental > 0)
+                    @if ($row->monthly_rent > 0)
                         class="btn rounded-pill btn-outline-primary waves-effect">
-                        {{ number_format($row->rent+$row->furniture_rental+$row->air_rental) }}/เดือน
+                        {{ number_format($row->monthly_rent) }}/เดือน
                     @else
                         class="badge bg-label-secondary rounded-pill">
                         ยังไม่ได้กำหนดค่าเช่า

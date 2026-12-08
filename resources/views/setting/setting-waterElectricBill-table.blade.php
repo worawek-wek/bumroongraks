@@ -2,7 +2,13 @@
     aria-labelledby="pills-home-tab" tabindex="0">
     <div class="card card-body shadow-none">
         <div class="row g-3">
+            {{-- จัดกลุ่มหัว "ชั้น · ตึก" แบบผังห้อง (เอาการ์ดตัวอย่าง hard-code ท้ายลูปออกแล้ว) --}}
+            @php $fgKey = null; @endphp
             @foreach ($list_data as $row)
+            @if ($fgKey !== trim((string) $row->fg_floor_name))
+                @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'first' => $loop->first])
+            @endif
             <div class="col-md-6 col-lg5">
                 <div
                     class="card bg-lightGray card-check card-selected shadow-sm h-100">
@@ -90,291 +96,6 @@
                 </div>
             </div>
             @endforeach
-            <div class="col-md-6 col-lg5">
-                <div
-                    class="card bg-lightGray card-check card-selected shadow-sm">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A102</h5>
-                        <div class="badge bg-label-info rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    18 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-danger rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    7 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A103</h5>
-                        <div class="badge bg-label-info rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    18 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-danger rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    7 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A104</h5>
-                        <div class="badge bg-label-info rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    18 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-danger rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    7 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A105</h5>
-                        <div class="badge bg-label-info rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    18 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-danger rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    7 บาท/ยูนิต ขั้นต่ำ 100 บาท
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A106</h5>
-                        <div
-                            class="badge bg-label-secondary rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าน้ำ
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-secondary rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าไฟ
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A107</h5>
-                        <div
-                            class="badge bg-label-secondary rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าน้ำ
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-secondary rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าไฟ
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A108</h5>
-                        <div
-                            class="badge bg-label-secondary rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าน้ำ
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-secondary rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าไฟ
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A109</h5>
-                        <div
-                            class="badge bg-label-secondary rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าน้ำ
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-secondary rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าไฟ
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-6 col-lg5">
-                <div class="card bg-lightGray card-check shadow-sm h-100">
-                    <div class="card-body text-center">
-                        <h5 class="card-title">A110</h5>
-                        <div
-                            class="badge bg-label-secondary rounded-pill mb-2">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-droplet me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าน้ำ
-                                </div>
-                            </div>
-                        </div>
-                        <div class="badge bg-label-secondary rounded-pill">
-                            <div class="d-flex align-items-center">
-                                <div class="flex-shrink-0">
-                                    <span
-                                        class="ti-xs ti ti-plug me-1"></span>
-                                </div>
-                                <div
-                                    class="flex-grow-1 ms-2 lh-base text-wrap">
-                                    ยังไม่ได้กำหนดค่าไฟ
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
         </div>
     </div>
 </div>
@@ -442,7 +163,12 @@
                     </button>
                 </td>
             </tr> --}}
+            @php $fgKey = null; @endphp
             @foreach ($list_data as $row)
+                @if ($fgKey !== trim((string) $row->fg_floor_name))
+                    @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                    @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 6])
+                @endif
                 <tr class="even">
                     <td class="control" tabindex="0" style="display: none;">
                     </td>

@@ -4,10 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Floor extends Model
 {
     // use HasFactory;
+    use SoftDeletes; // ลบจากตั้งค่าผังห้อง = soft delete (ประวัติยังอ้างถึงได้)
     protected $fillable = [
         'name',
     ];
@@ -18,7 +20,7 @@ class Floor extends Model
 
     public function building()
     {
-        return $this->belongsTo(Building::class, 'ref_building_id');
+        return $this->belongsTo(Building::class, 'ref_building_id')->withTrashed();
     }
     public function room()
     {

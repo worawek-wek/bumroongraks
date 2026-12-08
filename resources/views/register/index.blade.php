@@ -64,8 +64,8 @@
                                 <span class="text-danger pt-4" id="Cant_Use" style="display: none;">Email นี้ถูกใช้แล้ว</span>
                             </div>
                             <div class="col-sm-6">
-                                <label for="bs-datepicker-format" class="form-label">วันที่เข้าทำงาน
-                                <input name="work_start_date" type="text" class="form-control" id="bs-datepicker-format" placeholder="วัน/เดือน/ปี" autocomplete="off"/>
+                                <label for="bs-datepicker-format" class="form-label">วันที่เข้าทำงาน</label>
+                                <input name="work_start_date" type="text" class="form-control" id="bs-datepicker-format" placeholder="วัน/เดือน/ปี" autocomplete="off" />
                             </div>
                             {{-- <div class="col-sm-6">
                                 <label for="" class="form-label">ตำแหน่ง</label>
@@ -83,11 +83,11 @@
                                 </div>
                                 <div class="col-sm-6 mt-3">
                                     <label for="update-profile-form-2" class="form-label">รหัสผ่าน</label><span class="text-danger"> *</span>
-                                    <input name="password" id="password" type="password" class="form-control" placeholder="รหัสผ่าน">
+                                    <input name="password" id="password" type="password" class="form-control" placeholder="รหัสผ่าน" minlength="8" required>
                                 </div>
                                 <div class="col-sm-6 mt-3">
                                     <label for="update-profile-form-3" class="form-label">ยืนยัน รหัสผ่าน</label><span class="text-danger"> *</span>
-                                    <input id="confirm_password" type="password" class="form-control" placeholder="ยืนยัน รหัสผ่าน">
+                                    <input id="confirm_password" type="password" class="form-control" placeholder="ยืนยัน รหัสผ่าน" minlength="8" required>
                                 </div>
                             </div>
                             <script>
@@ -115,6 +115,7 @@
                                 }
 
                                 password.onchange = validatePassword;
+                                password.onkeyup = validatePassword;
                                 confirm_password.onkeyup = validatePassword;
                                 //// ทำ เช็ค Password จบ
 
@@ -223,7 +224,15 @@
                             }
                         },
                         error: function(error) {
-                            Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                            var msg = '';
+                            if (error.status == 422 && error.responseJSON && error.responseJSON.errors) {
+                                msg = Object.values(error.responseJSON.errors)
+                                            .map(function(e){ return e[0]; })
+                                            .join('<br>');
+                            } else if (error.responseJSON && error.responseJSON.message) {
+                                msg = error.responseJSON.message;
+                            }
+                            Swal.fire({ title: 'เกิดข้อผิดพลาด', html: msg, icon: 'error' });
                             console.error('เกิดข้อผิดพลาด:', error);
                         }
                     });

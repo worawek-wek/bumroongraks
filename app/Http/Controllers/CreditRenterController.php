@@ -122,7 +122,7 @@ class CreditRenterController extends Controller
             $limit = $request['limit'];
         }
 
-        $results = $results->with('renter')->paginate($limit);
+        $results = $results->with('renter')->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
         // return $results->items();
         // dd($results);
         $data['list_data'] = $results->appends(request()->query());

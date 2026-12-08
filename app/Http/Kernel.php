@@ -56,6 +56,8 @@ class Kernel extends HttpKernel
     protected $routeMiddleware = [
         'auth' => \App\Http\Middleware\Authenticate::class,
         'loggedin' => \App\Http\Middleware\LoggedIn::class,
+        'db.upgrade' => \App\Http\Middleware\DbUpgradeMode::class,
+        'perm' => \App\Http\Middleware\CheckPermission::class, // สิทธิ์การเข้าถึง — App\Support\Perm
         'auth.basic' => \Illuminate\Auth\Middleware\AuthenticateWithBasicAuth::class,
         'cache.headers' => \Illuminate\Http\Middleware\SetCacheHeaders::class,
         'can' => \Illuminate\Auth\Middleware\Authorize::class,

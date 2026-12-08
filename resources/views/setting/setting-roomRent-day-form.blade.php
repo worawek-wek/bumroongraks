@@ -3,13 +3,13 @@
         <thead>
             <tr class="table-warning">
                 <th>รายการ</th>
-                <th>จำนวนเงิน (บาท)</th>
+                <th class="text-end">จำนวนเงิน (บาท)</th>
             </tr>
         </thead>
         <tbody>
             <tr>
                 <td>ค่าเช่าห้อง (บาท/วัน)</td>
-                <td><input name="rent_room_day" type="number" class="form-control form-control-sm" min="0"
+                <td class="text-end"><input name="rent_room_day" type="number" class="form-control form-control-sm" min="0"
                         value="{{ @$room_rent->rent_room_day }}" oninput="updateTotalDay()"></td>
             </tr>
         </tbody>

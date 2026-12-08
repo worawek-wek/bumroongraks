@@ -10,6 +10,9 @@ use App\Models\Equipments;
 use App\Models\EquipmentStockHistorys;
 use App\Models\Electricity;
 use App\Models\Water;
+use App\Models\IncomeExpenses;
+use App\Models\Receipt;
+use App\Models\PaymentList;
 use App\Models\QRCode;
 use App\Models\Bank;
 use App\Models\Renter;
@@ -20,6 +23,8 @@ use App\Models\Discount;
 use App\Models\RoomHasDiscount;
 use App\Models\Floor;
 use App\Models\Room;
+use App\Models\RoomRentItem;
+use App\Models\RoomHasRentItem;
 use App\Models\Branch;
 use App\Models\Apartment;
 use App\Models\Province;
@@ -30,6 +35,10 @@ use App\Models\RentalcontractModel;
 use App\Models\Setting_bill;
 use App\Models\Meter;
 use App\Models\PermissionGroupHasUserBranch;
+use App\Models\PermissionGroup;
+use App\Models\Permission;
+use App\Models\Position;
+use App\Models\PositionHasPermission;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
@@ -64,7 +73,8 @@ class SettingController extends Controller
                         ->whereHas('floor.building', function ($query) {
                             $query->where('ref_branch_id', session("branch_id"));
                         })
-                        ->select('rooms.*');
+                        ->orderBy('buildings.id')->orderBy('floors.id')->orderBy('rooms.name') // เรียง ตึก → ชั้น → ห้อง (หัวกลุ่ม partials.floor-group-header)
+                        ->select('rooms.*', 'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name');
         
         if($request->building != "all"){
             $results = $results->Where('buildings.id', $request->building);
@@ -78,7 +88,8 @@ class SettingController extends Controller
             $limit = $request['limit'];
         }
         // $data['prefix'] = [ 1 => 'บริษัท', 2 => 'นาย', 3 => 'นางสาว', 4 => 'นาง'];
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        $results = $this->sortByFloorGroup($results, 'name'); // จัดกลุ่มชั้นแบบผังห้อง
 
         $data['list_data'] = $results;
 
@@ -120,10 +131,18 @@ class SettingController extends Controller
     }
     public function manage_billSubmit(Request $request)
     {
+        // ประเภทธุรกิจ 0/1/2 (Setting_bill::typeOptions) — สาขาเลขที่ เก็บเฉพาะบริษัท/หจก
+        $type = (int) $request->type;
+        if (!$request->filled('type') || !array_key_exists($type, Setting_bill::typeOptions())) {
+            return response()->json(['status' => false, 'message' => 'กรุณาเลือกประเภทธุรกิจ'], 422);
+        }
+        $branch_no = $type === Setting_bill::TYPE_PERSON ? null : (trim((string) $request->branch_no) ?: null);
+
         try{
             $data = Setting_bill::where('ref_branch_id', session('branch_id'))->first();
             if($data){
-                $data->type  =  $request->type;
+                $data->type  =  $type;
+                $data->branch_no  =  $branch_no;
                 $data->company_name  =  $request->company_name;
                 $data->address  =  $request->address;
                 $data->tax_no  =  $request->tax_no;
@@ -142,7 +161,8 @@ class SettingController extends Controller
             }else{
                 $data = new Setting_bill;
                 $data->ref_branch_id  =  session('branch_id');
-                $data->type  =  $request->type;
+                $data->type  =  $type;
+                $data->branch_no  =  $branch_no;
                 $data->company_name  =  $request->company_name;
                 $data->address  =  $request->address;
                 $data->tax_no  =  $request->tax_no;
@@ -221,7 +241,7 @@ class SettingController extends Controller
             $update->ref_district_id  =  $request->ref_district_id;
             $update->ref_subdistrict_id  =  $request->ref_subdistrict_id;
             $update->zipcode  =  $request->zipcode;
-            $update->phone  =  $request->phone;
+            $update->phone  =  Branch::joinPhones($request->input('phones', $request->phone)); // หลายเบอร์ คั่น ", "
             $update->email  =  $request->email;
             $update->billing_date  =  $request->billing_date;
             $update->payment_end_date  =  $request->payment_end_date;
@@ -252,7 +272,8 @@ class SettingController extends Controller
                         ->whereHas('floor.building', function ($query) {
                             $query->where('ref_branch_id', session("branch_id"));
                         })
-                        ->select('rooms.*');
+                        ->orderBy('buildings.id')->orderBy('floors.id')->orderBy('rooms.name') // เรียง ตึก → ชั้น → ห้อง (หัวกลุ่ม partials.floor-group-header)
+                        ->select('rooms.*', 'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name');
         
         if($request->building != "all"){
             $results = $results->Where('buildings.id', $request->building);
@@ -266,7 +287,10 @@ class SettingController extends Controller
             $limit = $request['limit'];
         }
         // $data['prefix'] = [ 1 => 'บริษัท', 2 => 'นาย', 3 => 'นางสาว', 4 => 'นาง'];
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        $results = $this->sortByFloorGroup($results, 'name'); // จัดกลุ่มชั้นแบบผังห้อง
+        // eager load กัน N+1 — accessor monthly_rent (rent_items_total) ใช้ room_has_rent_item ที่โหลดไว้ (เดิมยิง query ทีละแถว)
+        $results->getCollection()->load('room_has_rent_item');
 
         $data['list_data'] = $results;
 
@@ -276,8 +300,78 @@ class SettingController extends Controller
     public function room_rent_month_edit($id)
     {
         $data['page_url'] = 'room_rent';
-        $data['room_rent'] = Room::find($id);
+        $room = Room::find($id); // $id = 'all' (กำหนดหลายห้องพร้อมกัน) → null
+        $data['room_rent'] = $room;
+        // รายการค่าเช่า "ของสาขานี้" (แต่ละสาขามีรายการไม่เหมือนกัน)
+        $data['rent_items'] = RoomRentItem::ofBranch(session("branch_id"));
+        $data['rent_item_price'] = $room
+            ? RoomHasRentItem::where('ref_room_id', $room->id)->pluck('price', 'ref_room_rent_item_id')
+            : collect();
         return view('setting/setting-roomRent-month-form', $data);
+    }
+
+    // ---- จัดการ "รายการค่าเช่าห้อง" ของสาขา (เพิ่ม / แก้ชื่อ / ลบ) ----
+    public function room_rent_items(Request $request)
+    {
+        $data['rent_items'] = RoomRentItem::ofBranch(session("branch_id"));
+        return view('setting/partials/room-rent-items-manage', $data);
+    }
+
+    public function room_rent_item_store(Request $request)
+    {
+        $name = trim((string) $request->name);
+        if($name === ''){
+            return response()->json(['status' => false, 'message' => 'กรุณากรอกชื่อรายการ']);
+        }
+        $exists = RoomRentItem::where('ref_branch_id', session("branch_id"))
+                                ->where('status', 1)->where('name', $name)->exists();
+        if($exists){
+            return response()->json(['status' => false, 'message' => 'มีรายการชื่อนี้อยู่แล้ว']);
+        }
+
+        $item = new RoomRentItem;
+        $item->name = $name;
+        $item->ref_branch_id = session("branch_id");
+        $item->sort = (int) RoomRentItem::where('ref_branch_id', session("branch_id"))->max('sort') + 1;
+        $item->status = 1;
+        $item->save();
+
+        RoomRentItem::forgetCache(); // รายการเปลี่ยน → ฟอร์ม/ยอดรวมต้องอ่านใหม่
+        DB::commit();
+        return response()->json(['status' => true]);
+    }
+
+    public function room_rent_item_update(Request $request, $id)
+    {
+        $item = RoomRentItem::where('ref_branch_id', session("branch_id"))->find($id);
+        if(!$item){
+            return response()->json(['status' => false, 'message' => 'ไม่พบรายการ']);
+        }
+        $name = trim((string) $request->name);
+        if($name === ''){
+            return response()->json(['status' => false, 'message' => 'กรุณากรอกชื่อรายการ']);
+        }
+        $item->name = $name;
+        $item->save();
+
+        RoomRentItem::forgetCache(); // รายการเปลี่ยน → ฟอร์ม/ยอดรวมต้องอ่านใหม่
+        DB::commit();
+        return response()->json(['status' => true]);
+    }
+
+    public function room_rent_item_delete($id)
+    {
+        $item = RoomRentItem::where('ref_branch_id', session("branch_id"))->find($id);
+        if(!$item){
+            return response()->json(['status' => false, 'message' => 'ไม่พบรายการ']);
+        }
+        // ปิดใช้งานแทนการลบจริง — ราคาที่เคยตั้งไว้ของแต่ละห้องยังอยู่ ถ้าเปิดใช้ใหม่ก็กลับมาเหมือนเดิม
+        $item->status = 0;
+        $item->save();
+
+        RoomRentItem::forgetCache(); // รายการเปลี่ยน → ฟอร์ม/ยอดรวมต้องอ่านใหม่
+        DB::commit();
+        return response()->json(['status' => true]);
     }
 
     public function room_rent_day_edit($id)
@@ -293,15 +387,31 @@ class SettingController extends Controller
         try{
             $updateData = array_filter([
                                         'rent' => $request->rent,
-                                        'furniture_rental' => $request->furniture_rental,
-                                        'air_rental' => $request->air_rental,
                                         'rent_room_day' => $request->rent_room_day,
                                     ], function ($value) {
                                         return !is_null($value);
                                     });
 
-            Room::whereIn('id', explode(',', $id))->update($updateData);
-            
+            $room_ids = explode(',', $id);
+
+            if(!empty($updateData)){
+                Room::whereIn('id', $room_ids)->update($updateData);
+            }
+
+            // ราคารายการค่าเช่าเพิ่มเติม (ตามรายการของสาขา) — ส่งมาเฉพาะฟอร์มค่าเช่ารายเดือน
+            if(is_array($request->rent_item)){
+                $valid_item_ids = RoomRentItem::ofBranch(session("branch_id"))->pluck('id')->all();
+                foreach($room_ids as $room_id){
+                    foreach($request->rent_item as $item_id => $price){
+                        if(!in_array((int) $item_id, $valid_item_ids)) continue; // กันส่ง id ของสาขาอื่นเข้ามา
+                        RoomHasRentItem::updateOrCreate(
+                            ['ref_room_id' => (int) $room_id, 'ref_room_rent_item_id' => (int) $item_id],
+                            ['price' => (float) ($price ?: 0)]
+                        );
+                    }
+                }
+            }
+
             DB::commit();
             return 1;
         } catch (QueryException $err) {
@@ -338,30 +448,42 @@ class SettingController extends Controller
             $excelSheet = $spreadSheet->getActiveSheet();
             $spreadSheetAry = $excelSheet->toArray();
             // $ta = [];
+            // กันห้องซ้ำเมื่อ import ไฟล์เดิมซ้ำ / กดส่งฟอร์มซ้ำ (เดิมสร้างตึก/ชั้น/ห้องใหม่ทุกครั้ง → ห้องซ้ำทั้งผัง)
+            //   ตึก/ชั้นชื่อเดิม → ใช้ของเดิม, ห้องที่มีชื่อนี้ในตึกเดียวกันแล้ว → ข้าม
+            $building = null;
+            $floor = null;
             foreach($spreadSheetAry as $key => $value){
                 if($key == 0){ continue; }
-                if (strpos($value[0], 'ตึก') !== false) {
-                    // ทำสิ่งที่ต้องการเมื่อพบคำว่า "ตึก"
-                    $building = new Building;
-                    $building->name  =  $value[0];
-                    $building->ref_branch_id  =  session("branch_id");
-                    $building->save();
+                $name = trim((string) ($value[0] ?? ''));
+                if ($name === '') { continue; }
+                if (strpos($name, 'ตึก') !== false) {
+                    // firstOrNew + save (ref_branch_id ไม่อยู่ใน $fillable — firstOrCreate จะสร้างตึกที่ไม่มีสาขา)
+                    $building = Building::firstOrNew(['name' => $name, 'ref_branch_id' => session("branch_id")]);
+                    if (!$building->exists) {
+                        $building->ref_branch_id = session("branch_id");
+                        $building->save();
+                    }
+                    $floor = null;
                     continue;
                 }
-                if (strpos($value[0], 'ชั้น') !== false) {
-                    // ทำสิ่งที่ต้องการเมื่อพบคำว่า "ชั้น"
-                    $floor = new Floor;
-                    $floor->name  =  $value[0];
-                    $floor->ref_building_id  =  $building->id;
-                    $floor->save();
+                if (strpos($name, 'ชั้น') !== false) {
+                    if (!$building) { continue; } // ไฟล์ไม่มีบรรทัดตึกก่อนชั้น
+                    $floor = Floor::firstOrNew(['name' => $name, 'ref_building_id' => $building->id]);
+                    if (!$floor->exists) {
+                        $floor->ref_building_id = $building->id;
+                        $floor->save();
+                    }
                     continue;
                 }
+                if (!$floor) { continue; } // ไฟล์ไม่มีบรรทัดชั้นก่อนห้อง
+
+                if ($this->roomNameExistsInBranch($name, $building->ref_branch_id ?: session('branch_id'))) { continue; }
 
                 $room = new Room;
-                $room->name  =  $value[0];
+                $room->name  =  $name;
                 $room->ref_floor_id  =  $floor->id;
                 $room->save();
-                
+                $this->createRoomMeter($room->id); // มิเตอร์เดือนปัจจุบันของห้องใหม่ (เหมือนเพิ่มห้องทีละห้อง)
             }
 
             DB::commit();
@@ -403,13 +525,17 @@ class SettingController extends Controller
     public function room_layout_building_delete($id)
     {
         try{
+            $floor = Floor::where('ref_building_id', $id)->pluck('id');
+            $roomIds = Room::whereIn('ref_floor_id', $floor)->pluck('id');
+
+            // ห้ามลบตึกถ้ามีห้องที่มีผู้จอง/ผู้พักอยู่; ลบ = soft delete (ประวัติไม่หาย)
+            if ($blocked = $this->roomDeleteBlockedResponse($roomIds, 'ตึก')) {
+                return $blocked;
+            }
 
             Building::destroy($id);
-
-            $floor = Floor::where('ref_building_id', $id)->get('id')->toArray();
-
             Floor::where('ref_building_id', $id)->delete();
-            Room::whereIn('ref_floor_id', $floor)->delete();
+            $this->softDeleteRooms($roomIds);
 
             DB::commit();
             return 1;
@@ -441,9 +567,16 @@ class SettingController extends Controller
     public function room_layout_floor_delete($id)
     {
         try{
+            $roomIds = Room::where('ref_floor_id', $id)->pluck('id');
+
+            // ห้ามลบชั้นถ้ามีห้องที่มีผู้จอง/ผู้พักอยู่; ลบ = soft delete (ประวัติไม่หาย)
+            if ($blocked = $this->roomDeleteBlockedResponse($roomIds, 'ชั้น')) {
+                return $blocked;
+            }
+
             Floor::destroy($id);
-            Room::where('ref_floor_id', $id)->delete();
-            
+            $this->softDeleteRooms($roomIds);
+
             DB::commit();
             return 1;
         } catch (QueryException $err) {
@@ -456,15 +589,39 @@ class SettingController extends Controller
         $data['floor']['room'] = Room::where('ref_floor_id', $floor_id)->get();
         return view('setting/setting-roomLayout-room', $data);
     }
+    // มีห้องชื่อนี้ (ยังไม่ถูกลบ) ในสาขาเดียวกันแล้วหรือยัง — ห้ามชื่อซ้ำทั้งสาขา (ทุกตึก), คนละสาขาซ้ำได้
+    private function roomNameExistsInBranch($name, $branch_id, $except_room_id = null)
+    {
+        return Room::where('name', trim((string) $name))
+                    ->when($except_room_id, function ($q) use ($except_room_id) {
+                        $q->where('id', '!=', $except_room_id);
+                    })
+                    ->whereHas('floor.building', function ($q) use ($branch_id) {
+                        $q->where('ref_branch_id', $branch_id);
+                    })
+                    ->exists();
+    }
+    // สาขาของชั้น (ผ่านตึก) — ไม่เจอใช้สาขาที่เลือกอยู่
+    private function branchIdOfFloor($floor_id)
+    {
+        return optional(optional(Floor::find($floor_id))->building)->ref_branch_id ?: session('branch_id');
+    }
     public function room_layout_room_insert(Request $request)
     {
+        $branch_id = $this->branchIdOfFloor($request->ref_floor_id);
+        if ($branch_id && $this->roomNameExistsInBranch($request->name, $branch_id)) {
+            return response()->json(['message' => 'มีห้อง "'.trim((string) $request->name).'" ในสาขานี้แล้ว'], 422);
+        }
         try{
             $insert = new Room;
             $insert->name  =  $request->name;
             $insert->ref_floor_id  =  $request->ref_floor_id;
             $insert->minimum_water_bill = 0;
             $insert->save();
-            $this->meter();
+
+            // สร้างมิเตอร์เดือนปัจจุบันให้ห้องใหม่ทันที (เลขตั้งต้น 0) — month/year เป็น INT
+            $this->createRoomMeter($insert->id);
+
             DB::commit();
             return 1;
         } catch (QueryException $err) {
@@ -473,6 +630,74 @@ class SettingController extends Controller
         //
     }
     
+    /**
+     * กันลบห้องที่ "กำลังใช้งานอยู่" — มีผู้จอง/ผู้พัก/ค้างชำระ (rooms.status != 0)
+     * หรือมีรายการจองที่ยัง active (room_for_rents.status 1=จอง/เข้าพัก, 2=จองซ้อน)
+     * ห้องที่มีแค่ประวัติ (ย้ายออก/ยกเลิกแล้ว) ลบได้ เพราะเป็น soft delete ประวัติไม่หาย
+     * คืน JSON แจ้งเหตุผลถ้าลบไม่ได้, คืน null ถ้าลบได้
+     */
+    private function roomDeleteBlockedResponse($roomIds, $label)
+    {
+        $roomIds = collect($roomIds)->filter()->values();
+        if ($roomIds->isEmpty()) {
+            return null;
+        }
+
+        $busyRoomIds = Room::whereIn('id', $roomIds)->where('status', '!=', 0)->pluck('id')
+            ->merge(
+                DB::table('room_for_rents')->whereIn('ref_room_id', $roomIds)->whereIn('status', [1, 2])->pluck('ref_room_id')
+            )
+            ->unique();
+
+        if ($busyRoomIds->isEmpty()) {
+            return null;
+        }
+
+        $names = Room::whereIn('id', $busyRoomIds)->pluck('name')
+            ->sort(SORT_NATURAL | SORT_FLAG_CASE)->values();
+
+        return response()->json([
+            'status'  => false,
+            'message' => "ไม่สามารถลบ{$label}ได้ เนื่องจากมีห้องที่มีผู้จอง/ผู้พักอาศัยอยู่: " . $names->implode(', ')
+                       . ' (กรุณายกเลิกการจองหรือย้ายออกก่อน)',
+        ]);
+    }
+
+    /**
+     * ลบห้องแบบ soft delete (rooms.deleted_at) — ห้องหายจากผังห้อง/รายการเลือกห้อง
+     * แต่บิล ใบเสร็จ สัญญา มิเตอร์ และประวัติอื่น ๆ ยังอยู่ครบและยังแสดงชื่อห้องได้ (relation ใช้ withTrashed)
+     */
+    private function softDeleteRooms($roomIds)
+    {
+        $roomIds = collect($roomIds)->filter()->values();
+        if ($roomIds->isEmpty()) {
+            return;
+        }
+        Room::whereIn('id', $roomIds)->delete();
+    }
+
+    /**
+     * สร้าง row มิเตอร์เดือนปัจจุบันให้ห้องเดียว (ถ้ายังไม่มี) — ใช้ตอนสร้างห้องใหม่
+     */
+    private function createRoomMeter($roomId)
+    {
+        $month = (int) date('m');
+        $year  = (int) date('Y');
+
+        $exists = Meter::where('ref_room_id', $roomId)->where('month', $month)->where('year', $year)->exists();
+        if ($exists) {
+            return;
+        }
+
+        $meter = new Meter;
+        $meter->ref_room_id      = $roomId;
+        $meter->month            = $month;
+        $meter->year             = $year;
+        $meter->water_unit       = 0;
+        $meter->electricity_unit = 0;
+        $meter->save();
+    }
+
     public function meter()
     {
         try{    
@@ -520,17 +745,39 @@ class SettingController extends Controller
 
     public function room_layout_room_update(Request $request)
     {
-        try{
-            foreach($request->room as $room){
-                $update = Room::find($room['id']);
-                $update->name  =  $room['value'];
-                $update->save();
+        // ตรวจชื่อซ้ำทั้งสาขาก่อนบันทึก (ซ้ำกับห้องอื่นใน DB หรือซ้ำกันเองในรายการที่ส่งมา)
+        $seen = [];
+        foreach (($request->room ?? []) as $room) {
+            $r = Room::with('floor.building')->find($room['id'] ?? null);
+            $name = trim((string) ($room['value'] ?? ''));
+            if (!$r || $name === '') {
+                continue;
             }
-                
-            $this->meter();
+            $branch_id = optional(optional($r->floor)->building)->ref_branch_id ?: session('branch_id');
+            $key = $branch_id.'|'.$name;
+            if (isset($seen[$key]) || ($r->name !== $name && $this->roomNameExistsInBranch($name, $branch_id, $r->id))) {
+                return response()->json(['message' => 'มีห้อง "'.$name.'" ในสาขานี้แล้ว'], 422);
+            }
+            $seen[$key] = true;
+        }
+        try{
+            // บันทึกเฉพาะห้องที่ชื่อเปลี่ยน แล้วส่งชื่อปัจจุบันกลับไปอัปเดตหน้าจอ
+            $updated = [];
+            foreach (($request->room ?? []) as $room) {
+                $update = Room::find($room['id'] ?? null);
+                if (!$update) {
+                    continue;
+                }
+                $name = trim((string) ($room['value'] ?? ''));
+                if ($name !== '' && $update->name !== $name) {
+                    $update->name = $name;
+                    $update->save();
+                }
+                $updated[] = ['id' => $update->id, 'name' => $update->name];
+            }
 
             DB::commit();
-            return true;
+            return response()->json(['status' => true, 'rooms' => $updated]);
         } catch (QueryException $err) {
             DB::rollBack();
         }
@@ -539,8 +786,14 @@ class SettingController extends Controller
     public function room_layout_room_delete($id)
     {
         try{
-            Room::destroy($id);
-            
+            // ห้ามลบห้องที่มีผู้จอง/ผู้พักอยู่
+            if ($blocked = $this->roomDeleteBlockedResponse([$id], 'ห้อง')) {
+                return $blocked;
+            }
+
+            // soft delete — บิล/ใบเสร็จ/สัญญา/มิเตอร์ ยังอยู่ครบ
+            $this->softDeleteRooms([$id]);
+
             DB::commit();
             return 1;
         } catch (QueryException $err) {
@@ -569,7 +822,8 @@ class SettingController extends Controller
                         ->whereHas('floor.building', function ($query) {
                             $query->where('ref_branch_id', session("branch_id"));
                         })
-                        ->select('rooms.*');
+                        ->orderBy('buildings.id')->orderBy('floors.id')->orderBy('rooms.name') // เรียง ตึก → ชั้น → ห้อง (หัวกลุ่ม partials.floor-group-header)
+                        ->select('rooms.*', 'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name');
         
         if($request->building != "all"){
             $results = $results->Where('buildings.id', $request->building);
@@ -583,7 +837,8 @@ class SettingController extends Controller
             $limit = $request['limit'];
         }
         // $data['prefix'] = [ 1 => 'บริษัท', 2 => 'นาย', 3 => 'นางสาว', 4 => 'นาง'];
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        $results = $this->sortByFloorGroup($results, 'name'); // จัดกลุ่มชั้นแบบผังห้อง
 
         $data['list_data'] = $results;
 
@@ -595,11 +850,9 @@ class SettingController extends Controller
         $data['page_url'] = 'water-electric-bill';
         $water_bill = Room::find($id);
         $data['water_bill'] = $water_bill;
-        if($water_bill){
-            $data['how'] = [$water_bill->how_to_cal_water => 'checked' ];
-        }else{
-            $data['how'] = [ 4 => 'checked' ];
-        }
+        // ห้องที่ยังไม่กำหนดวิธีคิด (NULL/0 หรือโหมดที่ฟอร์มไม่มีให้เลือกแล้ว) → default คิดตามจริง (3)
+        $how_water = (int) optional($water_bill)->how_to_cal_water;
+        $data['how'] = [ in_array($how_water, [3, 4]) ? $how_water : 3 => 'checked' ];
         return view('setting/setting-waterBill-form', $data);
     }
 
@@ -672,8 +925,8 @@ class SettingController extends Controller
     public function service_datatable(Request $request)
     {
         $data['building'] = Building::where('ref_branch_id',session("branch_id"))->get();
-        
-        // $data['list_data'] = $results;
+        // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง)
+        $data['list_data'] = $this->sortByFloorGroup($this->floorGroupRooms('room_has_service.service'), 'name');
 
         return view('setting/setting-service-table', $data);
     }
@@ -747,10 +1000,14 @@ class SettingController extends Controller
                 foreach($ref_room_id as $room_id){
                     if(@$request->ref_service_id){
                         foreach($request->ref_service_id as $id){
+                            $price = $request->input('price.'.$id);
+                            if($price === null || $price === ''){
+                                $price = optional(Service::find($id))->price ?? 0;
+                            }
                             $insert = new RoomHasService;
                             $insert->ref_room_id  =  $room_id;
                             $insert->ref_service_id  =  $id;
-                            $insert->price  =  $request->price[$id];
+                            $insert->price  =  $price;
                             $insert->save();
                         }
                     }
@@ -759,8 +1016,9 @@ class SettingController extends Controller
             }
             DB::commit();
             return 1;
-        } catch (QueryException $err) {
+        } catch (\Throwable $err) {
             DB::rollBack();
+            return response()->json(['message' => $err->getMessage()], 500);
         }
     }
     public function service_on_room_delete(Request $request)
@@ -771,11 +1029,12 @@ class SettingController extends Controller
                 RoomHasService::whereIn('ref_room_id', $request->id)->whereIn('ref_service_id', $request->ref_service_id)->delete();
             }
         // return 123;
-            
+
             DB::commit();
             return 1;
-        } catch (QueryException $err) {
+        } catch (\Throwable $err) {
             DB::rollBack();
+            return response()->json(['message' => $err->getMessage()], 500);
         }
         //
     }
@@ -805,8 +1064,26 @@ class SettingController extends Controller
     public function discount_datatable(Request $request)
     {
         $data['building'] = Building::where('ref_branch_id',session("branch_id"))->get();
+        // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง)
+        $data['list_data'] = $this->sortByFloorGroup($this->floorGroupRooms('room_has_discount.discount'), 'name');
 
         return view('setting/setting-discount-table', $data);
+    }
+
+    /**
+     * ห้องทั้งหมดของสาขา (ตึก/ชั้นที่ยังไม่ถูกลบ) พร้อม fg_floor_name / fg_building_id สำหรับ sortByFloorGroup
+     */
+    private function floorGroupRooms($with)
+    {
+        return Room::with($with)
+                    ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+                    ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
+                    ->where('buildings.ref_branch_id', session("branch_id"))
+                    ->whereNull('floors.deleted_at')
+                    ->whereNull('buildings.deleted_at')
+                    ->orderBy('buildings.id')->orderBy('floors.id')->orderBy('rooms.name')
+                    ->select('rooms.*', 'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name')
+                    ->get();
     }
     public function get_discount(Request $request)
     {
@@ -873,10 +1150,14 @@ class SettingController extends Controller
                 foreach($ref_room_id as $room_id){
                     if(@$request->ref_discount_id){
                     foreach($request->ref_discount_id as $id){
+                        $price = $request->input('price.'.$id);
+                        if($price === null || $price === ''){
+                            $price = optional(Discount::find($id))->price ?? 0;
+                        }
                         $insert = new RoomHasDiscount;
                         $insert->ref_room_id  =  $room_id;
                         $insert->ref_discount_id  =  $id;
-                        $insert->price  =  $request->price[$id];
+                        $insert->price  =  $price;
                         $insert->save();
                             }
                     }
@@ -884,20 +1165,22 @@ class SettingController extends Controller
             }
             DB::commit();
             return 1;
-        } catch (QueryException $err) {
+        } catch (\Throwable $err) {
             DB::rollBack();
+            return response()->json(['message' => $err->getMessage()], 500);
         }
     }
     public function discount_on_room_delete(Request $request)
     {
         try{
-            if($request->ref_service_id){
+            if($request->ref_discount_id){
                 RoomHasDiscount::whereIn('ref_room_id', $request->id)->whereIn('ref_discount_id', $request->ref_discount_id)->delete();
             }
             DB::commit();
             return 1;
-        } catch (QueryException $err) {
+        } catch (\Throwable $err) {
             DB::rollBack();
+            return response()->json(['message' => $err->getMessage()], 500);
         }
         //
     }
@@ -1085,7 +1368,7 @@ class SettingController extends Controller
         $limit = $request['limit'] ?? 15;
 
         // $data['prefix'] = [ 1 => 'บริษัท', 2 => 'นาย', 3 => 'นางสาว', 4 => 'นาง'];
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
         $data['list_data'] = $results;
 
         return view('setting/setting-equipments-table', $data);
@@ -1149,7 +1432,12 @@ class SettingController extends Controller
     public function get_history($id)
     {
         $data['page_url'] = 'equipments';
-        $data['equipments'] = Equipments::find($id);
+        $data['equipments'] = Equipments::where('ref_branch_id', session('branch_id'))->find($id);
+        // ประวัติการเบิก/คืนสต็อก (บันทึกทุกครั้งที่ตัด/คืนสต็อก — EquipmentWithdrawHistory::log)
+        $data['histories'] = \App\Models\EquipmentWithdrawHistory::with(['notificate', 'room', 'user'])
+                                ->where('ref_equipment_id', $data['equipments'] ? $data['equipments']->id : 0)
+                                ->orderBy('id', 'desc')
+                                ->get();
         return view('setting/setting-equipments-history', $data);
     }
 
@@ -1203,6 +1491,7 @@ class SettingController extends Controller
             $insert = new EquipmentStockHistorys;
             $insert->ref_equipment_id  =  $id;
             $insert->qty  =  $request->new_qty;
+            $insert->ref_user_id  =  \Illuminate\Support\Facades\Auth::id();
             $insert->save();
 
             DB::commit();
@@ -1229,13 +1518,17 @@ class SettingController extends Controller
 
     public function blacklist(Request $request)
     {
+        $this->blacklist_permission_check();
+
         $data['page_url'] = 'setting/blacklist';
-        $data['renters'] = Renter::where('blacklist_status', 0)->get();
+        $data['renters'] = $this->blacklist_renter_options();
 
         return view('setting/setting-blacklist', $data);
     }
     public function blacklist_datatable(Request $request)
     {
+        $this->blacklist_permission_check();
+
         $results = Renter::where('blacklist_status', 1)->orderBy('blacklist_date', 'desc');
         
         if(@$request->search){
@@ -1251,17 +1544,46 @@ class SettingController extends Controller
         if(@$request['limit']){
             $limit = $request['limit'];
         }
-        // $data['prefix'] = [ 1 => 'บริษัท', 2 => 'นาย', 3 => 'นางสาว', 4 => 'นาง'];
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
         
         $data['list_data'] = $results;
 
         return view('setting/setting-blacklist-table', $data);
     }
-    
+
+    // รายชื่อในช่อง "เลือกผู้เช่า" = ผู้เช่าของสาขาที่ล็อกอินอยู่ ที่ยังไม่ถูกขึ้นบัญชีดำ (เรียงตามชื่อ)
+    private function blacklist_renter_options()
+    {
+        return Renter::where('blacklist_status', 0)
+                        ->where('ref_branch_id', session("branch_id"))
+                        ->orderBy('name')
+                        ->orderBy('surname')
+                        ->get();
+    }
+
+    // สิทธิ์เมนูบัญชีดำ (permission id 68) — sidemenu ซ่อนเมนูให้แล้ว แต่เปิด URL ตรง ๆ ได้ จึงต้องกันที่ controller ด้วย
+    private function blacklist_permission_check()
+    {
+        $denied = PermissionGroupHasUserBranch::where('ref_user_id', Auth::id())
+                        ->where('ref_branch_id', session('branch_id'))
+                        ->where('ref_permission_id', 68)
+                        ->where('status', 0)
+                        ->first();
+
+        if ($denied) {
+            abort(403, 'ไม่มีสิทธิ์เข้าถึงเมนูบัญชีดำ');
+        }
+    }
+
     public function blacklist_insert(Request $request)
     {
-        
+        $this->blacklist_permission_check();
+
+        $request->validate([
+            'id' => 'required|exists:renters,id',
+            'blacklist_detail' => 'nullable|string',
+        ]);
+
         try{
             $update = Renter::find($request->id);
             $update->blacklist_detail  =  $request->blacklist_detail;
@@ -1271,62 +1593,86 @@ class SettingController extends Controller
             
             DB::commit();
             return 1;
-        } catch (QueryException $err) {
+        } catch (\Throwable $err) {
             DB::rollBack();
+            return response()->json(['status' => false, 'message' => $err->getMessage()], 500);
         }
-        //
     }
     public function blacklist_edit($id)
     {
-        $data['page_url'] = 'blacklist';
-        $data['renters'] = Renter::where('blacklist_status', 0)->get();
-        $data['blacklist'] = Renter::find($id);
+        $this->blacklist_permission_check();
+
+        $data['page_url'] = 'setting/blacklist';
+        $data['renters'] = $this->blacklist_renter_options();
+        $data['blacklist'] = Renter::findOrFail($id);
         return view('setting/setting-blacklist-form', $data);
     }
  
 
     public function blacklist_update(Request $request)
     {
-        
-        try{
-                $update = Renter::find($request->last_id);
-                $update->blacklist_detail  =  null;
-                $update->blacklist_status  =  0;
-                $update->save();
+        $this->blacklist_permission_check();
 
-                $update_new = Renter::find($request->id);
-                $update_new->blacklist_detail  =  $request->blacklist_detail;
-                $update_new->blacklist_status  =  1;
-                $update_new->blacklist_date  =  $update->blacklist_date;
-                $update_new->save();
-                
-            DB::commit();
-            return 1;
-        } catch (QueryException $err) {
-            DB::rollBack();
-        }
-    }
-    public function blacklist_delete($id)
-    {
+        $request->validate([
+            'last_id' => 'required|exists:renters,id',
+            'id' => 'required|exists:renters,id',
+            'blacklist_detail' => 'nullable|string',
+        ]);
+
         try{
-            
-            if(Auth::user()->user_has_branch->position->id == 1)
-            {
-                $update = Renter::find($id);
+            $update = Renter::find($request->last_id);
+            $update_new = Renter::find($request->id);
+
+            // เปลี่ยนตัวคนที่ถูกขึ้นบัญชีดำ → ปลดคนเก่าให้สะอาด (ล้างวันที่ด้วย เหมือนปุ่มลบ) แล้วคนใหม่เริ่มนับวันที่ใหม่
+            if ($update->id != $update_new->id) {
                 $update->blacklist_detail  =  null;
                 $update->blacklist_status  =  0;
                 $update->blacklist_date  =  null;
                 $update->save();
-                DB::commit();
-                return 1;
 
-            }else{
+                $update_new->blacklist_date  =  Carbon::now();
+            }
+
+            $update_new->blacklist_detail  =  $request->blacklist_detail;
+            $update_new->blacklist_status  =  1;
+            if (!$update_new->blacklist_date) {   // ข้อมูลเก่าที่ไม่มีวันที่ → เติมให้ ไม่งั้นตารางจะโชว์ 01/01/1970
+                $update_new->blacklist_date  =  Carbon::now();
+            }
+            $update_new->save();
+                
+            DB::commit();
+            return 1;
+        } catch (\Throwable $err) {
+            DB::rollBack();
+            return response()->json(['status' => false, 'message' => $err->getMessage()], 500);
+        }
+    }
+    public function blacklist_delete($id)
+    {
+        $this->blacklist_permission_check();
+
+        if (!Auth::user()->isOwner()) {
+            return 0;
+        }
+
+        try{
+            $update = Renter::find($id);
+            if (!$update) {
+                DB::rollBack();
                 return 0;
             }
-        } catch (QueryException $err) {
+
+            $update->blacklist_detail  =  null;
+            $update->blacklist_status  =  0;
+            $update->blacklist_date  =  null;
+            $update->save();
+
+            DB::commit();
+            return 1;
+        } catch (\Throwable $err) {
             DB::rollBack();
+            return response()->json(['status' => false, 'message' => $err->getMessage()], 500);
         }
-        //
     }
     /////////////////////////////////////////////////    /////////////////////////////////////////////////
 
@@ -1436,7 +1782,10 @@ class SettingController extends Controller
             $uhb->ref_branch_id  =  session("branch_id");
             $uhb->ref_position_id  =  4;
             $uhb->save();
-            
+
+            // สิทธิ์เริ่มต้นตามตำแหน่ง (สร้างแถวที่ขาดให้ครบในตัว)
+            PositionHasPermission::applyToUser($user->id, session("branch_id"), $uhb->ref_position_id);
+
             DB::commit();
             
             return 1;
@@ -1495,8 +1844,11 @@ class SettingController extends Controller
             $uhb->ref_position_id  =  $request->ref_position_id;
             $uhb->save();
 
+            // สิทธิ์เริ่มต้นตามตำแหน่ง (สร้างแถวที่ขาดให้ครบในตัว)
+            PositionHasPermission::applyToUser($user->id, session("branch_id"), $uhb->ref_position_id);
+
             DB::commit();
-            
+
             return 1;
         } catch (QueryException $err) {
             DB::rollBack();
@@ -1504,11 +1856,19 @@ class SettingController extends Controller
     }
     public function update_user(Request $request, $id)
     {
-        
+        // แก้ข้อมูล/รหัสผ่าน/ตำแหน่ง/สิทธิ์ของผู้อื่นได้เฉพาะเจ้าของสาขา (เกณฑ์เดียวกับหน้า UserController::edit ที่เปิดฟอร์มนี้)
+        if (!Auth::user()->isOwner()) {
+            return response()->json([ "title"=> "เกิดข้อผิดพลาด", "text"=> "คุณไม่มีสิทธิ์ในการใช้งาน"], 403);
+        }
+
+        $pi = User::profileImageRules();
+        $request->validate($pi['rules'], $pi['messages']);
+
         try{
             $work_start_date = Carbon::createFromFormat('d/m/Y', $request->work_start_date)->format('Y-m-d');
 
             $user = User::find($id);
+            $user->applyProfileImage($request); // รูปประจำตัว (อัปโหลดใหม่ / ลบ)
             $user->name  =  $request->name;
             $user->username  =  $request->username;
             // $user->salary  =  preg_replace('/\D/', '', $request->salary);
@@ -1523,11 +1883,32 @@ class SettingController extends Controller
             $user->save();
             
             $uhb = UserHasBranch::where('ref_user_id',$id)->where('ref_branch_id', session("branch_id"))->first();
-            $uhb->ref_position_id  =  $request->ref_position_id;
-            $uhb->save();
+            $positionChanged = false;
+            if ($uhb) {
+                $positionChanged = (int) $uhb->ref_position_id !== (int) $request->ref_position_id;
+                $uhb->ref_position_id  =  $request->ref_position_id;
+                $uhb->save();
+            }
 
-            PermissionGroupHasUserBranch::where('ref_user_id', $id)->where('ref_branch_id', session("branch_id"))->update(['status' => 0]);
-            PermissionGroupHasUserBranch::whereIn('id', $request->permission_id)->update(['status' => 1]);
+            // เปลี่ยนตำแหน่ง → ตั้งสิทธิ์ตามค่าเริ่มต้นของตำแหน่งใหม่
+            // (ฟอร์มแก้ไขโหลดค่าเริ่มต้นลง checkbox ให้แล้วตอนเปลี่ยนตำแหน่ง ถ้ามีส่วน Permission มาด้วย ค่าที่ติ๊กด้านล่างจะเป็นตัวตัดสินสุดท้าย)
+            if ($positionChanged) {
+                PositionHasPermission::applyToUser($id, session("branch_id"), $request->ref_position_id);
+            }
+
+            if ($request->has('permission_form')) {
+                // จำกัดเฉพาะแถวของผู้ใช้คนนี้ในสาขานี้ (กันส่ง id แถวของคนอื่นมาเปิดสิทธิ์)
+                // ไม่แตะกลุ่ม 3 (ใบเสร็จรับเงินแรกเข้า) เพราะหน้าฟอร์มซ่อนกลุ่มนี้ — เดิมบันทึกทีไรถูกปิดทุกครั้ง
+                $rows = PermissionGroupHasUserBranch::where('ref_user_id', $id)
+                            ->where('ref_branch_id', session("branch_id"))
+                            ->where('ref_permission_group_id', '!=', 3);
+                $checked = array_filter((array) $request->input('permission_id', []), 'is_numeric');
+
+                (clone $rows)->update(['status' => 0]);
+                if (!empty($checked)) {
+                    (clone $rows)->whereIn('id', $checked)->update(['status' => 1]);
+                }
+            }
 
             DB::commit();
             return 1;
@@ -1539,7 +1920,7 @@ class SettingController extends Controller
     public function room_layout_qr_code(Request $request)
     {
         $data['qr_code'] = QRCode::where('ref_branch_id', session("branch_id"))->get();
-        $data['building'] = Building::where('ref_branch_id',session("branch_id"))->get();
+        $data['building'] = Building::with('floor')->where('ref_branch_id',session("branch_id"))->get(); // eager load floor ที่ view วนใช้ กัน N+1
         return view('setting/setting-roomLayout-qr-code', $data);
     }
     
@@ -1620,24 +2001,125 @@ class SettingController extends Controller
     }
     public function change_position(Request $request, $user_has_branch_id)
     {
+        // เปลี่ยนตำแหน่งได้เฉพาะเจ้าของ และเฉพาะบุคลากรในสาขาปัจจุบัน (หน้าจอซ่อน dropdown แล้ว แต่ยิง URL ตรงได้)
+        if (!Auth::user()->isOwner()) {
+            return response()->json([ "title"=> "เกิดข้อผิดพลาด", "text"=> "คุณไม่มีสิทธิ์ในการใช้งาน"], 403);
+        }
         try{
             // return $user->id;
-            $uhb = UserHasBranch::find($user_has_branch_id);
+            $uhb = UserHasBranch::where('id', $user_has_branch_id)->where('ref_branch_id', session("branch_id"))->first();
+            if (!$uhb || $uhb->ref_user_id == Auth::id()) {
+                return 0; // ไม่ใช่บุคลากรสาขานี้ หรือพยายามเปลี่ยนตำแหน่งตัวเอง (กันเจ้าของลดสิทธิ์ตัวเองจนไม่มีใครเป็นเจ้าของ)
+            }
             $uhb->ref_position_id  =  $request->ref_position_id;
             $uhb->save();
-            
+
+            // สิทธิ์ของบุคลากรเปลี่ยนเป็นค่าเริ่มต้นของตำแหน่งใหม่
+            PositionHasPermission::applyToUser($uhb->ref_user_id, session("branch_id"), $uhb->ref_position_id);
+
             DB::commit();
-            
+
             return 1;
         } catch (QueryException $err) {
             DB::rollBack();
         }
         //
     }
+
+    ////////////////////////////////////////////////////////
+    //    สิทธิ์เริ่มต้นตามตำแหน่ง (หน้าบุคลากร → ปุ่ม "สิทธิ์ตามตำแหน่ง")
+    ////////////////////////////////////////////////////////
+    private function positionPermissionDenied()
+    {
+        if (!Auth::user()->isOwner()) {
+            return response()->json([ "title"=> "เกิดข้อผิดพลาด", "text"=> "คุณไม่มีสิทธิ์ในการใช้งาน"], 403);
+        }
+        return null;
+    }
+
+    // ฟอร์ม checkbox สิทธิ์ของตำแหน่ง (โหลดเข้า modal)
+    public function position_permission($position_id)
+    {
+        if ($denied = $this->positionPermissionDenied()) {
+            return $denied;
+        }
+        $position = Position::find($position_id);
+        if (!$position) {
+            abort(404);
+        }
+
+        $defaults = PositionHasPermission::defaultsFor(session("branch_id"), $position->id);
+        $groups = PermissionGroup::whereNotIn('id', PositionHasPermission::HIDDEN_GROUPS)->orderBy('id')->get();
+        $perms = Permission::whereNotIn('ref_permission_group_id', PositionHasPermission::HIDDEN_GROUPS)
+                    ->orderBy('ref_permission_group_id')->orderBy('id')->get()
+                    ->groupBy('ref_permission_group_id');
+
+        $data['position'] = $position;
+        $data['defaults'] = $defaults;
+        $data['groups'] = $groups;
+        $data['perms'] = $perms;
+        $data['user_count'] = UserHasBranch::where('ref_branch_id', session("branch_id"))
+                                ->where('ref_position_id', $position->id)
+                                ->where('ref_user_id', '!=', Auth::id())
+                                ->count();
+        return view('user/position-permission', $data);
+    }
+
+    // ค่าเริ่มต้นของตำแหน่งแบบ JSON [permission_id => status] — ใช้ในฟอร์มแก้ไขบุคลากรตอนเปลี่ยนตำแหน่ง
+    public function position_permission_defaults($position_id)
+    {
+        if ($denied = $this->positionPermissionDenied()) {
+            return $denied;
+        }
+        return response()->json(PositionHasPermission::defaultsFor(session("branch_id"), (int) $position_id));
+    }
+
+    public function position_permission_update(Request $request, $position_id)
+    {
+        if ($denied = $this->positionPermissionDenied()) {
+            return $denied;
+        }
+        $position = Position::find($position_id);
+        if (!$position) {
+            return "ไม่พบตำแหน่ง";
+        }
+        try{
+            $checked = array_filter((array) $request->input('permission_id', []), 'is_numeric');
+            PositionHasPermission::saveFor(session("branch_id"), $position->id, $checked);
+
+            // นำไปใช้กับบุคลากรตำแหน่งนี้ที่มีอยู่แล้วในสาขาทันที (ยกเว้นตัวเอง กันล็อกสิทธิ์ตัวเอง)
+            $userIds = UserHasBranch::where('ref_branch_id', session("branch_id"))
+                            ->where('ref_position_id', $position->id)
+                            ->where('ref_user_id', '!=', Auth::id())
+                            ->pluck('ref_user_id');
+            foreach ($userIds as $uid) {
+                PositionHasPermission::applyToUser($uid, session("branch_id"), $position->id);
+            }
+
+            DB::commit();
+            return 1;
+        } catch (QueryException $err) {
+            DB::rollBack();
+            return "เกิดข้อผิดพลาด";
+        }
+    }
+
     public function delete_user_in_branch($id)
     {
+        // นำบุคลากรออกจากสาขาได้เฉพาะเจ้าของ เฉพาะแถวของสาขาปัจจุบัน และห้ามลบตัวเอง
+        if (!Auth::user()->isOwner()) {
+            return response()->json([ "title"=> "เกิดข้อผิดพลาด", "text"=> "คุณไม่มีสิทธิ์ในการใช้งาน"], 403);
+        }
         try{
-            $user = UserHasBranch::destroy(explode(',',$id));
+            $rows = UserHasBranch::whereIn('id', explode(',', $id))
+                        ->where('ref_branch_id', session("branch_id"))
+                        ->where('ref_user_id', '!=', Auth::id())
+                        ->get(['id', 'ref_user_id']);
+            $user = UserHasBranch::destroy($rows->pluck('id')->all());
+            // ลบแถวสิทธิ์ของสาขานี้ไปด้วย (ไม่ให้ค้างเป็นข้อมูลกำพร้า)
+            PermissionGroupHasUserBranch::whereIn('ref_user_id', $rows->pluck('ref_user_id')->all())
+                        ->where('ref_branch_id', session("branch_id"))
+                        ->delete();
             DB::commit();
             return true;
         } catch (QueryException $err) {
@@ -1649,57 +2131,30 @@ class SettingController extends Controller
     
     public function insert_electricity_bill(Request $request)
     {
-        try{
-            $payment_date = Carbon::createFromFormat('d/m/Y', $request->payment_date)->format('Y-m-d');
-            $insert = new Electricity;
-            $insert->use_unit = $request->use_unit;
-            $insert->amount = $request->amount;
-            $insert->payment_date = $payment_date;
-            $insert->ref_branch_id = session("branch_id");
-            if($request->file('slip')){
-                // return 123;
-                    $request->validate([
-                        'slip' => 'required|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
-                    ],[
-                        'slip.required' => 'กรุณาเลือกรูปภาพ',
-                        'slip.image' => 'ไฟล์ที่เลือกต้องเป็นรูปภาพเท่านั้น',
-                        'slip.mimes' => 'รูปภาพต้องเป็นไฟล์ประเภท: jpeg, png, jpg, gif หรือ webp',
-                        'slip.max' => 'ขนาดไฟล์รูปภาพต้องไม่เกิน 2MB',
-                    ]);
-                $file = $request->file('slip');
-                $nameExtension = $file->getClientOriginalName();
-                $extension = pathinfo($nameExtension, PATHINFO_EXTENSION);
-                $img_name = pathinfo($nameExtension, PATHINFO_FILENAME);
-                $path = "upload/slip/";
-                $slip = $img_name.rand().'.'.$extension;
-                $insert->slip = $slip;
-            }
-            $insert->save();
-
-            if(@$file) $file->move($path, $slip);
-
-            DB::commit();
-
-            return true;
-        } catch (QueryException $err) {
-            DB::rollBack();
-            return false;
-        }
-        // return view('analysis/analysis-elect');
+        return $this->insert_utility_bill(Electricity::class, $request, 'ค่าไฟฟ้า', 'หน่วย');
     }
     /////////////////////////////////////////////////
-    
+
     public function insert_water_bill(Request $request)
+    {
+        return $this->insert_utility_bill(Water::class, $request, 'ค่าน้ำประปา', 'หน่วย');
+    }
+
+    // บันทึกการชำระค่าน้ำ/ค่าไฟ (หน้าวิเคราะห์) + สร้างรายจ่ายในรายรับ-รายจ่ายอัตโนมัติ
+    //   รายจ่ายสร้างแบบเดียวกับฟอร์มรายจ่ายใน IncomeExpensesController::store (มีใบเสร็จ + แถวรายการ discount=1)
+    //   เพื่อให้หน้ารายรับ-รายจ่าย พิมพ์/ยกเลิกใบเสร็จได้เหมือนรายจ่ายอื่น
+    //   ผูกกันด้วย waters/electricitys.ref_income_expense_id (database/sql/utility_expense_link.sql)
+    private function insert_utility_bill($model, Request $request, $label_prefix, $unit_text)
     {
         try{
             $payment_date = Carbon::createFromFormat('d/m/Y', $request->payment_date)->format('Y-m-d');
-            $insert = new Water;
+            $insert = new $model;
             $insert->use_unit = $request->use_unit;
             $insert->amount = $request->amount;
             $insert->payment_date = $payment_date;
             $insert->ref_branch_id = session("branch_id");
+            $slip = null;
             if($request->file('slip')){
-                // return 123;
                     $request->validate([
                         'slip' => 'required|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
                     ],[
@@ -1718,7 +2173,69 @@ class SettingController extends Controller
             }
             $insert->save();
 
-            if(@$file) $file->move($path, $slip);
+            // ---- รายจ่าย (รายรับ-รายจ่าย) ----
+            // ค่าน้ำ/ค่าไฟที่จ่ายเดือนนี้ = ค่าที่ใช้ของเดือนก่อน → ลงรายจ่ายเป็นของ "เดือนก่อนหน้า" (วันสุดท้ายของเดือนนั้น)
+            //   (สรุปประชุม 03/12/2569) ; วันที่ชำระจริงยังเก็บที่ waters/electricitys.payment_date เหมือนเดิม
+            $expense_date = Carbon::parse($payment_date)->startOfMonth()->subDay()->format('Y-m-d');
+            $label = $label_prefix.' เดือน '.Carbon::parse($expense_date)->format('m/Y')
+                    .' ('.number_format((float) $request->use_unit).' '.$unit_text.')';
+
+            $expense = new IncomeExpenses;
+            $expense->type = 2; // รายจ่าย
+            $expense->label = $label;
+            $expense->amount = $request->amount ?? 0;
+            $expense->payment_channel = 0;
+            $expense->time = date('H:i');
+            $expense->date = $expense_date; // เดือนก่อนหน้า (ดูด้านบน)
+            $expense->ref_category_id = 1; // ค่าเริ่มต้นเดียวกับ IncomeExpensesController::store
+            $expense->ref_room_id = 0;     // รายจ่ายของ Office (ไม่ผูกห้อง)
+            $expense->remark = 'บันทึกจากหน้าวิเคราะห์'.$label_prefix;
+            $expense->ref_branch_id = session("branch_id");
+            $expense->ref_user_id = Auth::id();
+            if($slip){
+                $expense->proof_of_payment = $slip; // คัดลอกสลิปไปไว้ upload/expenses ด้านล่าง
+            }
+            $expense->save();
+
+            $receipt = new Receipt;
+            $receipt->receipt_number = $this->generateUtilityReceiptCode();
+            $receipt->ref_room_id = 0;
+            $receipt->ref_rent_bill_id = 0;
+            $receipt->ref_contract_id = 0;
+            $receipt->ref_renter_id = 0;
+            $receipt->payment_format = 0;
+            $receipt->payment_channel = 0;
+            $receipt->ref_bank_id = 0;
+            $receipt->transfer_time = 0;
+            $receipt->payment_date = $payment_date;
+            $receipt->amount = 0;
+            $receipt->ref_type_id = 0;
+            $receipt->evidence_of_money_transfer = '';
+            $receipt->ref_user_id = Auth::id();
+            $receipt->save();
+
+            $expense->ref_receipt_id = $receipt->id;
+            $expense->save();
+
+            $pay_list = new PaymentList;
+            $pay_list->title = $label;
+            $pay_list->price = $request->amount ?? 0;
+            $pay_list->ref_payment_id = $receipt->id;
+            $pay_list->document_type = 2; // Receipt
+            $pay_list->discount = 1;      // รายจ่าย (เหมือนฟอร์มรายจ่าย)
+            $pay_list->save();
+
+            $insert->ref_income_expense_id = $expense->id;
+            $insert->save();
+
+            if(@$file){
+                $file->move($path, $slip);
+                // สลิปของรายจ่าย ใช้ไฟล์เดียวกัน (หน้ารายรับ-รายจ่ายอ่านจาก upload/expenses)
+                if(!is_dir(public_path('upload/expenses'))){
+                    @mkdir(public_path('upload/expenses'), 0775, true);
+                }
+                @copy(public_path($path.$slip), public_path('upload/expenses/'.$slip));
+            }
 
             DB::commit();
 
@@ -1727,6 +2244,62 @@ class SettingController extends Controller
             DB::rollBack();
             return false;
         }
-        // return view('analysis/analysis-elect');
+    }
+    // เลขใบเสร็จรูปแบบเดียวกับ IncomeExpensesController::generateReceiptCode
+    // (ไม่เรียกข้าม controller — ไฟล์ controller มี DB::beginTransaction() ระดับไฟล์ โหลดซ้อนแล้ว transaction ซ้อน)
+    private function generateUtilityReceiptCode()
+    {
+        $year = Carbon::now()->year;
+        $month = Carbon::now()->month;
+        $yearMonth = $year . str_pad($month, 2, '0', STR_PAD_LEFT);
+
+        $latestReceipt = Receipt::whereYear('created_at', $year)
+                                ->whereMonth('created_at', $month)
+                                ->latest('id')
+                                ->first();
+
+        $sequence = $latestReceipt ? ((int) substr($latestReceipt->receipt_number, -6)) + 1 : 1;
+        return 'RE' . $yearMonth . str_pad($sequence, 6, '0', STR_PAD_LEFT);
+    }
+    /////////////////////////////////////////////////
+    // ยกเลิกรายการชำระเงินค่าน้ำ/ค่าไฟ (หน้าวิเคราะห์) — ตารางไม่มีคอลัมน์สถานะ จึงลบรายการออก
+    // ไฟล์สลิปเก็บไว้ไม่ลบ (กันลบผิดแล้วกู้ไม่ได้)
+    // รายจ่ายที่ผูกไว้ → ยกเลิกใบเสร็จ (แถวยังอยู่ในรายรับ-รายจ่าย ขึ้น "ยกเลิกแล้ว" และไม่นับยอด)
+    public function cancel_water_bill($id)
+    {
+        return $this->cancel_utility_bill(Water::class, $id);
+    }
+    public function cancel_electricity_bill($id)
+    {
+        return $this->cancel_utility_bill(Electricity::class, $id);
+    }
+    private function cancel_utility_bill($model, $id)
+    {
+        try{
+            $row = $model::where('ref_branch_id', session("branch_id"))->find($id); // เฉพาะสาขาปัจจุบัน
+            if(!$row){
+                DB::rollBack();
+                return response()->json(['message' => 'ไม่พบรายการชำระเงิน'], 404);
+            }
+
+            if($row->ref_income_expense_id){
+                $expense = IncomeExpenses::where('ref_branch_id', session("branch_id"))->find($row->ref_income_expense_id);
+                $receipt = optional($expense)->receipt;
+                if($receipt && $receipt->ref_status_id != 0){
+                    $receipt->ref_status_id = 0; // 0 = ยกเลิก (เหมือน IncomeExpensesController::cancel_receipt)
+                    $receipt->ref_user_cancel_id = Auth::id();
+                    $receipt->cancel_remark = 'ยกเลิกรายการชำระเงินจากหน้าวิเคราะห์';
+                    $receipt->save();
+                }
+            }
+
+            $row->delete();
+
+            DB::commit();
+            return true;
+        } catch (QueryException $err) {
+            DB::rollBack();
+            return false;
+        }
     }
 }

@@ -55,7 +55,8 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_warning">
         <td class="control" tabindex="0" style="display: none;">
         </td>
         <td class="text-center">{{ $list_data->firstItem()+$i }}</td>
-        <td class="text-center"><span class="text-truncate">{{ $row->room_for_rent->renter->fullName() }}</span>
+        {{-- ห้องที่ผู้เช่าย้ายออกไปแล้วแต่ยังมีหนี้ค้าง จะไม่มี room_for_rent/renter → ต้อง null-safe ไม่งั้นทั้งตารางพัง --}}
+        <td class="text-center"><span class="text-truncate">{{ $row->room_for_rent?->renter?->fullName() ?? '-' }}</span>
         </td>
         <td class="text-center">{{ $row->name }}</td>
         {{-- <td class="text-center">{{ $thaiMonths[$row->month] }}</td> --}}
@@ -63,7 +64,7 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_warning">
             {{ number_format($row->total_overdue) }}
         
         </td>
-        <td class="text-center">{{ number_format($row->total_overdue) }}</td>
+        <td class="text-center">{{ number_format($row->total_bill) }}</td>
         {{-- <td class="text-center">
             <div class="d-inline-block text-nowrap">
                 <button class="btn btn-sm btn-icon btn-text-secondary rounded-pill waves-effect waves-light">
@@ -76,6 +77,11 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_warning">
             $i++;
         @endphp
     @endforeach
+    @if ($list_data->total() == 0)
+    <tr>
+        <td colspan="5" class="text-center text-muted py-4">ไม่พบข้อมูลห้องที่ค้างชำระ</td>
+    </tr>
+    @endif
 </tbody>
 </table>
     @include('layout/pagination')

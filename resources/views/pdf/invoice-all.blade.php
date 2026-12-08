@@ -74,6 +74,7 @@
 <link rel="stylesheet" href="assets/vendor/libs/bootstrap-select/bootstrap-select.css" />
 
 <body style="padding: 50px;">
+    <h3 align="center">{{ @App\Models\Branch::find(session('branch_id'))->name }}</h3>
     <h4 align="center">ใบสรุปบิล</h4>
     <table class="datatables-basic table dataTable no-footer dtr-column"
         id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
@@ -113,7 +114,7 @@
                 <td class="text-center">
                     <span class="text-truncate">
                         {{-- @if($row_2->total > 0)
-                            {{ number_format($row_2->rent+$row_2->electricity_amount+$row_2->water_amount) }}
+                            {{ number_format($row_2->room_monthly_rent+$row_2->electricity_amount+$row_2->water_amount) }}
                         @else
                             {{ number_format($row_2->total) }}
                         @endif --}}
@@ -128,10 +129,8 @@
                     @endif
                 </td>
                 <td class="text-center">
-                    @if (count(@$row_2->receipt) > 0 & $row_2->ref_status_id == 3)
-                        <span class="badge bg-danger py-1" aria-expanded="false" text-capitalized="" style="font-size: unset;">
-                        <i class="ti ti-mail ti-md me-2"></i>
-                        ค้างชำระ</span>
+                    @if ((count(@$row_2->receipt) > 0 & $row_2->ref_status_id == 3) || $row_2->ref_status_id == 7)
+                        @include('partials.overdue-badge')
                     @else
                         <span class="badge bg-{{ $row_2->status->color }} py-1" aria-expanded="false" text-capitalized="" style="font-size: unset;">
                             <i class="{{ $row_2->status->icon }} me-2" style="font-size: 20px;"></i>

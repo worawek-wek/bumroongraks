@@ -35,13 +35,20 @@ class RenterController extends Controller
     {
         $results = Renter::join('room_for_rents', 'renters.id', '=', 'room_for_rents.ref_renter_id')
                             ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
+                            ->leftJoin('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+                            ->leftJoin('buildings', 'floors.ref_building_id', '=', 'buildings.id')
                             ->where('renters.ref_branch_id', session("branch_id"))
                             ->whereIn('rooms.status', [2])
                             ->whereIn('room_for_rents.status', [1])
                             ->WhereHas('room_for_rent.occupancy', function ($q) {
                                 $q->where('status', 2);
                             })
-                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id');
+                            // เรียง ตึก → ชั้น → ห้อง เพื่อจัดกลุ่มหัว "ชั้น · ตึก" แบบผังห้อง (partials.floor-group-header)
+                            ->orderBy('buildings.id')
+                            ->orderBy('floors.id')
+                            ->orderBy('rooms.name')
+                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id', 'room_for_rents.id as room_for_rent_id',
+                                     'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name');
                             // ->whereHas('room_for_rent.room', function ($query) {
                             //     $query->whereIn('status', [1,2]);
                             // });
@@ -81,7 +88,10 @@ class RenterController extends Controller
         if(@$request['limit']){
             $limit = $request['limit'];
         }
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        $results = $this->sortByFloorGroup($results, 'room_name'); // จัดกลุ่มชั้นแบบผังห้อง
+        // eager load กัน N+1 (เดิม view เรียก room_for_rent->room->contract / ->occupancy ทีละแถว)
+        $results->getCollection()->load(['room_for_rent.room.contract', 'room_for_rent.occupancy']);
         $data['list_data'] = $results->appends(request()->query());
         $data['query'] = request()->query();
         $data['query']['limit'] = $limit;
@@ -92,10 +102,30 @@ class RenterController extends Controller
     {
         $results = Renter::join('room_for_rents', 'renters.id', '=', 'room_for_rents.ref_renter_id')
                             ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
+                            ->leftJoin('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+                            ->leftJoin('buildings', 'floors.ref_building_id', '=', 'buildings.id')
                             ->where('renters.ref_branch_id', session("branch_id"))
                             // ->whereIn('rooms.status', [0])
                             ->whereIn('room_for_rents.status', [0])
-                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id');
+                            // เรียง ตึก → ชั้น → ห้อง เพื่อจัดกลุ่มหัว "ชั้น · ตึก" แบบผังห้อง (partials.floor-group-header)
+                            ->orderBy('buildings.id')
+                            ->orderBy('floors.id')
+                            ->orderBy('rooms.name')
+                            ->orderByDesc('room_for_rents.id')
+                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id', 'room_for_rents.id as room_for_rent_id', 'room_for_rents.ref_occupancy_id as occupancy_id',
+                                     'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name')
+                            // วันที่ย้ายออก = วันที่ของ "ใบย้ายออก(สรุป)" (receipts type 7) ที่ออกตอนจบย้ายออกของการเข้าพักครั้งนั้น
+                            // (ใบคืนเงินประกัน type 6 ไม่ผูก ref_occupancy_id จึงใช้อ้างอิงไม่ได้)
+                            ->selectSub(
+                                \App\Models\Receipt::select('payment_date')
+                                    ->whereColumn('receipts.ref_occupancy_id', 'room_for_rents.ref_occupancy_id')
+                                    ->where('receipts.ref_occupancy_id', '>', 0)
+                                    ->where('receipts.ref_type_id', 7)
+                                    ->where('receipts.ref_status_id', '!=', 0) // ข้ามใบที่ถูกยกเลิก
+                                    ->orderByDesc('receipts.id')
+                                    ->limit(1),
+                                'move_out_date'
+                            );
         if(@$request->search){
 
             if(@$request->search_type == 1){ // ชื่อ - นามสกุล
@@ -136,13 +166,16 @@ class RenterController extends Controller
             $limit = $request['limit'];
         }
 
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        $results = $this->sortByFloorGroup($results, 'room_name'); // จัดกลุ่มชั้นแบบผังห้อง
 
         $data['list_data'] = $results->appends(request()->query());
         $data['query'] = request()->query();
         $data['query']['limit'] = $limit;
 
         $data['list_data'] = $results;
+        // สัญญาของการเข้าพักครั้งนั้น ๆ (ห้ามใช้ room->contract — ห้องที่มีผู้เช่าใหม่แล้วจะได้สัญญาของผู้เช่าปัจจุบัน)
+        $data['contracts'] = $this->contractsByOccupancy($results);
         
         // if(@$request->re){
         //     return $data['list_data'];
@@ -150,6 +183,82 @@ class RenterController extends Controller
 
 
         return view('renter/old-table', $data);
+    }
+
+    // รายละเอียดผู้เช่า (โหลดเข้า modal ในหน้าข้อมูลผู้เช่า แทนการ redirect ไปผังห้อง)
+    public function detail($room_for_rent_id)
+    {
+        $rfr = RoomForRents::with(['renter', 'room', 'occupancy', 'user'])->findOrFail($room_for_rent_id);
+        abort_if(!$rfr->renter || $rfr->renter->ref_branch_id != session('branch_id'), 404);
+
+        // สัญญาของการเข้าพักครั้งนี้ (ไม่ใช้ room->contract เพราะผู้เช่าเก่าจะได้สัญญาของคนปัจจุบัน)
+        $data['contract'] = $rfr->ref_occupancy_id
+            ? \App\Models\Contract::where('ref_occupancy_id', $rfr->ref_occupancy_id)->orderBy('id', 'DESC')->first()
+            : null;
+        $data['rfr'] = $rfr;
+        $data['renter'] = $rfr->renter;
+        $data['vehicles'] = $rfr->renter->vehicles->where('ref_room_id', $rfr->ref_room_id);
+
+        return view('renter/detail', $data);
+    }
+
+    // สัญญาของแต่ละการเข้าพัก map ตาม occupancy_id (ดึงครั้งเดียว ไม่ query ในลูป)
+    private function contractsByOccupancy($results)
+    {
+        // รับได้ทั้ง Collection และ paginator (collect(paginator) จะได้ meta ไม่ใช่ตัวข้อมูล)
+        $items = $results instanceof \Illuminate\Pagination\AbstractPaginator
+            ? collect($results->items())
+            : collect($results);
+        $occupancy_ids = $items->pluck('occupancy_id')->filter()->unique();
+
+        return $occupancy_ids->isEmpty()
+            ? collect()
+            : \App\Models\Contract::whereIn('ref_occupancy_id', $occupancy_ids)
+                ->orderBy('id') // เรียงเก่า→ใหม่ แล้ว keyBy จะเหลือใบล่าสุดของ occupancy นั้น
+                ->get()
+                ->keyBy('ref_occupancy_id');
+    }
+
+    // 1 แถวของไฟล์ Excel ผู้เช่า — ใช้ร่วมกันทั้งผู้เช่าปัจจุบันและผู้เช่าเก่า เพื่อให้ไฟล์หน้าตาเหมือนกัน
+    private function renterExcelRow($row, $contract, $with_move_out = false)
+    {
+        $contract_date_text = $contract && $contract->contract_date
+            ? date('d/m/Y', strtotime($contract->contract_date))
+            : '-';
+
+        $end_date_text = '-';
+        if ($contract && $contract->contract_end_date) {
+            $end_date_text = date('d/m/Y', strtotime($contract->contract_end_date));
+        } elseif ($contract && $contract->contract_date && $contract->period) {
+            // สัญญาเก่าที่ไม่มี contract_end_date → คำนวณจากระยะเวลาสัญญา
+            $end_date_text = date('d/m/Y', strtotime("+{$contract->period} months", strtotime($contract->contract_date)));
+        }
+
+        $vehicles_text = '';
+        foreach ($row->vehicles as $vehicle) {
+            if ($vehicle->ref_room_id != $row->room_id) {
+                continue;
+            }
+            $vehicles_text .= "$vehicle->car_registration $vehicle->detail |";
+        }
+
+        $data = [
+            $row->prefix.' '.$row->name.' '.$row->surname,
+            $row->room_name,
+            $row->phone,
+            $vehicles_text,
+            $contract_date_text,
+            $end_date_text,
+            $contract->period ?? '-',
+        ];
+
+        if ($with_move_out) { // วันที่ย้ายออก = วันที่ใบย้ายออก(สรุป) — มีเฉพาะไฟล์ผู้เช่าเก่า
+            $data[] = $row->move_out_date ? date('d/m/Y', strtotime($row->move_out_date)) : '-';
+        }
+
+        $data[] = $contract->remark ?? ''; // หมายเหตุ (จากสัญญาเช่า)
+
+        return $data;
     }
 
     public function exportExcel($status = null)
@@ -180,7 +289,8 @@ class RenterController extends Controller
                             ->WhereHas('room_for_rent.occupancy', function ($q) {
                                 $q->where('status', 2);
                             })
-                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id');
+                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id', 'room_for_rents.id as room_for_rent_id', 'room_for_rents.ref_occupancy_id as occupancy_id')
+                            ->orderBy('rooms.name', 'asc'); // เรียงตามชื่อห้อง
                             // ->whereHas('room_for_rent.room', function ($query) {
                             //     $query->whereIn('status', [1,2]);
                             // });
@@ -216,74 +326,51 @@ class RenterController extends Controller
             }
             
         }
-        $results = $results->get();
+        $results = $results->get()->load('vehicles'); // eager load vehicles ที่ renterExcelRow ใช้ต่อแถว กัน N+1
+
+        // สัญญาของการเข้าพักครั้งนั้น ๆ (ห้ามใช้ room->contract — จะได้สัญญาปัจจุบันของห้องเสมอ)
+        $contracts = $this->contractsByOccupancy($results);
 
         $data = 
         [
+            [ Branch::find(session('branch_id'))->name ],
             ['ข้อมูลผู้เช่าปัจจุบัน'],
             [
                 'ข้อมูลผู้เช่าปัจจุบัน วันที่ '.date('d/m/Y')
             ],
             [
-                "ลำดับ",
                 "ชื่อผู้เช่า",
                 "ห้อง",
                 "เบอร์ติดต่อ",
                 "ยานพาหนะ",
                 "วันที่เข้าพัก",
                 "วันสิ้นสุดสัญญาเช่า",
-                "อายุสัญญา"
+                "อายุสัญญา",
+                "หมายเหตุ"
             ]
         ];
-        foreach($results as $key=>$row){
-            $endDate = '-';
-            if(@$row->room_for_rent->room->contract->contract_date){
-                    $contractDate = $row->room_for_rent->room->contract->contract_date;
-                    $contract_date_text = date('d/m/Y', strtotime($contractDate));
-                    $period = $row->room_for_rent->room->contract->period;
-                    $endDate = null;
-
-                    if ($contractDate && $period) {
-                        $endDate = date('d/m/Y', strtotime("+{$period} months", strtotime($contractDate)));
-                    }
-
-            }else{
-                $endDate = '-';
-                $contract_date_text = '-';
-            }
-            $vehicles_text = "";
-            foreach ($row->vehicles as $vehicles){
-                
-                if ($vehicles->ref_room_id != $row->room_id){
-                    continue;
-                }
-                $vehicles_text .= "$vehicles->car_registration $vehicles->detail |";
-            }
-            $data[] = [
-                        $key+1,
-                        $row->prefix.' '.$row->name.' '.$row->surname,
-                        $row->room_name,
-                        $row->phone,
-                        $vehicles_text,
-                        $contract_date_text,
-                        $endDate,
-                        $row->room_for_rent->room->contract->period ?? '-',
-
-                        
-            ];
+        foreach($results as $row){
+            $data[] = $this->renterExcelRow($row, $contracts[$row->occupancy_id] ?? null);
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");
+        // แยกชื่อไฟล์ผู้เช่าปัจจุบัน/ผู้เช่าเก่า + ใส่เวลา กันเบราว์เซอร์ส่งไฟล์เดิมที่แคชไว้
+        $file_path = "upload/export_excel/ข้อมูลผู้เช่าปัจจุบัน ".date('d-m-Y His').".xlsx";
+        $writer->save($file_path);
+        return redirect($file_path);
     }
 
     public function exportExcelOld($status = null) // ผู้เช่าเก่า
@@ -296,7 +383,20 @@ class RenterController extends Controller
                             ->where('renters.ref_branch_id', session("branch_id"))
                             // ->whereIn('rooms.status', [0])
                             ->whereIn('room_for_rents.status', [0])
-                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id');
+                            ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id', 'room_for_rents.id as room_for_rent_id', 'room_for_rents.ref_occupancy_id as occupancy_id')
+                            // วันที่ย้ายออก = วันที่ของ "ใบย้ายออก(สรุป)" (receipts type 7) ที่ออกตอนจบย้ายออกของการเข้าพักครั้งนั้น
+                            // (ใบคืนเงินประกัน type 6 ไม่ผูก ref_occupancy_id จึงใช้อ้างอิงไม่ได้)
+                            ->selectSub(
+                                \App\Models\Receipt::select('payment_date')
+                                    ->whereColumn('receipts.ref_occupancy_id', 'room_for_rents.ref_occupancy_id')
+                                    ->where('receipts.ref_occupancy_id', '>', 0)
+                                    ->where('receipts.ref_type_id', 7)
+                                    ->where('receipts.ref_status_id', '!=', 0) // ข้ามใบที่ถูกยกเลิก
+                                    ->orderByDesc('receipts.id')
+                                    ->limit(1),
+                                'move_out_date'
+                            )
+                            ->orderBy('rooms.name', 'asc'); // เรียงตามชื่อห้อง
         if(@$request->search){
 
             if(@$request->search_type == 1){ // ชื่อ - นามสกุล
@@ -331,74 +431,52 @@ class RenterController extends Controller
             
         }
 
-        $results = $results->get();
+        $results = $results->get()->load('vehicles'); // eager load vehicles ที่ renterExcelRow ใช้ต่อแถว กัน N+1
+
+        // สัญญาของการเข้าพักครั้งนั้น ๆ (ห้ามใช้ room->contract — ห้องที่มีผู้เช่าใหม่แล้วจะได้สัญญาของผู้เช่าปัจจุบัน)
+        $contracts = $this->contractsByOccupancy($results);
 
         $data = 
         [
+            [ Branch::find(session('branch_id'))->name ],
             ['ข้อมูลผู้เช่าเก่า'],
             [
                 'ข้อมูลผู้เช่าเก่า วันที่ '.date('d/m/Y')
             ],
             [
-                "ลำดับ",
                 "ชื่อผู้เช่า",
                 "ห้อง",
                 "เบอร์ติดต่อ",
                 "ยานพาหนะ",
                 "วันที่เข้าพัก",
                 "วันสิ้นสุดสัญญาเช่า",
-                "อายุสัญญา"
+                "อายุสัญญา",
+                "วันที่ย้ายออก",
+                "หมายเหตุ"
             ]
         ];
-        foreach($results as $key=>$row){
-            $endDate = '-';
-            if(@$row->room_for_rent->room->contract->contract_date){
-                    $contractDate = $row->room_for_rent->room->contract->contract_date;
-                    $contract_date_text = date('d/m/Y', strtotime($contractDate));
-                    $period = $row->room_for_rent->room->contract->period;
-                    $endDate = null;
-
-                    if ($contractDate && $period) {
-                        $endDate = date('d/m/Y', strtotime("+{$period} months", strtotime($contractDate)));
-                    }
-
-            }else{
-                $endDate = '-';
-                $contract_date_text = '-';
-            }
-            $vehicles_text = "";
-            foreach ($row->vehicles as $vehicles){
-                
-                if ($vehicles->ref_room_id != $row->room_id){
-                    continue;
-                }
-                $vehicles_text .= "$vehicles->car_registration $vehicles->detail |";
-            }
-            $data[] = [
-                        $key+1,
-                        $row->prefix.' '.$row->name.' '.$row->surname,
-                        $row->room_name,
-                        $row->phone,
-                        $vehicles_text,
-                        $contract_date_text,
-                        $endDate,
-                        $row->room_for_rent->room->contract->period ?? '-',
-
-                        
-            ];
+        foreach($results as $row){
+            $data[] = $this->renterExcelRow($row, $contracts[$row->occupancy_id] ?? null, true);
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");
+        // แยกชื่อไฟล์ผู้เช่าปัจจุบัน/ผู้เช่าเก่า + ใส่เวลา กันเบราว์เซอร์ส่งไฟล์เดิมที่แคชไว้
+        $file_path = "upload/export_excel/ข้อมูลผู้เช่าเก่า ".date('d-m-Y His').".xlsx";
+        $writer->save($file_path);
+        return redirect($file_path);
     }
     
     public function destroy($renter_id, $room_id)

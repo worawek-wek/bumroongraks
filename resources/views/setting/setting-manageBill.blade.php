@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -36,10 +36,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -52,6 +51,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -63,7 +63,7 @@
                                             <div class="col-sm-6">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-news text-main ti-md"></i>
-                                                    รายละเอียดหัวบิล
+                                                    จัดการบิล
                                                 </h4>
                                             </div>
                                             <!-- <div class="col-sm-6 text-end">
@@ -79,10 +79,14 @@
                                             <div class="row g-3">
                                                 <div class="col-sm-12">
                                                     <label for="" class="form-label">ประเภทธุรกิจ<span class="text-danger">*</span></label>
+                                                    @php $bill_type = $data ? (int) $data->type : null; @endphp
                                                     <select id="type" name="type" class="form-select" required>
-                                                        <option value="0" @if(@$data->type == 0) selected @endif>บุคคลธรรมดา</option>
-                                                        <option value="1" @if(@$data->type == 1) selected @endif>นิติบุคคล</option>
+                                                        <option value="" disabled @if($bill_type === null) selected @endif>โปรดเลือก</option>
+                                                        @foreach (\App\Models\Setting_bill::typeOptions() as $type_value => $type_label)
+                                                            <option value="{{ $type_value }}" @if($bill_type === $type_value) selected @endif>{{ $type_label }}</option>
+                                                        @endforeach
                                                     </select>
+                                                    <div class="form-text">โปรดเลือกประเภทของธุรกิจที่จดทะเบียนไว้ หรือเลือกบุคคลธรรมดาหากยังไม่ได้จดทะเบียนบริษัท</div>
                                                 </div>
                                                 <div class="col-sm-12">
                                                     <label for="" class="form-label">ชื่อบริษัท/ชื่อเต็ม<span class="text-danger">*</span></label>
@@ -95,6 +99,12 @@
                                                 <div class="col-sm-12">
                                                     <label for="" class="form-label">เลขประจำตัวผู้เสียภาษี</label>
                                                     <input type="text" class="form-control" id="tax_no" name="tax_no" value="{{@$data->tax_no}}" placeholder="" />
+                                                </div>
+                                                {{-- สำนักงาน/สาขาเลขที่ — แสดงเฉพาะบริษัท/หจก (type 1, 2) แบบ Horga --}}
+                                                <div class="col-sm-12" id="branch_no_wrap" @if(!in_array($bill_type, [1, 2], true)) style="display:none" @endif>
+                                                    <label for="branch_no" class="form-label">สำนักงาน/สาขาเลขที่</label>
+                                                    <input type="text" class="form-control" id="branch_no" name="branch_no" value="{{@$data->branch_no}}" maxlength="50" placeholder="เช่น สำนักงานใหญ่ หรือ 00001" />
+                                                    <div class="form-text">แสดงต่อท้ายชื่อบนหัวใบแจ้งหนี้/ใบเสร็จ เช่น (สำนักงานใหญ่) หรือ (สาขาที่ 00001)</div>
                                                 </div>
                                                 <div class="col-sm-6">
                                                     <label for="" class="form-label">เบอร์โทร</label>
@@ -225,9 +235,18 @@
     <script src="assets/vendor/libs/quill/katex.js"></script>
     <script src="assets/vendor/libs/quill/quill.js"></script>
     <script>
+    // ประเภทธุรกิจ: บริษัท/หจก (1, 2) -> แสดงช่อง "สำนักงาน/สาขาเลขที่"
+    document.addEventListener("DOMContentLoaded", function () {
+        const typeSel = document.getElementById('type');
+        const branchWrap = document.getElementById('branch_no_wrap');
+        const syncBranch = () => { branchWrap.style.display = (typeSel.value === '1' || typeSel.value === '2') ? '' : 'none'; };
+        typeSel.addEventListener('change', syncBranch);
+        syncBranch();
+    });
     document.addEventListener("DOMContentLoaded", function () {
         const radios = document.querySelectorAll('input[name="type_doc"]');
         const preview = document.getElementById('previewImage');
+        if (!preview) return; // หน้านี้ไม่มีรูปตัวอย่าง → ไม่ต้องผูก event
         radios.forEach(radio => {
             radio.addEventListener('change', function () {
                 const imageUrl = this.dataset.image;
@@ -273,7 +292,7 @@
                         location.href = "setting/manage-bill";
                     },
                     error: function(error) {
-                        Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                        Swal.fire('เกิดข้อผิดพลาด', (error.responseJSON && error.responseJSON.message) || '', 'error');
                         console.error('เกิดข้อผิดพลาด:', error);
                     }
                 });

@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -15,6 +15,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
 <link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
+<link href="https://cdn.jsdelivr.net/npm/tom-select/dist/css/tom-select.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/tom-select/dist/js/tom-select.complete.min.js"></script>
 <link rel="stylesheet" href="assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.css" />
 
 <style>
@@ -160,13 +162,26 @@
             width: 100%;
         }
     }
+
+    /* ธีมสีตามหัวข้อ - เข้าพักรายเดือน (เขียว) */
+    .theme-month .text-main { color: #16a34a !important; }
+    .theme-month .btn-main { background-color: #16a34a !important; border-color: #16a34a !important; color:#fff !important; }
+    .theme-month .btn-main:hover { background-color: #15803d !important; border-color: #15803d !important; }
+    .theme-month h5.border-bottom { background-color: #f0fdf4 !important; border-bottom: 2px solid #16a34a !important; }
+    /* ปุ่มสลับโหมด - สีตามปลายทาง (รายวัน=ฟ้า, รายเดือน=เขียว) */
+    .btn-to-day { background-color:#ea580c !important; border-color:#ea580c !important; color:#fff !important; }
+    .btn-to-day:hover { background-color:#c2410c !important; border-color:#c2410c !important; color:#fff !important; }
+    .btn-to-month { background-color:#6d28d9 !important; border-color:#6d28d9 !important; color:#fff !important; }
+    .btn-to-month:hover { background-color:#5b21b6 !important; border-color:#5b21b6 !important; color:#fff !important; }
+    /* ปุ่มปิด/รอง - โทนธีมแบบอ่อน */
+    .btn-soft-theme { background-color:#f0fdf4 !important; color:#16a34a !important; border:1px solid #16a34a !important; }
+    .btn-soft-theme:hover { background-color:#16a34a !important; color:#fff !important; }
 </style>
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -179,22 +194,28 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
                         <div class="row ">
                             <div class="col-sm-12">
-                                <div class="card mb-3">
-                                    <div class="card-header">
-                                        <div class="col-sm-12">
-                                            <h4 class="mb-0">
-                                                <i class="tf-icons ti ti-sitemap text-main ti-xl me-2"></i>
-                                                ทำสัญญาเข้าพักรายเดือน ห้อง
-                                                {{ $room->name ?? '' }}
-                                            </h4>
+                                <div class="card mb-3 theme-month">
+                                    <div class="card-header p-0 border-0" style="overflow:hidden;">
+                                        <div class="col-sm-12 p-0">
+                                            <div class="d-inline-block text-white fw-bold py-3 ps-4" style="background: linear-gradient(135deg, #4ade80 0%, #16a34a 100%); padding-right:54px; clip-path: polygon(0 0, 100% 0, calc(100% - 30px) 100%, 0 100%); font-size:1.2rem;">
+                                                <i class="tf-icons ti ti-login me-2"></i>ทำสัญญาเข้าพักรายเดือน @include('room.partials.room-name-banner')
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="card-body"> 
+                                    <div class="card-body pt-3">
+                                        @if(@$room->id)
+                                            <div class="d-flex gap-2 flex-wrap justify-content-end align-items-center px-2 pb-3">
+                                                <button type="button" class="btn btn-label-warning" onclick="saveReserveBasic(); window.location.href='/room/reserve/{{ $room->id }}'">
+                                                    <i class="fas fa-sync-alt me-2"></i>เปลี่ยนเป็นจอง รายเดือน
+                                                </button>
+                                            </div>
+                                        @endif
                                         {{-- insert_renter --}}
                                     <form id="insert_walk_in">
                                     <div class="tab-content p-0" id="pills-tabContent">
@@ -209,9 +230,15 @@
                                                 ข้อมูลส่วนตัว
                                             </h5>
                                             <script src="assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.js"></script>
+                                            @php
+                                                // ยอดค่าบริการ/ส่วนลด "ของห้องนี้" (ตั้งรายห้องได้) — ไม่ได้ตั้ง → ใช้ราคากลาง
+                                                $room_service_price  = \App\Models\RoomHasService::where('ref_room_id', optional($room)->id)->pluck('price', 'ref_service_id');
+                                                $room_discount_price = \App\Models\RoomHasDiscount::where('ref_room_id', optional($room)->id)->pluck('price', 'ref_discount_id');
+                                            @endphp
                                             @if (@$check_in)
                                             <input type="hidden" name="room_id" value="{{ $room->id }}">
                                             <div class="row g-3 p-4 pt-1">
+                                                @include('room.partials.renter-lookup') {{-- ดึงข้อมูลจากผู้เช่าเก่า (ค้นจากเลขบัตร) --}}
                                                 <div class="col-sm-2">
                                                     <label for="exampleFormControlSelect1" class="form-label">คำนำหน้า</label>
                                                     <select name="prefix" class="form-select" id="exampleFormControlSelect1"
@@ -246,8 +273,46 @@
                                                 <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="" oninput="this.value=this.value.slice(0,10);" value="{{ @$contract->phone }}" pattern="^\d{9,10}$" required />
                                             </div>
                                             <div class="col-sm-6">
-                                                <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชนผู้เข้าพัก<span class="text-danger">*</span></label>
-                                                <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="" oninput="this.value=this.value.slice(0,13);" value="{{ @$contract->id_card_number }}" pattern="^\d{13}$"  required/>
+                                                <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน/Passport ผู้เข้าพัก<span class="text-danger">*</span></label>
+                                                <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="" oninput="this.value=this.value.slice(0,13);" value="{{ @$contract->id_card_number }}" required/>
+                                            </div>
+                                            <div class="col-sm-6">
+                                                <label for="id_card_image" class="form-label">รูปบัตรประชาชน/หลักฐานผู้จอง</label>
+                                                <input type="file" name="id_card_image" class="form-control" id="id_card_image" accept="image/*"
+                                                    onchange="var p=document.getElementById('id_card_image_preview'); if(this.files&&this.files[0]){var r=new FileReader();r.onload=function(e){p.src=e.target.result;p.style.display='block';};r.readAsDataURL(this.files[0]);}else{p.style.display='none';}">
+                                                <img id="id_card_image_preview" src="#" alt="" style="display:none;max-height:120px;margin-top:8px;border:1px solid #dbdbdb;border-radius:5px;">
+                                            </div>
+                                            <div class="col-sm-6">
+                                                @include('room.partials.birthdate-field', [
+                                                    'birthdate' => @$t_birthdate,
+                                                    'uid' => 'walk_in_month',
+                                                ])
+                                            </div>
+                                            {{-- ที่อยู่ตามทะเบียนบ้าน (เก็บข้อมูลเหมือนหน้าจอง) --}}
+                                            <div class="col-sm-4">
+                                                <label class="form-label">เลือกจังหวัด</label>
+                                                <select name="ref_province_id" id="select2Basic" class="">
+                                                    <option selected disabled hidden value="">เลือกจังหวัด</option>
+                                                    @foreach ($province as $pro)
+                                                        <option value="{{ $pro->id }}">{{ $pro->name_in_thai }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="col-sm-4">
+                                                <label class="form-label">เลือกอำเภอ</label>
+                                                <select name="ref_district_id" id="select2District99" class="">
+                                                    <option selected disabled hidden value="">เลือกอำเภอ</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-sm-4">
+                                                <label class="form-label">เลือกตำบล</label>
+                                                <select name="ref_subdistrict_id" id="select2Subdistrict" class="">
+                                                    <option selected disabled hidden value="">เลือกตำบล</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-sm-6">
+                                                <label for="zipcode" class="form-label">รหัสไปรษณีย์</label>
+                                                <input type="number" name="zipcode" class="form-control" id="zipcode" placeholder="รหัสไปรษณีย์"/>
                                             </div>
                                             <div class="col-sm-6">
                                                 <label for="contract_date" class="form-label">วันที่ทำสัญญา</label>
@@ -263,248 +328,85 @@
                                             </div>
                                             <div></div>
                                             @if (@$room->status != 2)
-                                            <table class="table table-detail table-bordered mb-4" id="discount-table">
-                                                <tbody>
-                                                    <tr>
-                                                        <td>ค่าเช่าห้อง (Room rate)</td>
-                                                        <td class="text-end" width="18%">
-                                                            {{ number_format($room->rent+$room->furniture_rental+$room->air_rental) }}
-                                                            <input type="hidden" id="room-rent" value="{{ $room->rent+$room->furniture_rental+$room->air_rental }}">
-                                                        </td>
-                                                    </tr>
-                                            
-                                                    <tr>
-                                                        <td class="align-top">
-                                                            <div class="row">
-                                                                <div class="col-sm-12">
-                                                                    <label class="form-label" style="margin-bottom: 12px;">ค่าบริการ</label>
-                                                                </div>
-                                                                @foreach ($service as $ser)
+                                            {{-- ===== ค่าบริการ / ส่วนลด (เก็บแยกที่ RoomHasService / RoomHasDiscount) ===== --}}
+                                            <div class="col-12">
+                                                <table class="table table-detail border-dbdade mb-4" id="discount-table">
+                                                    <tbody>
+                                                        <tr>
+                                                            <td class="align-top">
+                                                                <div class="row">
                                                                     <div class="col-sm-12">
-                                                                        <input 
-                                                                            name="ref_service_id[]"
-                                                                            type="checkbox" 
-                                                                            class="form-check-input mb-3" 
-                                                                            id="service_checkbox_{{ $ser->id }}" 
-                                                                            value="{{ $ser->id }}" 
-                                                                            @if (in_array($ser->id, $room_has_service)) checked @endif
-                                                                            oninput="calculateTotal()"
-                                                                        >
-                                                                        <label class="custom-option-header" for="service_checkbox_{{ $ser->id }}">
-                                                                            <span class="h6 mb-0">&nbsp;{{ $ser->name }}</span>
-                                                                        </label>
+                                                                        <label class="form-label" style="margin-bottom: 12px;">ค่าบริการ</label>
                                                                     </div>
-                                                                @endforeach
-                                                            </div>
-                                                        </td>
-                                                        
-                                                        <td class="text-end">
-                                                            <label class="form-label"> &nbsp; </label>
+                                                                    @foreach ($service as $ser)
+                                                                        <div class="col-sm-12">
+                                                                            <input
+                                                                                name="ref_service_id[]"
+                                                                                type="checkbox"
+                                                                                class="form-check-input mb-3"
+                                                                                id="service_checkbox_{{ $ser->id }}"
+                                                                                value="{{ $ser->id }}"
+                                                                                @if (in_array($ser->id, $room_has_service)) checked @endif
+                                                                            >
+                                                                            <label class="custom-option-header" for="service_checkbox_{{ $ser->id }}">
+                                                                                <span class="h6 mb-0">&nbsp;{{ $ser->name }}</span>
+                                                                            </label>
+                                                                        </div>
+                                                                    @endforeach
+                                                                </div>
+                                                            </td>
+                                                            <td class="text-end">
+                                                                <label class="form-label"> &nbsp; </label>
                                                                 @foreach ($service as $ser2)
-                                                                    {{-- <div class="col-sm-12"> --}}
-
-                                                                        <input 
-                                                                            name="service_price[{{$ser2->id}}]"
-                                                                            type="number" 
-                                                                            class="form-control text-end" 
-                                                                            id="service_price_{{ $ser2->id }}" 
-                                                                            value="{{ number_format($ser2->price) }}" 
-                                                                            oninput="calculateTotal()"
-                                                                        >
-                                                                    {{-- </div> --}}
+                                                                    <input
+                                                                        name="service_price[{{$ser2->id}}]"
+                                                                        type="number"
+                                                                        class="form-control text-end"
+                                                                        id="service_price_{{ $ser2->id }}"
+                                                                        value="{{ (float) ($room_service_price[$ser2->id] ?? $ser2->price) }}"
+                                                                    >
                                                                 @endforeach
-                                                        </td>
-                                                    </tr>
-                                                    <tr>
-                                                        <td class="align-top">
-                                                            <div class="row">
-                                                                <div class="col-sm-12">
-                                                                    <label class="form-label" style="margin-bottom: 12px;">ส่วนลด</label>
-                                                                </div>
-                                                                @foreach ($discount as $dis)
+                                                            </td>
+                                                        </tr>
+                                                        <tr>
+                                                            <td class="align-top">
+                                                                <div class="row">
                                                                     <div class="col-sm-12">
-                                                                        <input 
-                                                                            name="ref_discount_id[]"
-                                                                            type="checkbox" 
-                                                                            class="form-check-input mb-3" 
-                                                                            id="discount_checkbox_{{ $dis->id }}" 
-                                                                            value="{{ $dis->id }}" 
-                                                                            @if (in_array($dis->id, $room_has_discount)) checked @endif
-                                                                            oninput="calculateTotal()"
-                                                                        >
-                                                                        <label class="custom-option-header" for="discount_checkbox_{{ $dis->id }}">
-                                                                            <span class="h6 mb-0">&nbsp;{{ $dis->name }}</span>
-                                                                        </label>
+                                                                        <label class="form-label" style="margin-bottom: 12px;">ส่วนลด</label>
                                                                     </div>
-                                                                @endforeach
-                                                            </div>
-                                                        </td>
-                                                        
-                                                        <td class="text-end">
-                                                            <label class="form-label"> &nbsp; </label>
+                                                                    @foreach ($discount as $dis)
+                                                                        <div class="col-sm-12">
+                                                                            <input
+                                                                                name="ref_discount_id[]"
+                                                                                type="checkbox"
+                                                                                class="form-check-input mb-3"
+                                                                                id="discount_checkbox_{{ $dis->id }}"
+                                                                                value="{{ $dis->id }}"
+                                                                                @if (in_array($dis->id, $room_has_discount)) checked @endif
+                                                                            >
+                                                                            <label class="custom-option-header" for="discount_checkbox_{{ $dis->id }}">
+                                                                                <span class="h6 mb-0">&nbsp;{{ $dis->name }}</span>
+                                                                            </label>
+                                                                        </div>
+                                                                    @endforeach
+                                                                </div>
+                                                            </td>
+                                                            <td class="text-end">
+                                                                <label class="form-label"> &nbsp; </label>
                                                                 @foreach ($discount as $dis2)
-                                                                    {{-- <div class="col-sm-12"> --}}
-
-                                                                        <input 
-                                                                            name="discount_price[{{$dis2->id}}]"
-                                                                            type="number" 
-                                                                            class="form-control text-end" 
-                                                                            id="discount_price_{{ $dis2->id }}" 
-                                                                            value="{{ number_format($dis2->price) }}" 
-                                                                            oninput="calculateTotal()"
-                                                                        >
-                                                                    {{-- </div> --}}
+                                                                    <input
+                                                                        name="discount_price[{{$dis2->id}}]"
+                                                                        type="number"
+                                                                        class="form-control text-end"
+                                                                        id="discount_price_{{ $dis2->id }}"
+                                                                        value="{{ (float) ($room_discount_price[$dis2->id] ?? $dis2->price) }}"
+                                                                    >
                                                                 @endforeach
-                                                        </td>
-                                                    </tr>
-                                                <tfoot>
-                                                    <tr>
-                                                        <th>รวม</th>
-                                                        <th class="text-end fw-bold" id="total-price">0</th>
-                                                    </tr>
-                                                </tfoot>
-                                            </table>
-                                            <script>
-                                                function calculateTotal() {
-                                                    let total = 0;
-                                                    
-                                                    // ดึงค่าเช่าห้อง
-                                                    const roomRent = parseFloat(document.getElementById('room-rent').value) || 0;
-                                                    total += roomRent;
-                                                
-                                                    // เช็คค่าบริการ
-                                                    @foreach ($service as $ser)
-                                                        const checkbox{{ $ser->id }} = document.getElementById('service_checkbox_{{ $ser->id }}');
-                                                        const price{{ $ser->id }} = parseFloat(document.getElementById('service_price_{{ $ser->id }}').value.replace(/,/g, '')) || 0;
-                                                
-                                                        if (checkbox{{ $ser->id }} && checkbox{{ $ser->id }}.checked) {
-                                                            total += price{{ $ser->id }};
-                                                        }
-                                                    @endforeach
-                                                
-                                                    // เช็คส่วนลด (ลบออก)
-                                                    @foreach ($discount as $dis)
-                                                        const discountCheckbox{{ $dis->id }} = document.getElementById('discount_checkbox_{{ $dis->id }}');
-                                                        const discountPrice{{ $dis->id }} = parseFloat(document.getElementById('discount_price_{{ $dis->id }}').value.replace(/,/g, '')) || 0;
-                                                
-                                                        if (discountCheckbox{{ $dis->id }} && discountCheckbox{{ $dis->id }}.checked) {
-                                                            total -= discountPrice{{ $dis->id }}; // <<<<< ลบลดราคาออก
-                                                        }
-                                                    @endforeach
-                                                
-                                                    // แสดงผลรวม
-                                                    document.getElementById('total-price').textContent = total.toLocaleString();
-                                                }
-                                                
-                                                // เรียกครั้งแรกตอนเปิดหน้า
-                                                calculateTotal();
-                                                </script>
-                                            
-                                                <!-- ✅ ชุดที่ 2 : ค่าใช้จ่ายอื่น ๆ -->
-                                                <div class="row" id="discount_other-list">
-                                                    <div class="col-md-12 discount_other-item mb-2">
-                                                        <div class="row">
-                                                            <div class="col-md-6">
-                                                                <label class="form-label">รายการค่าส่วนลดอื่น ๆ</label>
-                                                                <input type="text" name="contract[1][discount_other][0][title]" class="form-control" placeholder="รายการค่าส่วนลดอื่น ๆ" />
-                                                            </div>
-                                                            <div class="col-md-4">
-                                                                <label class="form-label">จำนวนเงิน (บาท)</label>
-                                                                <input type="number" name="contract[1][discount_other][0][security_discount_other]" class="form-control" placeholder="จำนวนเงิน (บาท)" />
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <!-- ปุ่มเพิ่มรายการค่าใช้จ่ายอื่น -->
-                                                <div class="col-sm-12 text-end mb-3">
-                                                    <button type="button" id="add_discount_other" class="btn btn-sm btn-danger">
-                                                        <i class="ti ti-plus"></i> เพิ่มส่วนลดอื่น ๆ
-                                                    </button>
-                                                </div>
-
-                                            {{-- <div class="col-sm-6">
-                                                <label for="security_deposit" class="form-label">เงินประกันห้อง(บาท)</label>
-                                                <input type="text" name="contract[1][security_deposit]" class="form-control" id="security_deposit" placeholder="" value="" required/>
-                                            </div> --}}
-                                            <div class="row" id="deposit-list">
-                                                <div class="col-md-12 deposit-item mb-2">
-                                                    <input type="hidden" name="contract[1][deposit][0][title]" class="form-control" required value="เงินประกันห้อง" />
-                                                    <div class="col-md-12">
-                                                        <label class="form-label">เงินประกันห้อง (บาท)</label>
-                                                        <input type="number" name="contract[1][deposit][0][security_deposit]" class="form-control" placeholder="เงินประกันห้อง (บาท)" required />
-                                                    </div>
-                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    </tbody>
+                                                </table>
                                             </div>
-                                                <!-- ปุ่มเพิ่มรายการ -->
-                                            <div class="col-sm-12 text-end mb-3">
-                                                <button type="button" id="add_expenses" class="btn btn-sm btn-warning">
-                                                    <i class="ti ti-plus"></i> เพิ่มรายการเงินประกัน
-                                                </button>
-                                            </div>
-                                            <div></div>
-                                    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-                                    <script>
-                                        $(document).ready(function () {
-                                            let depositIndex = 1;
-                                            let discount_otherIndex = 1;
-                                            // กดเพิ่มรายการเงินประกันใหม่
-                                            $('#add_expenses').on('click', function () {
-                                            const html = `
-                                                <div class="col-md-12 deposit-item mb-2">
-                                                <div class="row">
-                                                    <div class="col-md-6">
-                                                    <label class="form-label">ชื่อรายการ</label>
-                                                    <input type="text" name="contract[1][deposit][${depositIndex}][title]" class="form-control" placeholder="เช่น เงินประกันคีย์การ์ด" required />
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                    <label class="form-label">จำนวนเงิน (บาท)</label>
-                                                    <input type="number" name="contract[1][deposit][${depositIndex}][security_deposit]" class="form-control" required />
-                                                    </div>
-                                                    <div class="col-md-2 d-flex align-items-end">
-                                                    <button type="button" class="btn btn-label-danger waves-effect btn-sm remove-expense">
-                                                        ลบ
-                                                    </button>
-                                                    </div>
-                                                </div>
-                                                </div>
-                                            `;
-                                            $('#deposit-list').append(html);
-                                            depositIndex++;
-                                            });
-                                            // ✅ เพิ่มส่วนลดอื่นๆ
-                                            $('#add_discount_other').on('click', function () {
-                                                const html = `
-                                                <div class="col-md-12 discount_other-item mb-2">
-                                                    <div class="row">
-                                                    <div class="col-md-6">
-                                                        <label class="form-label">รายการค่าส่วนลดอื่น ๆ</label>
-                                                        <input type="text" name="contract[1][discount_other][${discount_otherIndex}][title]" class="form-control" placeholder="รายการค่าส่วนลดอื่น ๆ" required />
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <label class="form-label">จำนวนเงิน (บาท)</label>
-                                                        <input type="number" name="contract[1][discount_other][${discount_otherIndex}][security_discount_other]" class="form-control" placeholder="จำนวนเงิน (บาท)" required />
-                                                    </div>
-                                                    <div class="col-md-2 d-flex align-items-end">
-                                                        <button type="button" class="btn btn-label-danger waves-effect btn-sm remove-discount_other">ลบ</button>
-                                                    </div>
-                                                    </div>
-                                                </div>`;
-                                                $('#discount_other-list').append(html);
-                                                discount_otherIndex++;
-                                            });
-
-                                            // กดลบ
-                                            $('#deposit-list').on('click', '.remove-expense', function () {
-                                                $(this).closest('.deposit-item').remove();
-                                            });
-                                            
-                                            $('#discount_other-list').on('click', '.remove-discount_other', function () {
-                                                $(this).closest('.discount_other-item').remove();
-                                            });
-
-                                        });
-                                        </script>
 
                                             <!-- Container where new items will be appended -->
                                             <div id="expenses-list"></div>
@@ -550,11 +452,11 @@
                                             <div></div>
                                             <div class="col-sm-6">
                                                 <label for="water_meter_start_living" class="form-label">เลขมิเตอร์น้ำประปา(เข้าพัก)*</label>
-                                                <input type="text" name="contract[1][water_meter_start_living]" class="form-control" id="water_meter_start_living" placeholder="" value="{{ @$contract->water_meter_start_living ?? $meter->water_unit }}"/>
+                                                <input type="number" step="1" min="0" name="contract[1][water_meter_start_living]" class="form-control" id="water_meter_start_living" placeholder="" value="{{ (int) (@$contract->water_meter_start_living ?? $meter->water_unit) }}" oninput="this.value=this.value.replace(/[^0-9]/g,'')"/>
                                             </div>
                                             <div class="col-sm-6">
                                                 <label for="electricity_meter_start_living" class="form-label">เลขมิเตอร์ค่าไฟ(เข้าพัก)*</label>
-                                                <input type="text" name="contract[1][electricity_meter_start_living]" class="form-control" placeholder="" required value="{{ @$contract->electricity_meter_start_living ?? $meter->electricity_unit }}"/>
+                                                <input type="number" step="1" min="0" name="contract[1][electricity_meter_start_living]" class="form-control" placeholder="" required value="{{ (int) (@$contract->electricity_meter_start_living ?? $meter->electricity_unit) }}" oninput="this.value=this.value.replace(/[^0-9]/g,'')"/>
                                             </div>
                                             <div class="col-sm-12">
                                                 <label for="" class="form-label">หมายเหตุ</label>
@@ -580,12 +482,18 @@
                                                     contractDateObject.setMonth(contractDateObject.getMonth() + periodMonths);
                                                     const endDate = contractDateObject.toLocaleDateString('en-GB');
                                                     contractDateToField.val(endDate);
+                                                    // sync ปฏิทินให้เปิดมาที่วันที่คำนวณ (val() อย่างเดียวปฏิทินยังจำวันนี้)
+                                                    // update แบบไม่ส่ง argument ไม่ยิง change → ไม่วนกลับมาคำนวณซ้ำ
+                                                    if (contractDateToField.data('datepicker')) {
+                                                        contractDateToField.datepicker('update');
+                                                    }
                                                 }
                                             }
 
                                             function initContractFormScript() {
-                                                $('#contract_date').on('input', updateContractDateTo);
-                                                $('#period').on('input', updateContractDateTo);
+                                                // เลือกวันจากปฏิทินยิง change/changeDate ไม่ใช่ input → ต้องดักทั้งหมด ไม่งั้นแก้วันที่ทำสัญญาแล้ววันสิ้นสุดไม่ตาม
+                                                $('#contract_date').on('input change changeDate', updateContractDateTo);
+                                                $('#period').on('input change', updateContractDateTo);
                                                 updateContractDateTo(); // คำนวณครั้งแรก
                                             }
 
@@ -650,9 +558,254 @@
                                                     });
                                                     
                                             </script> --}}
+
+                                            {{-- ===== ชำระเงิน + เช็คอิน (walk-in ทำในฟอร์มเดียว ชำระเต็มจำนวน) ===== --}}
+                                            <div class="m-2 mt-4" style="border: 1px solid #dbdbdb;border-radius: 5px;">
+                                                <h5 class="border-bottom p-2" style="background-color: rgb(255, 248, 237);">
+                                                    <i class="tf-icons ti ti-device-ipad-dollar text-main" style="font-size: 25px;vertical-align: baseline;"></i>
+                                                    ชำระเงินและเช็คอิน
+                                                </h5>
+                                                <div class="row g-3 p-4 pt-1">
+                                                    <h4 class="text-center text-danger">ยอดค้างชำระเงินทั้งหมด&nbsp; <span id="grand-total-price">0</span> &nbsp;บาท</h4>
+
+                                                    {{-- เงินประกันห้อง --}}
+                                                    <div class="col-12">
+                                                        <label class="form-label fw-bold mb-1">เงินประกันห้อง</label>
+                                                        <table class="table table-detail border-dbdade mb-2" id="deposit-table">
+                                                            <thead><tr><th>รายการ</th><th width="30%" class="text-end">จำนวนเงิน (บาท)</th></tr></thead>
+                                                            <tbody>
+                                                                <tr>
+                                                                    <td>เงินประกันห้อง<input type="hidden" name="contract[1][deposit][0][title]" value="เงินประกันห้อง" /></td>
+                                                                    <td class="text-end">
+                                                                        <input type="number" name="contract[1][deposit][0][security_deposit]" class="form-control text-end deposit-price" placeholder="เงินประกันห้อง (บาท)" required oninput="calculateDepositTotal()" />
+                                                                    </td>
+                                                                </tr>
+                                                            </tbody>
+                                                            <tfoot><tr><th>รวม</th><th class="text-end fw-bold" id="deposit-total-price">0</th></tr></tfoot>
+                                                        </table>
+                                                        <div class="text-end mb-3">
+                                                            <button type="button" id="add_expenses" class="btn btn-sm btn-label-warning"><i class="ti ti-plus"></i> เพิ่มรายการ</button>
+                                                        </div>
+                                                    </div>
+
+                                                    {{-- ค่าเช่าห้อง --}}
+                                                    <div class="col-12">
+                                                        <label class="form-label fw-bold mb-1">ค่าเช่าห้อง</label>
+                                                        <table class="table table-detail border-dbdade mb-2" id="rent-bill-table">
+                                                            <thead><tr><th>รายการ</th><th width="30%" class="text-end">จำนวนเงิน (บาท)</th></tr></thead>
+                                                            <tbody>
+                                                                {{-- ค่าเช่าแยกตามรายการในหน้าตั้งค่าค่าเช่าห้อง --}}
+                                                                @foreach ($room->rent_breakdown as $rent_row)
+                                                                    <tr>
+                                                                        <td>{{ $loop->first ? 'ค่าเช่าห้อง (Room rate) '.$room->name.' เดือน '.date('m/Y') : $rent_row['name'] }}</td>
+                                                                        <td class="text-end">
+                                                                            {{ number_format($rent_row['price']) }}
+                                                                            @if ($loop->first)
+                                                                                <input type="hidden" id="room-rent" value="{{ $room->monthly_rent }}">
+                                                                            @endif
+                                                                        </td>
+                                                                    </tr>
+                                                                @endforeach
+                                                            </tbody>
+                                                            <tfoot><tr><th>รวม</th><th class="text-end fw-bold" id="rent-total-price">0</th></tr></tfoot>
+                                                        </table>
+                                                        <div class="text-end mb-3">
+                                                            <button type="button" id="add_discount_other" class="btn btn-sm btn-label-danger"><i class="ti ti-plus"></i> เพิ่มส่วนลด</button>
+                                                        </div>
+                                                    </div>
+
+                                                    <hr>
+                                                    {{-- จ่ายเต็มจำนวน / แบ่งจ่าย — แบ่งจ่าย = เช็คอินเลย ส่วนที่เหลือชำระต่อที่แท็บสัญญาเช่า
+                                                         รายการ/ยอดคำนวณจากตารางด้านบน (splitPay.setItems ใน calculateGrandTotal) --}}
+                                                    <div class="col-12">
+                                                        @include('partials.split-pay-box', ['sp_id' => 'walkin_month', 'sp_items' => [], 'sp_balance' => 0, 'sp_room' => $room->name ?? ''])
+                                                        <div class="small text-muted ms-3 walkin-split-note" style="display:none;">
+                                                            <i class="ti ti-info-circle me-1"></i>ยอดที่เหลือชำระต่อได้ที่แท็บ "สัญญาเช่า" ของห้อง
+                                                        </div>
+                                                    </div>
+                                                    <b class="text-black">ช่องทางการชำระเงิน</b>
+                                                    <div class="col-sm-12">
+                                                        <input name="payment_channel" class="form-check-input me-1 walkin_payment_channel" type="radio" id="payByCash" value="1" checked>
+                                                        <label class="form-check-label" for="payByCash"> เงินสด </label>
+                                                    </div>
+                                                    <div class="col-sm-6" id="walkin_pay_cash">
+                                                        <label for="payment_date">วันที่ชำระเงิน</label>
+                                                        <input type="text" name="payment_date" class="form-control" id="payment_date" autocomplete="off" value="{{ date('d/m/Y') }}"/>
+                                                    </div>
+                                                    <div class="col-sm-12">
+                                                        <input name="payment_channel" class="form-check-input me-1 walkin_payment_channel" type="radio" id="payByTransfer" value="2">
+                                                        <label class="form-check-label" for="payByTransfer"> โอนเงิน </label>
+                                                    </div>
+                                                    <div id="walkin_pay_transfer" style="display:none;">
+                                                        <div class="col-sm-6 mb-2">
+                                                            <label>เลือกบัญชีธนาคาร</label>
+                                                            <select class="form-select mb-2" name="ref_bank_id" id="ref_bank_id">
+                                                                @foreach (@$bank ?? [] as $r_bank)
+                                                                    <option value="{{ $r_bank->id }}">{{ $r_bank->bank.' '.$r_bank->bank_account_name }}</option>
+                                                                @endforeach
+                                                            </select>
+                                                        </div>
+                                                        <div class="col-sm-6 mb-2">
+                                                            <label for="payment_date2">วันที่โอนเงิน</label>
+                                                            <input type="text" name="payment_date2" class="form-control" id="payment_date2" autocomplete="off" value="{{ date('d/m/Y') }}"/>
+                                                        </div>
+                                                        <div class="col-sm-10 mt-3" id="walkinSlipBox">
+                                                            <label for="evidence_of_money_transfer">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
+                                                            <input type="file" class="form-control mb-2" id="evidence_of_money_transfer" name="evidence_of_money_transfer" accept="image/*">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col-sm-12">
+                                                        <input name="payment_channel" class="form-check-input me-1 walkin_payment_channel" type="radio" id="payByCredit" value="3">
+                                                        <label class="form-check-label" for="payByCredit"> บัตรเครดิต </label>
+                                                    </div>
+                                                    {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+                                                    <div id="walkinSlipCredit" style="display:none;"></div>
+                                                    <div class="col-sm-12">
+                                                        <input name="payment_channel" class="form-check-input me-1 walkin_payment_channel" type="radio" id="payByAgoda" value="4">
+                                                        <label class="form-check-label" for="payByAgoda"> Agoda </label>
+                                                    </div>
+                                                    <div class="col-sm-12">
+                                                        <input name="payment_channel" class="form-check-input me-1 walkin_payment_channel" type="radio" id="payByExpedia" value="5">
+                                                        <label class="form-check-label" for="payByExpedia"> Expedia </label>
+                                                    </div>
+                                                    <div class="col-sm-12">
+                                                        <input name="payment_channel" class="form-check-input me-1 walkin_payment_channel" type="radio" id="payByAirbnb" value="6">
+                                                        <label class="form-check-label" for="payByAirbnb"> Airbnb </label>
+                                                    </div>
+                                                    {{-- หมายเหตุการชำระเงิน → receipts.remark (แยกจากหมายเหตุสัญญาด้านบน) --}}
+                                                    <div class="col-sm-12">
+                                                        <label class="form-label">หมายเหตุการชำระเงิน</label>
+                                                        <textarea name="payment_remark" class="form-control" rows="2" placeholder="หมายเหตุ"></textarea>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <script>
+                                                let depositIndex = 1;
+                                                let discount_otherIndex = 1;
+                                                let rentTotalVal = 0;
+                                                let depositTotalVal = 0;
+
+                                                function calculateGrandTotal() {
+                                                    document.getElementById('grand-total-price').textContent = (rentTotalVal + depositTotalVal).toLocaleString();
+                                                    syncWalkinSplitItems();
+                                                }
+                                                // รายการในใบแจ้งหนี้ (ค่าเช่า + เงินประกัน) สำหรับ popup แบ่งจ่าย — bill = บิลที่จะตัดยอด
+                                                function syncWalkinSplitItems() {
+                                                    if (!window.splitPay) return setTimeout(syncWalkinSplitItems, 100);
+                                                    var items = [{ title: 'ค่าเช่าห้อง (Room rate) {{ $room->name ?? '' }} เดือน {{ date('m/Y') }}', price: rentTotalVal, discount: 0, bill: 'rent' }];
+                                                    document.querySelectorAll('#deposit-table tbody tr').forEach(function (tr) {
+                                                        var t = tr.querySelector('input[name$="[title]"]'), pr = tr.querySelector('.deposit-price');
+                                                        var price = pr ? (parseFloat((pr.value || '').toString().replace(/,/g, '')) || 0) : 0;
+                                                        if (price > 0) items.push({ title: (t && t.value) || 'เงินประกันห้อง', price: price, discount: 0, bill: 'deposit' });
+                                                    });
+                                                    window.splitPay.setItems(document.getElementById('insert_walk_in'), items, rentTotalVal + depositTotalVal);
+                                                }
+                                                document.addEventListener('sp:change', function (e) {
+                                                    if (!e.target.closest || !e.target.closest('#insert_walk_in')) return;
+                                                    $('.walkin-split-note').toggle(!!e.detail.split);
+                                                });
+                                                function calculateRentTotal() {
+                                                    const roomRent = parseFloat(document.getElementById('room-rent').value) || 0;
+                                                    let total = roomRent;
+                                                    // ค่าบริการที่ติ๊กไว้ (บวก) / ส่วนลดที่ติ๊กไว้ (ลบ) — เข้าบิลแรกเข้าด้วย
+                                                    document.querySelectorAll('input[name="ref_service_id[]"]:checked').forEach(function (cb) {
+                                                        const el = document.getElementById('service_price_' + cb.value);
+                                                        total += el ? (parseFloat((el.value || '').toString().replace(/,/g, '')) || 0) : 0;
+                                                    });
+                                                    document.querySelectorAll('input[name="ref_discount_id[]"]:checked').forEach(function (cb) {
+                                                        const el = document.getElementById('discount_price_' + cb.value);
+                                                        total -= el ? (parseFloat((el.value || '').toString().replace(/,/g, '')) || 0) : 0;
+                                                    });
+                                                    document.querySelectorAll('.rent-discount-price').forEach(function (el) {
+                                                        total -= parseFloat((el.value || '').toString().replace(/,/g, '')) || 0;
+                                                    });
+                                                    rentTotalVal = total;
+                                                    document.getElementById('rent-total-price').textContent = total.toLocaleString();
+                                                    calculateGrandTotal();
+                                                }
+                                                function calculateDepositTotal() {
+                                                    let total = 0;
+                                                    document.querySelectorAll('.deposit-price').forEach(function (el) {
+                                                        total += parseFloat((el.value || '').toString().replace(/,/g, '')) || 0;
+                                                    });
+                                                    depositTotalVal = total;
+                                                    document.getElementById('deposit-total-price').textContent = total.toLocaleString();
+                                                    calculateGrandTotal();
+                                                }
+
+                                                $(document).ready(function () {
+                                                    $(document).on('change input', 'input[name="ref_service_id[]"], input[name="ref_discount_id[]"], [id^="service_price_"], [id^="discount_price_"]', calculateRentTotal);
+                                                    calculateRentTotal();
+                                                    calculateDepositTotal();
+
+                                                    // เพิ่มส่วนลด (แถวในตารางค่าเช่าห้อง)
+                                                    $('#add_discount_other').on('click', function () {
+                                                        const row = `
+                                                            <tr class="discount_other-item" style="background-color: rgb(252 228 228);">
+                                                                <td>
+                                                                    <input type="text" name="contract[1][discount_other][${discount_otherIndex}][title]" class="form-control" placeholder="หัวข้อส่วนลด" required />
+                                                                </td>
+                                                                <td class="text-end">
+                                                                    <div style="display:flex; align-items:center; gap:8px;">
+                                                                        <input type="number" name="contract[1][discount_other][${discount_otherIndex}][security_discount_other]" class="form-control text-end rent-discount-price" placeholder="จำนวนเงิน" required oninput="calculateRentTotal()" />
+                                                                        <button type="button" class="btn btn-label-danger btn-sm remove-discount_other">ลบ</button>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>`;
+                                                        $('#rent-bill-table tbody').append(row);
+                                                        discount_otherIndex++;
+                                                    });
+                                                    $('#rent-bill-table').on('click', '.remove-discount_other', function () {
+                                                        $(this).closest('tr').remove();
+                                                        calculateRentTotal();
+                                                    });
+
+                                                    // เพิ่มรายการเงินประกัน (แถวในตารางเงินประกัน)
+                                                    $('#add_expenses').on('click', function () {
+                                                        const row = `
+                                                            <tr class="deposit-item">
+                                                                <td>
+                                                                    <input type="text" name="contract[1][deposit][${depositIndex}][title]" class="form-control" placeholder="เช่น เงินประกันคีย์การ์ด" required />
+                                                                </td>
+                                                                <td class="text-end">
+                                                                    <div style="display:flex; align-items:center; gap:8px;">
+                                                                        <input type="number" name="contract[1][deposit][${depositIndex}][security_deposit]" class="form-control text-end deposit-price" placeholder="จำนวนเงิน" required oninput="calculateDepositTotal()" />
+                                                                        <button type="button" class="btn btn-label-danger btn-sm remove-expense">ลบ</button>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>`;
+                                                        $('#deposit-table tbody').append(row);
+                                                        depositIndex++;
+                                                    });
+                                                    $('#deposit-table').on('click', '.remove-expense', function () {
+                                                        $(this).closest('tr').remove();
+                                                        calculateDepositTotal();
+                                                    });
+
+                                                    $('#payment_date, #payment_date2').datepicker({ format: 'dd/mm/yyyy', todayBtn: "linked", clearBtn: true, autoclose: true });
+                                                    $('.walkin_payment_channel').on('change', function() {
+                                                        // ช่องแนบสลิปใช้ร่วมกัน: โอนเงิน = อยู่ในกล่องโอนเงิน, บัตรเครดิต = ย้ายไปไว้ใต้ตัวเลือกบัตรเครดิต
+                                                        // บัตรเครดิต(3) / Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายกล่องแนบสลิปไปไว้ใต้ตัวเลือกที่เลือก
+                                                        if (['3', '4', '5', '6'].indexOf($('.walkin_payment_channel:checked').val()) !== -1) {
+                                                            $('#walkinSlipCredit').insertAfter($('.walkin_payment_channel:checked').closest('div')).append($('#walkinSlipBox')).show();
+                                                        } else {
+                                                            $('#walkin_pay_transfer').append($('#walkinSlipBox'));
+                                                            $('#walkinSlipCredit').hide();
+                                                        }
+                                                        if ($('.walkin_payment_channel:checked').val() === '2') {
+                                                            $('#walkin_pay_transfer').show();
+                                                            $('#walkin_pay_cash').hide();
+                                                        } else {
+                                                            $('#walkin_pay_transfer').hide();
+                                                            $('#walkin_pay_cash').show();
+                                                        }
+                                                    });
+                                                });
+                                            </script>
+
                                                 <div class="modal-footer rounded-0 justify-content-center">
                                                     {{-- <button type="button" class="btn btn-label-secondary me-2">ปิด</button> --}}
-                                                    <button type="submit" class="btn btn-main">บันทึก</button>
+                                                    <button type="submit" class="btn btn-main">บันทึก (ทำสัญญา + ชำระเงิน + เช็คอิน)</button>
                                                 </div>
                                         </form>
                                         </div>
@@ -693,6 +846,7 @@
 
 </html>
 <iframe id="print-iframe" style="display: none;"></iframe>
+@include('room.partials.reserve-preserve-basic')
 <script>
     
         $('#contract_date').datepicker({
@@ -727,10 +881,13 @@
             if(reserve_deposit < 1){
                 return Swal.fire('กรุณากรอก ค่ามัดจำ', '', 'warning');
             }
+            // แบ่งจ่าย → ตรวจรายการ แล้วส่ง split_pay = 1 + split_list[...] (RoomController::insert_walk_in → splitPayWalkInBills)
+            var walkinSplit = window.splitPay && window.splitPay.isActive(this);
+            if (walkinSplit) { syncWalkinSplitItems(); if (!window.splitPay.validate(this)) return; }
 
             Swal.fire({
                 title: 'ยืนยันการดำเนินการ?',
-                text: 'คุณต้องการ เข้าพัก หรือไม่?',
+                text: walkinSplit ? 'เข้าพักแบบแบ่งจ่าย ยอดชำระครั้งนี้ ' + window.splitPay.totals(this).total.toLocaleString() + ' บาท' : 'คุณต้องการ เข้าพัก หรือไม่?',
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
@@ -742,18 +899,20 @@
                 }
             }).then((result) => {
                 if (result.isConfirmed) {
+                    var formData = walkinSplit
+                        ? window.splitPay.formData(document.getElementById('insert_walk_in'), { split_pay: '1' }, 'split_list')
+                        : new FormData(document.getElementById('insert_walk_in')); // ใช้ FormData เพื่อแนบไฟล์หลักฐานการโอนได้
                     $.ajax({
                         url: '/room/walk-in', // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                         type: 'POST',
-                        data: $(this).serialize(),
+                        data: formData,
+                        contentType: false,
+                        processData: false,
                         success: function(response) {
                             if(response.message == null){
-                                // $('#insert_walk_in')[0].reset();
-                                // Swal.fire('เพิ่มการจองเรียบร้อยแล้ว', '', 'success');
-                                
-                                Swal.fire('เข้าพักเรียบร้อยแล้ว', '', 'success').then((result) => {
+                                // ทำสัญญา + ชำระเงิน + เช็คอิน เสร็จในครั้งเดียว
+                                Swal.fire('ทำสัญญา ชำระเงิน และเช็คอิน เรียบร้อยแล้ว', '', 'success').then(() => {
                                     window.location.href = '/room';
-                                    // location.reload();
                                 });
                             }else{
                                 Swal.fire({ html: `<div style="color:red; font-size: 20px;">${response.message}</div>`, icon: 'error'} );
@@ -782,7 +941,15 @@
                 }
             });
         });
+    let tomProvince = null;
+    let tomDistrict = null;
+    let tomSubdistrict = null;
     $(document).ready(function() {
+        // init dropdown ที่อยู่ (เหมือนหน้าจอง)
+        tomProvince = new TomSelect("#select2Basic", { create: false, maxItems: 1, allowEmptyOption: false, sortField: { field: "text", direction: "asc" } });
+        tomDistrict = new TomSelect("#select2District99", { create: false, maxItems: 1, allowEmptyOption: false, sortField: { field: "text", direction: "asc" } });
+        tomSubdistrict = new TomSelect("#select2Subdistrict", { create: false, maxItems: 1, allowEmptyOption: false, sortField: { field: "text", direction: "asc" } });
+
         $('#select2Basic').on('change', function () {
             const provinceId = $(this).val();
             if (provinceId) {
@@ -807,7 +974,7 @@
                         tomDistrict = new TomSelect("#select2District99", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';
@@ -841,7 +1008,7 @@
                         tomSubdistrict = new TomSelect("#select2Subdistrict", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';

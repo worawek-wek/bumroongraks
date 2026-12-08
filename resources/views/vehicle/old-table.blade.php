@@ -25,7 +25,12 @@
             </tr>
         </thead>
         <tbody>
+            @php $fgKey = null; @endphp
             @forelse ($list_data as $key => $row)
+            @if ($fgKey !== trim((string) $row->fg_floor_name))
+                @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 7])
+            @endif
             <tr class="odd">
                 <td class="text-center">
                     {{ date('d/m/Y',strtotime($row->created_at)) }}

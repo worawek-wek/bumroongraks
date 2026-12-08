@@ -175,7 +175,10 @@
                                 _token : "{{ csrf_token() }}"
                             },
                             success: function(response) {
-                                if(response == true){
+                                if(response && response.status === false){
+                                    // มีห้องที่มีประวัติการใช้งาน → server ไม่ยอมลบ
+                                    Swal.fire('ลบไม่ได้', response.message, 'warning');
+                                } else if(response == true){
                                     loadData();
                                     Swal.fire('ลบตึกเรียบร้อยแล้ว', '', 'success');
 

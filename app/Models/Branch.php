@@ -16,6 +16,26 @@ class Branch extends Model
     protected $primaryKey = 'id';
     protected $table = 'branchs';
 
+    // เบอร์โทรสาขาหลายเบอร์ — เก็บในคอลัมน์ branchs.phone เดิม คั่นด้วย ", " (หัวบิล Setting_bill::forBranch แสดงทุกเบอร์ได้เลย)
+    const PHONE_SEPARATOR = ', ';
+
+    // รับ phones[] จากฟอร์ม (partials.phone-multi-input) หรือสตริงเดิม → "081..., 02..." (ตัดช่องว่าง/ซ้ำ)
+    public static function joinPhones($phones): ?string
+    {
+        $list = is_array($phones) ? $phones : preg_split('/\s*[,\/]\s*/', (string) $phones);
+        $list = array_values(array_unique(array_filter(array_map(function ($p) {
+            return preg_replace('/[^\d+]/', '', (string) $p);
+        }, $list), 'strlen')));
+        return $list ? implode(self::PHONE_SEPARATOR, $list) : null;
+    }
+
+    // เบอร์ทั้งหมดเป็น array (ใช้เติมช่องในฟอร์ม)
+    public function getPhoneListAttribute(): array
+    {
+        $joined = self::joinPhones($this->phone);
+        return $joined ? explode(self::PHONE_SEPARATOR, $joined) : [];
+    }
+
     public function province()
     {
         return $this->belongsTo(\App\Models\Province::class, 'ref_province_id');

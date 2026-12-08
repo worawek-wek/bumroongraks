@@ -12,6 +12,7 @@
             <th class="text-center" colspan="2">บิลเงินประกัน</th>
             <th class="text-center" colspan="2">บิลย้ายออก</th>
             <th class="text-center" rowspan="2">คืนเงินประกัน</th>
+            <th class="text-center" rowspan="2">หมายเหตุ</th>
         </tr>
         <tr class="text-nowrap">
             <th>ค่าเช่าห้อง</th>
@@ -30,26 +31,33 @@
         </tr>
     </thead>
     <tbody>
+        @php $fgKey = null; @endphp
         @forelse ($list_data as $row)
+            {{-- หัวกลุ่มชั้น (รวมทุกตึก) แบบผังห้อง --}}
+            @if ($fgKey !== trim((string) $row->fg_floor_name))
+                @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 17])
+            @endif
             <tr class="odd text-center">
                 <td class="  control" tabindex="0" style="display: none;">
                 </td>
                 <td class="sorting_1">{{ $row->room_name }}</td>
-                <td><span class="text-truncate">{{ number_format(@$row->invoice->payment_rent_room->price ?? 0) }}</span>
+                <td><span class="text-truncate">{{ number_format($row->rent) }}</span>
                 </td>
-                <td><span>{{ number_format($row->water_amount) }}</span></td>
-                <td><span>{{ number_format($row->electricity_amount) }}</span></td>
-                <td><span>{{ number_format($row->invoice->payment_car_parking_fee->price ?? 0) }}</span></td>
-                <td><span>{{ number_format($row->invoice->payment_motorcycle_parking_fee->price ?? 0) }}</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
-                <td><span>0</span></td>
+                <td><span>{{ number_format($row->water) }}</span></td>
+                <td><span>{{ number_format($row->electricity) }}</span></td>
+                <td><span>{{ number_format($row->car_parking) }}</span></td>
+                <td><span>{{ number_format($row->motorcycle_parking) }}</span></td>
+                <td><span>{{ number_format($row->common_fee) }}</span></td>
+                <td><span>{{ number_format($row->electricity_over) }}</span></td>
+                <td><span>{{ number_format($row->booking) }}</span></td>
+                <td><span>{{ number_format($row->booking_refund) }}</span></td>
+                <td><span>{{ number_format($row->deposit) }}</span></td>
+                <td><span>{{ number_format($row->booking_deducted) }}</span></td>
+                <td><span>{{ number_format($row->move_out_water) }}</span></td>
+                <td><span>{{ number_format($row->move_out_electricity) }}</span></td>
+                <td><span>{{ number_format($row->deposit_refund) }}</span></td>
+                <td class="text-start"><span>{{ $row->remark }}</span></td>
             </tr>
             
         @empty

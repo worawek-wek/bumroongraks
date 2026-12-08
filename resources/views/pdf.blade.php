@@ -20,7 +20,7 @@ thead {
                 ลำดับ
             </th>
             <th class="text-center">
-                เลขบัตรประชาชน
+                เลขบัตรประชาชน/Passport
             </th>
             <th class="text-center">
                 ชื่อ-สกุล

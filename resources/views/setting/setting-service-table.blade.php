@@ -1,12 +1,8 @@
-@foreach ($building as $build)
-<h4 class="mb-0">{{ $build->name }}</h4>
-@foreach ($build['floor'] as $floor)
-    
+{{-- จัดกลุ่มตามชื่อชั้นรวมทุกตึกแบบผังห้อง (partials.floor-group-header) ; controller เรียงด้วย sortByFloorGroup --}}
 <div class="card shadow-none border-bottom rounded-0">
     <div class="card-header px-0 px-md-4">
         <div
-            class="d-flex justify-content-between align-items-center flex-md-row flex-column">
-            <h4 class="mb-0">{{ $floor->name }}</h4>
+            class="d-flex justify-content-end align-items-center flex-md-row flex-column">
             <div>
                 {{-- <button type="button"
                     class="btn btn-light-main">เลือกทั้งชั้น</button> --}}
@@ -31,18 +27,22 @@
     </div>
     <div class="card-body px-0 px-md-4">
         <div class="row g-3">
-            {{-- ///////////////////////////////////////////// --}}
-            @foreach ($floor['room'] as $room)
+            @php $fgKey = null; @endphp
+            @foreach ($list_data as $row)
+                @if ($fgKey !== trim((string) $row->fg_floor_name))
+                    @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                    @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'first' => $loop->first])
+                @endif
                 <div class="col-md-6 col-lg-3">
-                    <div class="card bg-lightGray card-check card-selected check-container"
-                        id="card-{{ $room->id }}"
-                        onclick="toggleCheckbox({{ $room->id }}, event)"
+                    <div class="card bg-service card-check card-selected check-container"
+                        id="card-{{ $row->id }}"
+                        onclick="toggleCheckbox({{ $row->id }}, event)"
                         >
                         <div class="card-body text-center">
-                            <input class="form-check-input ids_service" type="checkbox" value="{{ $room->id }}" id="room-{{ $room->id }}" onchange="toggleCheckbox({{ $room->id }}, event)">
-                            <h5 class="card-title">{{ $room->name }}</h5>
+                            <input class="form-check-input ids_service" type="checkbox" value="{{ $row->id }}" id="room-{{ $row->id }}" onchange="toggleCheckbox({{ $row->id }}, event)">
+                            <h5 class="card-title">{{ $row->name }}</h5>
                             <ul class="list-group list-group-flush mb-2">
-                                @foreach ($room['room_has_service'] as $room_has_service)
+                                @foreach ($row['room_has_service'] as $room_has_service)
                                     <li class="list-group-item d-flex justify-content-between align-items-center px-0 border-0 py-0">
                                         <span><i class="ti ti-checkbox ti-xs text-main me-2"></i>{{ $room_has_service->service->name }}</span>
                                     </li>
@@ -53,20 +53,23 @@
                                 class="btn btn-main btn-sm rounded-2"
                                 data-bs-toggle="modal"
                                 data-bs-target="#editserviceModal"
-                                onclick="view_service({{ $room->id }}); event.stopPropagation();">
+                                onclick="view_service({{ $row->id }}); event.stopPropagation();">
                                 <i class="ti ti-plus ti-xs"></i> เพิ่มค่าบริการ
                             </button>
                         </div>
                     </div>
                 </div>
             @endforeach
-            {{-- ////////////////////////////////////////// --}}
         </div>
     </div>
 </div>
 <style>
+    .bg-service {
+        background-color: #F5F4FE !important; /* ม่วงจาง (primary) = ค่าบริการ */
+        border: 1px solid #E7E4FB !important;
+    }
     .bg-selected {
-        background-color: #f5ecd1 !important; /* สีเขียวเมื่อเลือก */
+        background-color: #E3E0FA !important; /* primary เข้มขึ้นเมื่อเลือก */
     }
     .check-container {
         cursor: pointer; /* ทำให้รู้ว่าสามารถคลิกได้ */
@@ -112,5 +115,3 @@
     }
 
 </script>
-@endforeach
-@endforeach

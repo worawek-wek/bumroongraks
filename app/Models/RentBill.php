@@ -20,13 +20,53 @@ class RentBill extends Model
     {
         return $this->hasOne('App\Models\User', 'id', 'ref_user_id');
     }
+
+    // ===== หัวบิลของใบแจ้งหนี้ (แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" — BillHeadController / partials.bill-head) =====
+    //   ค่าที่แก้เก็บใน rent_bills.name/address/phone/id_card_number (บิลย้ายออก/หนี้สูญตั้งค่าไว้ตอนเลือกผู้เช่าอยู่แล้ว)
+    //   ช่องที่ว่าง → ใช้ข้อมูลผู้เช่าของบิล
+    public function billHeadRenter()
+    {
+        return optional($this->room_for_rent)->renter
+            ?? optional($this->contract)->renter
+            ?? optional(optional($this->occupancy)->room_for_rent)->renter;
+    }
+    public function billHeadDefault()
+    {
+        $renter = $this->billHeadRenter();
+        return [
+            'name' => $renter ? $renter->fullName() : '',
+            'address' => $renter ? $renter->fullThaiAddress() : '',
+            'id_card_number' => (string) optional($renter)->id_card_number,
+            'phone' => (string) optional($renter)->phone,
+            'branch' => '',
+        ];
+    }
+    public function billHead()
+    {
+        $default = $this->billHeadDefault();
+        $pick = function ($own, $fallback) {
+            return trim((string) $own) !== '' ? (string) $own : $fallback;
+        };
+        return [
+            'name' => $pick($this->name, $default['name']),
+            'address' => $pick($this->address, $default['address']),
+            'id_card_number' => $pick($this->id_card_number, $default['id_card_number']),
+            'phone' => $pick($this->phone, $default['phone']),
+            'branch' => '',
+        ];
+    }
+
     public function occupancy()
     {
         return $this->hasOne('App\Models\Occupancy', 'id', 'ref_occupancy_id');
     }
+    public function contract()
+    {
+        return $this->hasOne('App\Models\Contract', 'id', 'ref_contract_id');
+    }
     public function room()
     {
-        return $this->hasOne('App\Models\Room', 'id', 'ref_room_id');
+        return $this->hasOne('App\Models\Room', 'id', 'ref_room_id')->withTrashed(); // รวมห้องที่ถูกลบ (soft delete) เพื่อให้ประวัติยังแสดงชื่อห้อง
     }
     public function room_for_rent()
     {
@@ -36,13 +76,21 @@ class RentBill extends Model
     {
         return $this->hasMany('App\Models\AdditionalCosts', 'ref_rent_bill_id', 'id');
     }
-    public function receipt()
+    public function receipt() // ไม่เอาใบเสร็จยกเลิกแล้ว
     {
-        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id');
+        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id')->where('ref_status_id', '!=', 0);
+    }
+    public function cancel_receipt() // เอาเฉพาะใบเสร็จยกเลิกแล้ว
+    {
+        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id')->where('ref_status_id', 0);
     }
     public function receipt_move_out()
     {
-        return $this->hasOne(Receipt::class, 'ref_rent_bill_id', 'id');
+        return $this->hasOne(Receipt::class, 'ref_rent_bill_id', 'id')->where('ref_status_id', '!=', 0);
+    }
+    public function cancel_receipt_move_out()
+    {
+        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id')->where('ref_status_id', 0);
     }
     public function receipt_pay_cash()
     {
@@ -90,6 +138,12 @@ class RentBill extends Model
             return $receipt->payment_list->where('discount', 0)->sum('price');
         });
     }
+    // ค่าเช่าห้องรายเดือนของห้องในบิลนี้ (rooms.rent + รายการค่าเช่าของสาขา)
+    // ใช้ในตารางสรุปที่ join เอา rooms.rent มาแสดง — ของเดิมแสดงแค่ rooms.rent จึงไม่ตรงกับที่ตั้งค่า
+    public function getRoomMonthlyRentAttribute()
+    {
+        return $this->room ? $this->room->monthly_rent : (float) $this->rent;
+    }
     public function status()
     {
         return $this->hasOne('App\Models\StatusRentBill', 'id', 'ref_status_id');
@@ -109,11 +163,30 @@ class RentBill extends Model
                     ->where('document_type', 1)
                     ->where('discount', 0);
     }
+    public function payment_advance_receipt()
+    {
+        return $this->hasOne('App\Models\PaymentList', 'ref_payment_id', 'id')
+                    ->where('document_type', 1)
+                    ->where('title', 'like', 'หักจากยอดชำระเงินล่วงหน้า');
+    }
     public function payment_rent_room()
     {
         return $this->hasOne('App\Models\PaymentList', 'ref_payment_id', 'id')
                     ->where('document_type', 1)
                     ->where('title', 'like', '%ค่าเช่าห้อง (Room rate)%');
+    }
+    // แถวค่าเช่าห้องทั้งหมดของบิล (แถวค่าเช่าห้อง + รายการค่าเช่าของสาขาที่เก็บแยกแถว)
+    public function payment_rent_room_array()
+    {
+        return $this->hasMany('App\Models\PaymentList', 'ref_payment_id', 'id')
+                    ->where('document_type', 1)
+                    ->where('discount', 0)
+                    ->whereRaw(PaymentList::rentRowSql());
+    }
+    // ยอดค่าเช่าห้องรวมของบิล — ใช้แทน payment_rent_room->price (บิลใหม่ค่าเช่าแยกหลายแถว)
+    public function getRentRoomAmountAttribute()
+    {
+        return (float) $this->payment_rent_room_array->sum('price');
     }
     public function payment_car_parking_fee()
     {
@@ -159,9 +232,9 @@ class RentBill extends Model
         $billAmount = $this->payment_list->where('discount', 0)->sum('price')
                     - $this->payment_list->where('discount', 1)->sum('price');
 
-        // รวมยอดที่จ่ายแล้วใน receipt
+        // รวมยอดที่ตัดยอดค้างแล้วจาก receipt (แบ่งจ่าย: ส่วนลดในใบเสร็จไม่นับเป็นยอดค้าง — ดู Receipt::settled_amount)
         $paidAmount = $this->receipt->sum(function ($receipt) {
-            return $receipt->total_amount; // ต้องมี accessor นี้ใน Receipt
+            return $receipt->settled_amount;
         });
 
         return $billAmount - $paidAmount;
@@ -184,6 +257,37 @@ class RentBill extends Model
                 })
                 ->sum('price');
     }
+    // บิลเงินประกัน (ref_type_id = 6) ของสัญญานี้ทั้งหมด — 1 สัญญามีได้หลายใบ เรียงใบเก่าไปใหม่
+    public static function depositBills($contract_id)
+    {
+        return self::with('payment_list')
+                    ->where('ref_type_id', 6)
+                    ->where('ref_contract_id', $contract_id)
+                    ->orderBy('id', 'ASC')
+                    ->get();
+    }
+
+    // รวมบิลเงินประกันทุกใบให้เสมือนเป็นใบเดียว (ใช้กับ PDF/ใบเสร็จ ที่ออกแบบไว้รองรับบิลใบเดียว)
+    // หัวบิลใช้ของใบแรก ส่วนรายการ/ยอดรวมเป็นของทุกใบรวมกัน
+    public static function mergedDepositBill($contract_id)
+    {
+        $bills = self::depositBills($contract_id);
+
+        if($bills->isEmpty()){
+            return null;
+        }
+
+        $payment_list = $bills->flatMap(function ($bill) {
+            return $bill->payment_list;
+        })->values();
+
+        $merged = $bills->first();
+        $merged->setRelation('payment_list', $payment_list);
+        $merged->setRelation('payment_not_discount', $payment_list->where('discount', 0)->values());
+
+        return $merged;
+    }
+
     public function previousMeter()
     {
         return $this->hasOne(Meter::class, 'ref_room_id', 'ref_room_id')

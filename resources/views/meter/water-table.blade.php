@@ -29,14 +29,33 @@
             </tr>
         </thead>
         <tbody>
-            @foreach ($list_data as $key => $row)
+            {{-- จัดกลุ่มตาม "ชื่อชั้น" รวมทุกตึก แบบผังห้อง (controller เรียง ชั้น → ตึก → ห้อง ด้วย sortByFloorGroup) --}}
+            @php $key = 0; $currentFloor = null; @endphp
+            @foreach ($list_data as $row)
+                @if ($currentFloor !== trim((string) $row->fg_floor_name))
+                    @php $currentFloor = trim((string) $row->fg_floor_name); @endphp
+                    <tr class="js-meter-floor-row">
+                        <td colspan="6" style="text-align: left; padding: 26px 16px 8px 16px;">
+                            <span style="display:inline-block;padding:7px 22px;background:#cce8f0;color:#0e5a6b;font-size:18px;font-weight:600;border-radius:20px;">{{ $row->floor_name ?? 'ไม่ระบุชั้น' }}</span>
+                        </td>
+                    </tr>
+                @endif
                 @php
-                    $current_month_usage = intval($row->water_unit+$row->meter_before_change-$row->start_value_of_new_meter) - intval($row->meterPrevious->water_unit ?? 0);
+                    $prev_water_unit = intval(optional($row->meterPrevious)->water_unit);
+                    // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) ถือว่ายังไม่รู้หน่วยที่ใช้ → แสดง 0
+                    // ไม่งั้นจะเอา 0 ไปลบเลขเดือนก่อน แล้วโชว์ติดลบก้อนใหญ่
+                    $current_month_usage = intval($row->water_unit) === 0
+                        ? 0
+                        : intval($row->water_unit+$row->meter_before_change-$row->start_value_of_new_meter) - $prev_water_unit;
+                    // เลขมิเตอร์เข้าพัก — มีเฉพาะห้องที่ "ทำสัญญาแรกเข้า" ในเดือนที่กำลังดู
+                    $move_in = $move_in_contract[$row->id] ?? null;
+                    $move_in_water_unit = $move_in ? intval($move_in->water_meter_start_living) : null;
                 @endphp
-            <tr>
+            <tr class="js-meter-room-row" data-room-name="{{ $row->name }}" data-status="{{ $row->status }}">
                 <input type="hidden" id="water_unit{{ $row->meters_id }}" value="{{ intval($row->water_unit) }}">
                 <td class="text-center">
                     {{ $row->name }}
+                    <span class="badge bg-warning js-meter-dirty-badge" style="display:none;">ยังไม่บันทึก</span>
                 </td>
                 <td class="text-center">
                 @if($row->status == 1 && count($row->room_for_rent->rent_bill_not_pay ?? []) > 0)
@@ -49,20 +68,34 @@
                 </td>
                 <td class="text-center">
                     @if ($row->reason_name == '')
-                        {{ intval($row->meterPrevious->water_unit ?? 0) }}<br>
+                        <span id="prev_water_{{ $key }}">{{ $prev_water_unit }}</span><br>
                     @else
-                        ({{ (int) $row->meter_before_change }} - {{ (int) $row->meterPrevious->water_unit ?? 0 }}) {{ $row->start_value_of_new_meter }}
+                        ({{ (int) $row->meter_before_change }} - <span id="prev_water_{{ $key }}">{{ $prev_water_unit }}</span>) {{ $row->start_value_of_new_meter }}
                         <i class="fa fa-exclamation-circle text-warning"
                             data-bs-toggle="tooltip"
                             data-bs-placement="top"
                             title="{{$row->reason_name}}น้ำ">
                         </i>
                     @endif
+                    @if (!is_null($move_in_water_unit))
+                        {{-- ห้องนี้มีสัญญาแรกเข้าเดือนนี้ → ให้เลือกใช้ "เลขมิเตอร์เข้าพัก" เป็นเลขตั้งต้นแทนเลขเดือนก่อน --}}
+                        <div class="form-check d-inline-flex align-items-center ms-2 mb-0">
+                            <input class="form-check-input mt-0 me-1 js-move-in-water" type="checkbox" id="use_move_in_water_{{ $key }}"
+                                data-meter-id="{{ $row->meters_id }}" data-key="{{ $key }}"
+                                data-move-in="{{ $move_in_water_unit }}" data-prev="{{ $prev_water_unit }}"
+                                onchange="toggleMoveInWater(this)">
+                            <label class="form-check-label small text-nowrap" for="use_move_in_water_{{ $key }}">
+                                เลขเข้าพัก ({{ $move_in_water_unit }})
+                            </label>
+                        </div>
+                    @endif
                 </td>
                 <td class="text-center">
                     <span class="badge rounded-pill bg-label-info text-black d-flex" text-capitalized="" style="font-size: unset;">
                         <span class="ti ti-droplet me-2 m-auto"></span>
-                        <input type="number" name="id_room_water[]" id="room{{ $row->meters_id }}" class="form-control form-control-sm room-water{{$key}}"
+                        <input type="number" name="id_room_water[]" id="room{{ $row->meters_id }}" class="form-control form-control-sm room-water{{$key}} js-meter-input"
+                            data-type="water" @if (\App\Support\Perm::denied(\App\Support\Perm::METER_WATER)) disabled title="ไม่มีสิทธิ์จดมิเตอร์น้ำ" @endif data-key="{{ $key }}" data-saved="{{ intval($row->water_unit) }}"
+                            data-offset="{{ intval($row->meter_before_change - $row->start_value_of_new_meter) }}"
                             value="{{ intval($row->water_unit) }}" onkeydown="handleInputWater(event,{{ $row->meters_id }}, this.value, {{ $key }})"
                             oninput="editRoomWater({{ $row->meters_id }}, this.value)" style="background-color: #d6f7fb;border-color: #00bad1;"
                             onkeypress="return event.charCode >= 48 && event.charCode <= 57"
@@ -75,7 +108,7 @@
                     {{-- </div> --}}
                 </td>
                 <td class="text-center text-danger">
-                    <span
+                    <span id="usage_water_{{ $key }}"
                     @if ($current_month_usage < 0)
                         class="badge bg-label-danger"
                         style="padding: 15px;"
@@ -94,70 +127,17 @@
                     </button>
                 </td>
             </tr>
+            @php $key++; @endphp
             @endforeach
+            @include('meter.partials.empty-month-row')
         </tbody>
     </table>
 </form>
 {{-- ////////////////////////////////////////////// --}}
 <div class="row">
-    <div class="col-sm-12 col-md-6 ps-4">
+    <div class="col-sm-12 ps-4">
         <div class="dataTables_info" id="DataTables_Table_1_info" role="status" aria-live="polite">
-            All &nbsp; {{$list_data->total()}} &nbsp; entries
-        </div>
-    </div>
-
-    <div class="col-sm-12 col-md-6 pe-4">
-        <div class="dataTables_paginate paging_simple_numbers" id="DataTables_Table_1_paginate">
-            @if ($list_data->lastPage() > 1)
-                <ul class="pagination">
-                    <!-- ปุ่ม First -->
-                    <li class="page-item {{ ($list_data->currentPage() == 1) ? ' disabled' : '' }}">
-                        <a class="page-link" href="javascript:void(0)" onclick='loadWaterData("{{ $list_data->url(1) }}")'>First</a>
-                    </li>
-
-                    <?php
-                        // จำนวนหน้าที่ย่อ (ตัวอย่างนี้แสดงแค่ 8 หน้า)
-                        $total_links = 9;  // เปลี่ยนจาก 5 เป็น 9
-                        $half_total_links = floor($total_links / 2);
-                        $from = $list_data->currentPage() - $half_total_links;
-                        $to = $list_data->currentPage() + $half_total_links;
-
-                        // แก้ไขการคำนวณจากหน้าแรกหรือหน้าสุดท้าย
-                        if ($list_data->currentPage() < $half_total_links) {
-                            $to += $half_total_links - $list_data->currentPage();
-                        }
-                        if ($list_data->lastPage() - $list_data->currentPage() < $half_total_links) {
-                            $from -= $half_total_links - ($list_data->lastPage() - $list_data->currentPage()) - 1;
-                        }
-
-                        // กำหนดให้ค่าของ $from และ $to ไม่ให้ต่ำกว่า 1 หรือมากกว่าหน้าสุดท้าย
-                        $from = max($from, 1);
-                        $to = min($to, $list_data->lastPage());
-                    ?>
-
-                    <!-- แสดงหน้าที่ในช่วงที่คำนวณ -->
-                    @for ($i = $from; $i <= $to; $i++)
-                        <li class="page-item {{ ($list_data->currentPage() == $i) ? ' active' : '' }}">
-                            <a class="page-link" href="javascript:void(0)" onclick='loadWaterData("{{ $list_data->url($i) }}")'>{{ $i }}</a>
-                        </li>
-                    @endfor
-
-                    <!-- เพิ่มการแสดงเลขหน้าสุดท้าย -->
-                    @if ($to < $list_data->lastPage())
-                        <li class="px-2 pe-1 mt-4">
-                            ...
-                        </li>
-                        <li class="page-item">
-                            <a class="page-link" href="javascript:void(0)" onclick='loadWaterData("{{ $list_data->url($list_data->lastPage()) }}")'>{{ $list_data->lastPage() }}</a>
-                        </li>
-                    @endif
-
-                    <!-- ปุ่ม Last -->
-                    <li class="page-item {{ ($list_data->currentPage() == $list_data->lastPage()) ? ' disabled' : '' }}">
-                        <a class="page-link" href="javascript:void(0)" onclick='loadWaterData("{{ $list_data->url($list_data->lastPage()) }}")'>Last</a>
-                    </li>
-                </ul>
-            @endif
+            All &nbsp; {{ $list_data->count() }} &nbsp; entries
         </div>
     </div>
 </div>
@@ -169,6 +149,10 @@
     function focus_input_room_water(id) {
         const input = document.querySelector(".room-water" + id);
         if (!input) return;
+        // แถวถูกซ่อนด้วย filter → ข้ามไปห้องถัดไปที่มองเห็น
+        if (input.closest('tr') && input.closest('tr').style.display === 'none') {
+            return focus_input_room_water(id + 1);
+        }
 
         input.focus();
 
@@ -184,6 +168,47 @@
             focus_input_room_water(1 + k);
         }
     }
+
+    // ติ๊ก = ใช้เลขมิเตอร์เข้าพัก (จากสัญญาแรกเข้า) เป็นเลขตั้งต้นแทนเลขมิเตอร์เดือนก่อน
+    // แล้วคำนวณ "หน่วยที่ใช้" ใหม่ให้ตรงกับที่ผู้เช่ารายนี้จะถูกคิดจริง
+    function applyMoveInWater(el) {
+        var key = el.dataset.key;
+        var base = parseInt((el.checked ? el.dataset.moveIn : el.dataset.prev) || 0, 10);
+        var baseCell = document.getElementById('prev_water_' + key);
+        if (baseCell) baseCell.textContent = base;
+
+        var input = document.querySelector('.room-water' + key);
+        if (input) meterRecalcUsage(input); // ฟังก์ชันกลางใน meter/index.blade.php
+    }
+
+    // จำสถานะติ๊กไว้ที่เครื่อง (ผูกกับ meters_id = ห้อง+เดือนนั้น ๆ)
+    // ตารางถูกโหลดใหม่ด้วย AJAX บ่อย (บันทึก/เปลี่ยนเดือน/รีเฟรช) จึงต้อง restore ทุกครั้งที่ render
+    function moveInWaterKey(el) {
+        return 'meter_move_in_water_' + el.dataset.meterId;
+    }
+
+    function toggleMoveInWater(el) {
+        applyMoveInWater(el);
+        try {
+            if (el.checked) {
+                localStorage.setItem(moveInWaterKey(el), '1');
+            } else {
+                localStorage.removeItem(moveInWaterKey(el));
+            }
+        } catch (e) {}
+    }
+
+    function restoreMoveInWater() {
+        document.querySelectorAll('.js-move-in-water').forEach(function (el) {
+            var saved = null;
+            try { saved = localStorage.getItem(moveInWaterKey(el)); } catch (e) {}
+            if (saved === '1') {
+                el.checked = true;
+                applyMoveInWater(el);
+            }
+        });
+    }
+    restoreMoveInWater();
     function editRoomWater(id, v){
         if($('#water_unit' + id).val() != v){
             $('#updateRoom' + id).prop('disabled', false);

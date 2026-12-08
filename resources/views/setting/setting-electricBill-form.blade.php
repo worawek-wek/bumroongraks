@@ -1,6 +1,6 @@
 <div class="d-flex h5">
     <div class="flex-shrink-0">
-        <span class="badge badge-center rounded-pill bg-danger">1</span>
+        <span class="badge badge-center rounded-pill bg-info">1</span>
     </div>
     <div class="flex-grow-1 ms-2">
         เลือกวิธีคิดค่าไฟฟ้า
@@ -9,22 +9,22 @@
 <div class="row g-3">
     <div class="col-sm-6">
         <div class="form-check custom-option custom-option-basic">
-            <label class="form-check-label custom-option-content" for="payelectric3">
-                <input name="how_to_cal_ele" class="form-check-input" type="radio" value="3" {{ @$how['3'] }}
-                    id="payelectric3">
+            <label class="form-check-label custom-option-content" for="payelectric2">
+                <input name="how_to_cal_ele" class="form-check-input" type="radio" value="2" {{ @$how['2'] }}
+                    id="payelectric2">
                 <span class="custom-option-header">
-                    <span class="h6 mb-0">คิดตามจริง(คิดขั้นต่ำเป็นจำนวนเงิน)</span>
+                    <span class="h6 mb-0">คิดตามจริง</span>
                 </span>
             </label>
         </div>
     </div>
     <div class="col-sm-6">
         <div class="form-check custom-option custom-option-basic">
-            <label class="form-check-label custom-option-content" for="payelectric2">
-                <input name="how_to_cal_ele" class="form-check-input" type="radio" value="2" {{ @$how['2'] }}
-                    id="payelectric2">
+            <label class="form-check-label custom-option-content" for="payelectric3">
+                <input name="how_to_cal_ele" class="form-check-input" type="radio" value="3" {{ @$how['3'] }}
+                    id="payelectric3">
                 <span class="custom-option-header">
-                    <span class="h6 mb-0">คิดตามจริง</span>
+                    <span class="h6 mb-0">คิดตามจริง(คิดขั้นต่ำเป็นจำนวนเงิน)</span>
                 </span>
             </label>
         </div>
@@ -65,7 +65,7 @@
 </div>
 <div class="d-flex h5 mt-3">
     <div class="flex-shrink-0">
-        <span class="badge badge-center rounded-pill bg-danger">2</span>
+        <span class="badge badge-center rounded-pill bg-info">2</span>
     </div>
     <div class="flex-grow-1 ms-2">
         กรอกข้อมูลค่าไฟฟ้า

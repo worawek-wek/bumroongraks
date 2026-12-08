@@ -45,10 +45,10 @@
                             {{ $row->id_card_number }}
                         </td>
                         <td class="text-center" style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#editModal" onclick="view({{ $row->id }})">
-                            {{ date('d/m/Y', strtotime($row->blacklist_date)) }}
+                            {{ $row->blacklist_date ? date('d/m/Y', strtotime($row->blacklist_date)) : '-' }}
                         </td>
                         <td class="text-center">
-                            @if(Auth::user()->user_has_branch->position->id == 1)
+                            @if(Auth::user()->isOwner())
                             <a href="javascript:void(0);" class="card-reload text-danger" onclick="deleteBlacklist('{{ $row->id }}')"><i class="tf-icons ti ti-trash ti-sm"></i></a>
                             @endif
                         </td>

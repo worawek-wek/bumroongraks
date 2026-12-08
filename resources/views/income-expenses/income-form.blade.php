@@ -1,4 +1,5 @@
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+{{-- โหลด jQuery เฉพาะตอนหน้ายังไม่มี (เช่น include ก่อน inc_js) — ห้ามโหลดซ้ำตอนเข้า modal ผ่าน AJAX (ทับ $ ของหน้า → plugin/สคริปต์กลาง inc_js เช่นแก้ select2 เลื่อนไม่ได้ ไม่ทำงาน) --}}
+<script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></scr'+'ipt>');</script>
 <link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.css" rel="stylesheet">
 <!-- ก่อน </body> -->
 <script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
@@ -64,13 +65,13 @@
                 <thead>
                     <tr>
                         <th>รายการ</th>
-                        <th>จำนวนเงิน (บาท)</th>
+                        <th class="text-end">จำนวนเงิน (บาท)</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr style="background-color: rgb(255, 240, 225);">
                         <td><input class="form-control" name="payment_sd_list[title][]" type="text" placeholder="หัวข้อรายการ" required /></td>
-                        <td>
+                        <td class="text-end">
                             <input class="form-control calculate" name="payment_sd_list[price][]"  oninput="calculatePrice()" type="number" placeholder="จำนวนเงิน"/>
                             <input type="hidden" name="payment_sd_list[discount][]" value='0'>
                         </td>
@@ -150,7 +151,7 @@
                         <label for="payment_date2">วันที่โอนเงิน</label><span class="text-danger"> *</span>
                         <input type="text" name="payment_date2" class="form-control" placeholder="" id="payment_date2" autocomplete="off" value="{{date('d/m/Y')}}" required/>
                     </div> --}}
-                    <div class="col-sm-10 mt-3">
+                    <div class="col-sm-10 mt-3" id="incomeFormSlipBox">
                         <label for="evidence_of_money_transfer">แนบหลักฐานการโอน</label>
                         <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="evidence_of_money_transfer" accept="image/*">
                         <div class="preview-container">
@@ -168,6 +169,8 @@
                     <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq4" value="4"> 
                     <label class="form-check-label" for="defaultRadioqq4"> Agoda </label>
                 </div>
+                {{-- เลือก Agoda / Expedia / Airbnb → ช่องแนบหลักฐานถูกย้ายมาไว้ใต้ตัวเลือกนั้น (บังคับแนบ) --}}
+                <div id="incomeFormSlipAgoda" class="px-4" style="display:none;"></div>
                 <div class="col-sm-11 mt-3">
                     <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq5" value="5"> 
                     <label class="form-check-label" for="defaultRadioqq5"> Expedia </label>
@@ -244,6 +247,14 @@
 
     $('.reservation_payment_channel').on('change', function() {
         const paymentChannel = $('.reservation_payment_channel:checked').val();
+
+        // Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายช่องแนบไปไว้ใต้ตัวเลือกที่เลือก (สคริปต์กลางใน inc_js บังคับ required ให้)
+        if (['4', '5', '6'].indexOf(paymentChannel) !== -1) {
+            $('#incomeFormSlipAgoda').insertAfter($('.reservation_payment_channel:checked').closest('div')).append($('#incomeFormSlipBox')).show();
+        } else {
+            $('#paymentChanel_Res').append($('#incomeFormSlipBox'));
+            $('#incomeFormSlipAgoda').hide();
+        }
 
         if (paymentChannel === '2') {
             // แสดงช่องโอนเงิน

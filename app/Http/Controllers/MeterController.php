@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\Room;
 use App\Models\Branch;
 use App\Models\Building;
+use App\Models\Contract;
 use App\Models\Floor;
 use App\Models\Leave;
 use App\Models\Meter;
@@ -72,38 +73,6 @@ class MeterController extends Controller
         // return 123;
         // // ตัดอันที่ซ้ำออก
         
-        $check_this_month = Meter::where('year', date('Y'))->where('month', date('m'))->first();
-        // if(!$check_this_month){
-            $room = Room::whereHas('floor.building', function ($query) {
-                    $query->where('ref_branch_id', session("branch_id"));
-                })->get();
-            foreach($room as $ro){
-                $meter = Meter::where('ref_room_id', $ro->id)->orderBy('year', 'desc')->orderBy('month', 'desc')->first();	
-                if(!$meter){
-                    $insert_m = new Meter; 					
-                    $insert_m->water_unit  =  0;
-                    $insert_m->ref_room_id  =  $ro->id;
-                    $insert_m->month  =  date('m');
-                    $insert_m->year  =  date('Y');
-                    $insert_m->electricity_unit  =  0;
-                    $insert_m->save();
-                    
-                    continue;
-                }
-
-                if($meter->year == date('Y') && $meter->month == date('m')){
-                    continue;
-                }
-                // return 456;
-                    $insert_m = new Meter; 					
-                    $insert_m->water_unit  =  $meter->water_unit ?? 0;
-                    $insert_m->ref_room_id  =  $ro->id;
-                    $insert_m->month  =  date('m');
-                    $insert_m->year  =  date('Y');
-                    $insert_m->electricity_unit  =  $meter->electricity_unit ?? 0;
-                    $insert_m->save();
-            }
-        // }
         $branch = Branch::get();
 
         // /////////////////////////////////
@@ -200,6 +169,8 @@ class MeterController extends Controller
         $data['page_url'] = 'meter';
         $data['buildings'] = Building::where('ref_branch_id', session("branch_id"))->get();
         $data['floors'] = Floor::get();
+        // ตัวเลือก filter สถานะห้อง (กรองฝั่งหน้าจอ)
+        $data['room_statuses'] = \App\Models\StatusRoom::orderBy('id')->get();
 
         return view('meter/index', $data);
     }
@@ -224,8 +195,30 @@ class MeterController extends Controller
         $meter->save();
 
         DB::commit();
+        $this->createIncompleteBills([$meter]);
         return true;
     }
+    // บันทึกมิเตอร์เดือน X แล้ว → สร้างบิลค่าเช่าไม่สมบูรณ์เดือน X+1 ให้ห้องรายเดือนที่มีผู้พัก
+    // (บิลคิดค่าน้ำ/ไฟของเดือนก่อนหน้า) — ต้องเรียกหลัง DB::commit() ของมิเตอร์แล้วเท่านั้น
+    // เพราะโหลด BillController ครั้งแรกจะรัน DB::beginTransaction() ระดับไฟล์ของมัน (ถ้ายังไม่ commit มิเตอร์ = ซ้อน ข้อมูลหาย)
+    // สร้างบิลพลาด → ไม่ให้กระทบการบันทึกมิเตอร์ (บันทึกไปแล้ว) แค่ log ไว้
+    private function createIncompleteBills(array $meters)
+    {
+        $room_months = [];
+        foreach ($meters as $m) {
+            if ($m && $m->ref_room_id && $m->month && $m->year) {
+                $room_months[$m->ref_room_id] = [(int) $m->month, (int) $m->year];
+            }
+        }
+        if (!$room_months) return;
+        try {
+            (new BillController())->createIncompleteBillsFromMeter($room_months);
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) DB::rollBack();
+            \Log::error('สร้างบิลไม่สมบูรณ์จากมิเตอร์ไม่สำเร็จ: ' . $e->getMessage());
+        }
+    }
+
     public function get_water_meter_unit($id)
     {
         $meter = Meter::find($id);
@@ -282,7 +275,8 @@ class MeterController extends Controller
         $month = date('m');
         $year = date('Y');
 
-        if($request->month){
+        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — รูปแบบผิด/ไม่ส่งมา ใช้เดือนปัจจุบันแทน
+        if($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)){
             $month = explode('-', $request->month)[1];
             $year = explode('-', $request->month)[0];
         }
@@ -294,16 +288,24 @@ class MeterController extends Controller
         $year_previous = explode('-', $year_month_previous)[0];
         //////// หา เดือนก่อนหน้า จบ
 
-        $results = Room::orderBy('rooms.name')
-                        ->leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
+        $results = Room::leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
                         ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
                         ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
                         ->Where('meters.month', $month)->Where('meters.year', $year)
                         ->where('ref_branch_id',session("branch_id"))
+                        ->orderBy('buildings.name')
+                        ->orderBy('floors.name')
+                        ->orderBy('rooms.name')
                         ->with([
                             'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
+                            'room_status', // badge สถานะห้องทุกแถว — eager load กัน N+1 (เดิมยิง query ทีละแถว)
                         ])
                         ->select('rooms.*',
+                                'floors.id as floor_id',
+                                'floors.name as floor_name',
+                                'buildings.name as building_name',
+                                'floors.name as fg_floor_name',   // จัดกลุ่มชั้นแบบผังห้อง (sortByFloorGroup)
+                                'buildings.id as fg_building_id',
                                 'meters.water_unit',
                                 'meters.meter_before_change',
                                 'meters.start_value_of_new_meter',
@@ -329,16 +331,32 @@ class MeterController extends Controller
             $results->where('rooms.ref_floor_id', $request->floor);
         }
 
-        $limit = 15;
-        if(@$request['limit']){
-        $limit = $request['limit'];
-        }
-        $results = $results->paginate($limit);
-        // return 123;
+        // แสดงทั้งหมด จัดกลุ่มเป็นชั้น ๆ ไม่ใช้ pagination
+        // เรียง ชั้น → ตึก → ห้อง (ชั้นชื่อเดียวกันทุกตึกรวมเป็นกลุ่มเดียว แบบผังห้อง)
+        $results = $this->sortByFloorGroup($results->get(), 'name');
 
-        $data['list_data'] = $results->appends(request()->query());
+        // สัญญาแรกเข้าของ "เดือนที่กำลังดู" — ห้องไหนมีผู้เช่าเข้าใหม่เดือนนี้จะมีเลขมิเตอร์เข้าพักให้เลือกใช้
+        // เอาเฉพาะห้องที่ "มีผู้พักอาศัย" อยู่ตอนนี้ (rooms.status=2) และผูกกับ occupancy ปัจจุบันของห้อง
+        //   → ห้องว่าง/ห้องจอง หรือสัญญาของผู้เช่าที่ย้ายออกไปแล้วในเดือนเดียวกัน จะไม่ขึ้น checkbox
+        // เฉพาะรายเดือน (booking_type=2) เพราะสัญญารายวันไม่ได้บันทึกเลขมิเตอร์เข้าพัก (เก็บเป็น 0)
+        // เรียง id จากเก่าไปใหม่ + keyBy → ถ้าห้องเดียวมีหลายสัญญาในเดือนเดียวกัน จะได้สัญญาล่าสุด
+        $occupied_occupancy_ids = $results->where('status', 2)
+                                            ->pluck('ref_occupancy_id')
+                                            ->filter()
+                                            ->unique();
+
+        $data['move_in_contract'] = Contract::whereIn('ref_occupancy_id', $occupied_occupancy_ids)
+                                            ->whereYear('contract_date', $year)
+                                            ->whereMonth('contract_date', $month)
+                                            ->whereHas('occupancy', function ($query) {
+                                                $query->where('booking_type', 2);
+                                            })
+                                            ->orderBy('id', 'asc')
+                                            ->get()
+                                            ->keyBy('ref_room_id');
+
+        $data['list_data'] = $results;
         $data['query'] = request()->query();
-        $data['query']['limit'] = $limit;
         $data['search_month'] = $month;
         $data['search_year'] = $year;
         $data['month_previous'] = $month_previous;
@@ -363,14 +381,17 @@ class MeterController extends Controller
     {
         try{
             // return $request;
+            $saved = [];
             foreach($request->meter as $meter){
                 $update = Meter::find($meter['id']);
                 $update->water_unit  =  $meter['value'];
                 $update->save();
+                $saved[] = $update;
                 // return $update;
             }
-            
+
             DB::commit();
+            $this->createIncompleteBills($saved);
             return true;
         } catch (QueryException $err) {
             DB::rollBack();
@@ -380,14 +401,17 @@ class MeterController extends Controller
     {
         try{
             // return $request;
+            $saved = [];
             foreach($request->meter as $meter){
                 $update = Meter::find($meter['id']);
                 $update->electricity_unit  =  $meter['value'];
                 $update->save();
+                $saved[] = $update;
                 // return $update;
             }
-            
+
             DB::commit();
+            $this->createIncompleteBills($saved);
             return true;
         } catch (QueryException $err) {
             DB::rollBack();
@@ -399,7 +423,8 @@ class MeterController extends Controller
         $month = date('m');
         $year = date('Y');
 
-        if($request->month){
+        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — รูปแบบผิด/ไม่ส่งมา ใช้เดือนปัจจุบันแทน
+        if($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)){
             $month = explode('-', $request->month)[1];
             $year = explode('-', $request->month)[0];
         }
@@ -443,6 +468,7 @@ class MeterController extends Controller
         $results = $results->get();
         $data = 
         [
+            [ Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์ไฟ'],
             [
                 'เดือน '.date('m/Y', strtotime($year.'-'.$month))
@@ -462,19 +488,25 @@ class MeterController extends Controller
                         $row->room_name,
                         (string) intval(optional($row->meterPrevious)->electricity_unit),
                         (string) intval($row->electricity_unit),
-                        (string) (intval($row->electricity_unit ?? 0) - intval(optional($row->meterPrevious)->electricity_unit ?? 0)),
+                        // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
+                        (string) (intval($row->electricity_unit) === 0 ? 0 : intval($row->electricity_unit) - intval(optional($row->meterPrevious)->electricity_unit ?? 0)),
             ];
         }
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/ข้อมูลมิเตอร์ไฟ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
         return redirect("upload/export_excel/ข้อมูลมิเตอร์ไฟ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
@@ -484,7 +516,8 @@ class MeterController extends Controller
         $month = date('m');
         $year = date('Y');
 
-        if($request->month){
+        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — รูปแบบผิด/ไม่ส่งมา ใช้เดือนปัจจุบันแทน
+        if($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)){
             $month = explode('-', $request->month)[1];
             $year = explode('-', $request->month)[0];
         }
@@ -528,6 +561,7 @@ class MeterController extends Controller
         $results = $results->get();
         $data = 
         [
+            [ Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์น้ำ'],
             [
                 'เดือน '.date('m/Y', strtotime($year.'-'.$month))
@@ -547,19 +581,25 @@ class MeterController extends Controller
                         $row->room_name,
                         (string) intval(optional($row->meterPrevious)->water_unit),
                         (string) intval($row->water_unit),
-                        (string) (intval($row->water_unit ?? 0) - intval(optional($row->meterPrevious)->water_unit ?? 0)),
+                        // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
+                        (string) (intval($row->water_unit) === 0 ? 0 : intval($row->water_unit) - intval(optional($row->meterPrevious)->water_unit ?? 0)),
             ];
         }
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/ข้อมูลมิเตอร์น้ำ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
         return redirect("upload/export_excel/ข้อมูลมิเตอร์น้ำ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
@@ -569,7 +609,8 @@ class MeterController extends Controller
         $month = date('m');
         $year = date('Y');
 
-        if($request->month){
+        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — รูปแบบผิด/ไม่ส่งมา ใช้เดือนปัจจุบันแทน
+        if($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)){
             $month = explode('-', $request->month)[1];
             $year = explode('-', $request->month)[0];
         }
@@ -596,6 +637,7 @@ class MeterController extends Controller
                         ->get();
         $data = 
         [
+            [ Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์น้ำ'],
             [
                 'เดือน '.date('m/Y', strtotime($year.'-'.$month))
@@ -614,12 +656,13 @@ class MeterController extends Controller
         // return $data;
         foreach($results as $key=>$row){
 
+            // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
             $water_unit_used = "0";
             $ele_unit_used = "0";
-            if(intval($row->water_unit) - intval(@$row->meterPrevious->water_unit) != 0){
+            if(intval($row->water_unit) !== 0 && intval($row->water_unit) - intval(@$row->meterPrevious->water_unit) != 0){
                 $water_unit_used = intval($row->water_unit) - intval(@$row->meterPrevious->water_unit);
             }
-            if(intval($row->electricity_unit) - intval(@$row->meterPrevious->electricity_unit) != 0){
+            if(intval($row->electricity_unit) !== 0 && intval($row->electricity_unit) - intval(@$row->meterPrevious->electricity_unit) != 0){
                 $ele_unit_used = intval($row->electricity_unit) - intval(@$row->meterPrevious->electricity_unit);
             }
 
@@ -638,12 +681,17 @@ class MeterController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/ข้อมูลมิเตอร์น้ำ-ไฟฟ้า".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
         return redirect("upload/export_excel/ข้อมูลมิเตอร์น้ำ-ไฟฟ้า".date('m-Y', strtotime($year.'-'.$month)).".xlsx");

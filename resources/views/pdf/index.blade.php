@@ -142,6 +142,7 @@
 </head>
 <body>
     <div class="receipt">
+        <h3 align="center">{{ @App\Models\Branch::find(session('branch_id'))->name }}</h3>
         <div class="header">ใบเสร็จรับเงิน (Receipt)</div>
         <b  style="float: right;margin-bottom: 10px;">
             {{ $title_bill[$receipt->initial_bill.$receipt->ref_type_id] ?? '' }}
@@ -153,10 +154,12 @@
                     {{ $setting_bill->address }}<br>
                     โทร. {{ $setting_bill->phone }}<br>
                     <strong>ลูกค้า (Customer)</strong><br>
-                    {{ $receipt->renter->prefix.' '.$receipt->renter->name.' '.$receipt->renter->surname }}<br>
-                    {{ $renter->address.' '.$renter->fullThaiAddress() }}<br>
-                    เลขประจำตัวผู้เสียภาษี {{ $receipt->renter->id_card_number }}<br>
-                    โทร {{ $receipt->renter->phone }}
+                    {{-- หัวบิล: แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" (RentBill/Receipt::billHead) --}}
+                    @php $bh = $receipt->billHead(); @endphp
+                    {{ $bh['name'] ?: '-' }}{{ $bh['branch'] ? ' (สาขา '.$bh['branch'].')' : '' }}<br>
+                    @if ($bh['address']){{ $bh['address'] }}<br>@endif
+                    เลขประจำตัวผู้เสียภาษี {{ $bh['id_card_number'] ?: '-' }}<br>
+                    โทร {{ $bh['phone'] ?: '-' }}
                 </td>
                 <td style="text-align: right;">
                     <strong>ต้นฉบับ (Original)</strong><br>
@@ -230,10 +233,12 @@
                     {{ $setting_bill->address }}<br>
                     โทร. {{ $setting_bill->phone }}<br>
                     <strong>ลูกค้า (Customer)</strong><br>
-                    {{ $receipt->renter->prefix.' '.$receipt->renter->name.' '.$receipt->renter->surname }}<br>
-                    {{ $renter->address.' '.$renter->fullThaiAddress() }}<br>
-                    เลขประจำตัวผู้เสียภาษี {{ $receipt->renter->id_card_number }}<br>
-                    โทร {{ $receipt->renter->phone }}
+                    {{-- หัวบิล: แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" (RentBill/Receipt::billHead) --}}
+                    @php $bh = $receipt->billHead(); @endphp
+                    {{ $bh['name'] ?: '-' }}{{ $bh['branch'] ? ' (สาขา '.$bh['branch'].')' : '' }}<br>
+                    @if ($bh['address']){{ $bh['address'] }}<br>@endif
+                    เลขประจำตัวผู้เสียภาษี {{ $bh['id_card_number'] ?: '-' }}<br>
+                    โทร {{ $bh['phone'] ?: '-' }}
                 </td>
                 <td style="text-align: right;">
                     <strong>สำเนา (Copy)</strong><br>

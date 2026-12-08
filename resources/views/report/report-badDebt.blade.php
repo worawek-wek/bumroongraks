@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -43,10 +43,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -59,6 +58,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -80,7 +80,7 @@
                                                             <div class="badge rounded bg-primary me-3 p-2"><i
                                                                     class="ti ti-door-exit ti-lg"></i></div>
                                                             <div class="card-info">
-                                                                <h5 class="mb-0 text-primary">{{ $count_room }} ห้อง</h5>
+                                                                <h5 class="mb-0 text-primary">{{ $all_room }} ห้อง</h5>
                                                                 <small>ย้ายออกทั้งหมด</small>
                                                             </div>
                                                         </div>
@@ -90,8 +90,8 @@
                                                             <div class="badge rounded bg-info me-3 p-2"><i
                                                                     class="ti ti-database ti-lg"></i></div>
                                                             <div class="card-info">
-                                                                <h5 class="mb-0 text-info">{{ number_format($totalAmount) }} บาท</h5>
-                                                                <small>รวมจํานวนเงินที่ต้องเก็บเพิ่มจากผู้เช่า</small>
+                                                                <h5 class="mb-0 text-info">{{ number_format($yod_kun) }} บาท</h5>
+                                                                <small>รวมจํานวนเงินที่คืนผู้เช่า</small>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -100,8 +100,8 @@
                                                             <div class="badge rounded bg-success me-3 p-2"><i
                                                                     class="ti ti-currency-dollar ti-lg"></i></div>
                                                             <div class="card-info">
-                                                                <h5 class="mb-0 text-success">0 บาท</h5>
-                                                                <small>รวมจํานวนเงินที่ต้องคืนให้ผู้เช่า</small>
+                                                                <h5 class="mb-0 text-success">{{ number_format(abs($keb)) }} บาท</h5>
+                                                                <small>รวมจํานวนเงินที่เก็บเพิ่มจากผู้เช่า</small>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -119,7 +119,7 @@
                                                     <!-- <label><input type="search" class="form-control"
                                                                 placeholder="Search Product"
                                                                 aria-controls="DataTables_Table_0"></label> -->
-                                                    <div class="dataTables_length mx-n2 ms-2"
+                                                    <div class="dataTables_length d-none mx-n2 ms-2"
                                                         id="DataTables_Table_0_length">
                                                         <label>Show
                                                             <select onchange='loadData("{{$page_url}}/datatable")' name="limit"
@@ -153,17 +153,6 @@
                                                                     </span>
                                                                 </span>
                                                             </button> --}}
-                                                            <button
-                                                                class="btn btn-secondary add-new btn-primary me-2 ms-sm-0 waves-effect waves-light"
-                                                                tabindex="0" aria-controls="DataTables_Table_0"
-                                                                type="button"
-                                                                onclick="printPdf()">
-                                                                <span>
-                                                                    <i class="ti ti-file-upload me-0 me-sm-1"></i>
-                                                                    <span class="d-none d-sm-inline-block">พิมพ์
-                                                                    </span>
-                                                                </span>
-                                                            </button>
                                                             <div class="btn-group">
                                                                 <button
                                                                     class="btn btn-success buttons-collection  btn-warning waves-effect waves-light"

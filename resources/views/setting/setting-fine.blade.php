@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -62,10 +62,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -78,6 +77,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -89,7 +89,7 @@
                                             <div class="col-sm-12">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-history text-main ti-md"></i>
-                                                    กำหนดค่าปรับ
+                                                    ค่าปรับ
                                                 </h4>
                                                 {{-- <input id="myInput" onkeydown="checkEnter(event)">
                                                 <script>
@@ -138,8 +138,8 @@
                                                 </ul>
                                             </div>
                                         </div>
-                                        <div class="col-lg-8 text-end">
-                                            <div class="d-flex justify-content-end flex-column flex-md-row">
+                                        <div class="col-lg-8">
+                                            <div class="d-flex justify-content-end flex-column flex-md-row gap-2">
                                                 <select onchange='loadData("{{$page_url}}/datatable")' name="building" id="selectpickerBuilding" class="select2 form-select form-select-lg p_search" data-style="btn-default">
                                                     <option value="all"> &nbsp; &nbsp; ทุกตึก &nbsp; &nbsp; </option>
                                                     @foreach ($buildings as $b)
@@ -158,7 +158,7 @@
                                                 <button
                                                     id="edit-rent"
                                                     type="button"
-                                                    class="btn btn-main waves-effect waves-light me-md-2 mb-2 mb-md-0"
+                                                    class="btn btn-main waves-effect waves-light"
                                                     data-bs-toggle="modal" data-bs-target="#editModal" onclick="view('all')">
                                                     <span class="ti-xs ti ti-history me-2"></span>กำหนดค่าปรับ
                                                 </button>
@@ -182,7 +182,6 @@
                                 </div>
                             </div>
                         </div>
-                    </div>
                     <!-- / Content -->
 
                     <!-- Footer -->

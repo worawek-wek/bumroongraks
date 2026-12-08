@@ -142,19 +142,22 @@
 </head>
 <body>
     <div class="invoice">
+    <h3 align="center">{{ @App\Models\Branch::find(session('branch_id'))->name }}</h3>
     @foreach ($invoice as $key => $row)
         <div class="header">ใบแจ้งหนี้ (Invoice)</div>
         <table class="table-info">
             <tr>
                 <td>
-                    <strong>{{ $setting_bill->company_name }}</strong><br>
+                    <strong>{{ $setting_bill->headerName() }}</strong><br>
                     {{ $setting_bill->address }}<br>
                     โทร. {{ $setting_bill->phone }}<br>
                     <strong>ลูกค้า (Customer)</strong><br>
-                    {{ $row->room_for_rent->renter->prefix.' '.$row->room_for_rent->renter->name.' '.$row->room_for_rent->renter->surname }}<br>
-                    {{ $renter->address.' '.$renter->fullThaiAddress() }}<br>
-                    เลขประจำตัวผู้เสียภาษี {{ $row->room_for_rent->renter->id_card_number }}<br>
-                    โทร {{ $row->room_for_rent->renter->phone }}
+                    {{-- หัวบิล: แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" (RentBill/Receipt::billHead) --}}
+                    @php $bh = $row->billHead(); @endphp
+                    {{ $bh['name'] ?: '-' }}{{ $bh['branch'] ? ' (สาขา '.$bh['branch'].')' : '' }}<br>
+                    @if ($bh['address']){{ $bh['address'] }}<br>@endif
+                    เลขประจำตัวผู้เสียภาษี {{ $bh['id_card_number'] ?: '-' }}<br>
+                    โทร {{ $bh['phone'] ?: '-' }}
                 </td>
                 <td style="text-align: right;">
                     <strong>ต้นฉบับ (Original)</strong><br>
@@ -185,7 +188,7 @@
                     <tr>
                         <td class="{{ $pd_5px }}"> {{ $key2+1 }} </td>
                         <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}
-                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false){{ number_format($item_payment_list->unit) }} - {{ $row->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$row->previous_water_unit }} ยูนิต)@endif
+                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false && strpos($item_payment_list->title, 'ยูนิต') === false){{ number_format($item_payment_list->unit) }} - {{ $row->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$row->previous_water_unit }} ยูนิต)@endif
                         </td>
                         <td class="{{ $pd_5px }}">{{  ($item_payment_list->discount == 1 ? "- " : '').number_format($item_payment_list->price, 2) }}</td>
                     </tr>
@@ -230,14 +233,16 @@
         <table class="table-info">
             <tr>
                 <td>
-                    <strong>{{ $setting_bill->company_name }}</strong><br>
+                    <strong>{{ $setting_bill->headerName() }}</strong><br>
                     {{ $setting_bill->address }}<br>
                     โทร. {{ $setting_bill->phone }}<br>
                     <strong>ลูกค้า (Customer)</strong><br>
-                    {{ $row->room_for_rent->renter->prefix.' '.$row->room_for_rent->renter->name.' '.$row->room_for_rent->renter->surname }}<br>
-                    {{ $renter->address.' '.$renter->fullThaiAddress() }}<br>
-                    เลขประจำตัวผู้เสียภาษี {{ $row->room_for_rent->renter->id_card_number }}<br>
-                    โทร {{ $row->room_for_rent->renter->phone }}
+                    {{-- หัวบิล: แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" (RentBill/Receipt::billHead) --}}
+                    @php $bh = $row->billHead(); @endphp
+                    {{ $bh['name'] ?: '-' }}{{ $bh['branch'] ? ' (สาขา '.$bh['branch'].')' : '' }}<br>
+                    @if ($bh['address']){{ $bh['address'] }}<br>@endif
+                    เลขประจำตัวผู้เสียภาษี {{ $bh['id_card_number'] ?: '-' }}<br>
+                    โทร {{ $bh['phone'] ?: '-' }}
                 </td>
                 <td style="text-align: right;">
                     <strong>สำเนา (Copy)</strong><br>
@@ -267,7 +272,7 @@
                     @endphp
                     <tr>
                         <td class="{{ $pd_5px }}"> {{ $key2+1 }} </td>
-                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false){{ number_format($item_payment_list->unit) }} - {{ $row->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$row->previous_water_unit }} ยูนิต)@endif
+                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false && strpos($item_payment_list->title, 'ยูนิต') === false){{ number_format($item_payment_list->unit) }} - {{ $row->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$row->previous_water_unit }} ยูนิต)@endif
                         </td>
                         <td class="{{ $pd_5px }}">{{ (number_format($item_payment_list->discount) == 1 ? "- " : '').number_format($item_payment_list->price, 2) }}</td>
                     </tr>

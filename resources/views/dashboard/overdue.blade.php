@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -74,10 +74,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -90,6 +89,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -157,6 +157,31 @@
                                                     <option value="100">100</option>
                                                 </select>
                                             </div>
+                                        </div>
+                                        <div class="col-lg-8 mt-4 text-end">
+                                                <button
+                                                    class="btn btn-secondary add-new btn-primary me-2 ms-sm-0 waves-effect waves-light"
+                                                    tabindex="0" aria-controls="DataTables_Table_0"
+                                                    type="button"
+                                                    onclick="prinEverduetPdf()">
+                                                    <span>
+                                                        <i class="ti ti-file-upload me-0 me-sm-1"></i>
+                                                        <span class="d-none d-sm-inline-block">พิมพ์
+                                                        </span>
+                                                    </span>
+                                                </button>
+                                                <div class="btn-group">
+                                                    <button
+                                                        class="btn btn-success buttons-collection  btn-warning waves-effect waves-light"
+                                                        tabindex="0" aria-controls="DataTables_Table_0"
+                                                        type="button" aria-haspopup="dialog"
+                                                        aria-expanded="false"
+                                                        onclick="exportEverduetExcel()">
+                                                        <span><i class="ti ti-upload me-1"></i>ดาวน์โหลด
+                                                            Excel
+                                                        </span>
+                                                    </button>
+                                                </div>
                                         </div>
                                         
                                     </div>
@@ -229,6 +254,67 @@
             });
         }
 
+        // ปุ่มใน modal รายละเอียดบิล (dashboard/payment) เรียกสองฟังก์ชันนี้
+        // เดิมไม่ได้ประกาศไว้ในหน้านี้ กดแล้ว ReferenceError → ปุ่มตายเงียบ ๆ
+        function printPdfReceipt(id) {
+            $.ajax({
+                url: '/pdf/receipt/'+id,
+                type: 'GET',
+                success: function(html) {
+                    const iframe = document.getElementById('print-iframe');
+                    const doc = iframe.contentWindow.document;
+                    doc.open();
+                    doc.write(html);
+                    doc.close();
+
+                    iframe.onload = function () {
+                        iframe.contentWindow.focus();
+                        iframe.contentWindow.print();
+                    };
+                },
+                error: function (xhr) {
+                    Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                    console.error('เกิดข้อผิดพลาด:', xhr);
+                }
+            });
+        }
+
+        function changeDeleteReceipt(receipt_id, invoice_id){
+            Swal.fire({
+                title: 'ยืนยันการดำเนินการ?',
+                text: 'คุณต้องการ ยกเลิก ใบเสร็จ หรือไม่?',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'ตกลง',
+                cancelButtonText: 'ยกเลิก',
+                showDenyButton: false,
+                didOpen: () => {
+                    Swal.getConfirmButton().focus();
+                }
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    $.ajax({
+                        type: "POST",
+                        url: "/bill/delete-receipt/"+receipt_id,
+                        data: {
+                            _token: "{{ csrf_token() }}",
+                        },
+                        success: function(response) {
+                            if(response == true){
+                                loadData(page);
+                                Swal.fire('ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', '', 'success');
+                                view_detail(invoice_id, 'table');
+                            }
+                        },
+                        error: function (xhr) {
+                            Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                            console.error('เกิดข้อผิดพลาด:', xhr);
+                        }
+                    });
+                }
+            });
+        }
+
         function view(id){
             $.ajax({
                 type: "GET",
@@ -297,6 +383,67 @@
                     }
                 }
             });
+        }
+        function prinEverduetPdf() {
+            // ส่งคำค้นไปด้วย ให้พิมพ์ได้ตรงกับที่กรองอยู่บนหน้าจอ (เหมือนปุ่ม Excel)
+            $('.p_search').each(function () {
+                searchData[$(this).attr('name')] = $(this).val();
+            });
+
+            $.ajax({
+                url: '/pdf/overdue/all',
+                // url: '/pdf/overdue/invoice/'+id,
+                type: 'GET',
+                data: { search: searchData.search || '' },
+                success: function(html) {
+                    const iframe = document.getElementById('print-iframe');
+                    const doc = iframe.contentWindow.document;
+                    doc.open();
+                    doc.write(html);
+                    doc.close();
+
+                    // รอโหลดก่อนค่อยพิมพ์
+                    iframe.onload = function () {
+                        iframe.contentWindow.focus();
+                        iframe.contentWindow.print();
+                    };
+                },
+                error: function (xhr) {
+                    if (xhr.responseJSON && xhr.responseJSON.errors) {
+                        let messages = '';
+                        $.each(xhr.responseJSON.errors, function (key, value) {
+                            messages += value + '<br>';
+                        });
+
+                        Swal.fire({
+                            title: 'เกิดข้อผิดพลาด',
+                            html: messages,
+                            icon: 'error',
+                        });
+                    } else {
+                        Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                        console.error('เกิดข้อผิดพลาด:', xhr);
+                    }
+                }
+            });
+        }
+
+        function exportEverduetExcel() {
+
+            $('.p_search').each(function () {
+                var inputName = $(this).attr('name');
+                var inputValue = $(this).val();
+                searchData[inputName] = inputValue;
+            });
+
+            // แปลงเป็น query string
+            const queryString = new URLSearchParams(searchData).toString();
+
+            // สร้าง URL พร้อมพารามิเตอร์
+            const targetUrl = `/dashboard/overdue/excel?${queryString}`;
+
+            // เปิด URL ใหม่ (แท็บใหม่)
+            window.open(targetUrl, '_blank');
         }
 
         $(document).ready(function() {

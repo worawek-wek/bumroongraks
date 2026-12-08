@@ -6,7 +6,8 @@
         <input name="qr_code" type="file" class="form-control mb-2" id="qr_code" accept="image/*" required>
         
         <div class="preview-container mb-2 text-center">
-            <img id="preview" src="upload/qr-code/" alt="Preview" style=" display: none; width:100%; max-width:150px;">
+            {{-- ไม่ใส่ src จนกว่าจะเลือกไฟล์ (เดิม src="upload/qr-code/" -> โหลดโฟลเดอร์เปล่า ได้ 404) --}}
+            <img id="preview" alt="Preview" style=" display: none; width:100%; max-width:150px;">
         </div>
 
         <button type="submit" class="btn btn-sm btn-light-main">

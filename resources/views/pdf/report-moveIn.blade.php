@@ -1,7 +1,7 @@
 <style>
     @media print {
         body {
-            font-size: 10px;
+            font-size: 14px;
             margin: 10mm;
         }
 
@@ -13,7 +13,7 @@
         }
 
         th, td {
-            font-size: 10px;
+            font-size: 14px;
             word-wrap: break-word;
             border: 1px solid black;
             padding: 4px;
@@ -35,50 +35,61 @@
         text-align: center;
     }
 </style>
+@include('partials.report-pdf-heading', ['reportTitle' => 'ภาพรวมย้ายเข้า', 'month' => $query['month'] ?? null, 'suffix' => trim((string) ($query['search'] ?? '')) !== '' ? 'ห้อง '.trim($query['search']) : ''])
 <table class="datatables-products table dataTable no-footer dtr-column"
     id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info"
     style="width: 1396px;">
+    
     <thead class="border-top">
         <tr class=" table-info">
-            <th class="text-center" style="width: 35px;">
+            <th class="text-center" tabindex="0">
                 ห้อง
             </th>
-            <th class="text-center" style="width: 60px;">
-                วันที่
-            </th>
-            <th class="text-center" style="width: 150px;">
-                โดย
+            <th class="text-center">
+                ผู้เช่า</th>
+            <th class="text-center">
+                รูปแบบ
             </th>
             <th class="text-center">
-                ช่องทาง
+                วันที่เข้าพัก
             </th>
             <th class="text-center">
-                ค่าประกันห้อง
-            </th>
-            <th class="text-center">
-                หักค่ามัดจำจอง
-            </th>
-            <th class="text-center">
-                รวม
+                วันที่สิ้นสุดสัญญา
             </th>
         </tr>
     </thead>
     <tbody>
-        @forelse ($list_data as $row)          
+        @forelse ($list_data as $row)
+        @php
+            // บาง occupancy ยังไม่มีสัญญา/ผู้เช่า → กัน null
+            $contract = $row->contract;
+            $renter = $contract ? $contract->renter : null;
+        @endphp
         <tr class="odd text-center">
-            <td class="sorting_1">{{ $row->room->name }}</td>
-            <td><span>{{ date('d/m/Y', strtotime($row->created_at)) }}</span>
+            <td class="text-center">
+                {{ optional($row->room)->name ?? '-' }}
             </td>
-            <td><span>{{ @$row->renter->room_for_rent->user->name }}</span></td>
-            <td><span>{{ @$row->renter->room_for_rent->payment_method == 1 ? 'เงินสด': 'โอนเงิน'; }}</span></td>
-            <td><span>{{ $row->security_deposit }}</span></td>
-            <td><span>{{ @$row->renter->room_for_rent->deposit }}</span></td>
-            <td><span>{{ @$row->security_deposit-@$row->renter->room_for_rent->deposit }}</span></td>
+            <td class="text-center">
+                <span class="text-truncate">{{ $renter ? $renter->fullName() : '-' }}</span>
+            </td>
+            <td class="text-center" >
+                @if($row->booking_type == 1)
+                    <span class="badge bg-info" style="font-size: unset;" text-capitalized="">รายวัน</span>
+                @else
+                    <span class="badge bg-success" style="font-size: unset;" text-capitalized="">รายเดือน</span>
+                @endif
+            </td>
+            <td class="text-center">
+                 {{ $contract && $contract->contract_date ? date('d/m/Y', strtotime($contract->contract_date)) : '-' }}
+            </td>
+            <td class="text-center">
+                 {{ $contract && $contract->contract_end_date ? date('d/m/Y', strtotime($contract->contract_end_date)) : '-' }}
+            </td>
         </tr>
             @empty
 
                 <tr>
-                    <td colspan="14" class="text-center text-muted py-4" style="padding-bottom:15px;">
+                    <td colspan="20" class="text-center text-muted py-4">
                         <i class="ti ti-file-search" style="font-size: 24px;"></i><br>
                         ไม่พบข้อมูล
                     </td>

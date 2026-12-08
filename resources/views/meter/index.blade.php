@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -48,10 +48,9 @@ table {
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -64,6 +63,7 @@ table {
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -75,7 +75,7 @@ table {
                                             <div class="col-sm-12">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-id text-main ti-md"></i>
-                                                    เลือกรอบจดมิเตอร์
+                                                    มิเตอร์
                                                     
                                                 </h4>
                                             </div>
@@ -129,8 +129,8 @@ table {
                                             <div class="tab-pane fade show active" id="navs-pills-top-home"
                                                 role="tabpanel">
                                                 
-                                                <div class="row border-bottom border-light p-3">
-                                                    <div class="col-lg-3">
+                                                <div class="meter-toolbar border-bottom border-light p-3">
+                                                    <div class="meter-tb-show">
                                                         <div class="d-flex align-items-center mb-2 mb-md-0">
                                                             <label class="">Show</label>
                                                             <select onchange='loadWaterData("{{$page_url}}/water/datatable")' name="limit" class="form-select ms-2 me-2 p_water_search" style="width:100px">
@@ -139,16 +139,7 @@ table {
                                                                 <option value="100">100</option>
                                                                 <option value="999999">ทั้งหมด</option>
                                                             </select>
-                                                            <ul class="nav nav-pills" id="pills-tablayout" role="tablist">
-                                                                <li class="nav-item me-1" role="presentation">
-                                                                    <button type="button"
-                                                                        class="btn btn-icon btn-sm btn-label-secondary waves-effect"
-                                                                        id="pills-home-tab" data-bs-toggle="pill"
-                                                                        data-bs-target="#pills-home" type="button" role="tab"
-                                                                        aria-controls="pills-home" aria-selected="true">
-                                                                        <span class="ti ti-layout-grid ti-md"></span>
-                                                                    </button>
-                                                                </li>
+                                                            <ul class="nav nav-pills flex-nowrap" id="pills-tablayout" role="tablist">
                                                                 <li class="nav-item" role="presentation">
                                                                     <button type="button"
                                                                         class="btn btn-icon btn-sm btn-label-secondary waves-effect active"
@@ -161,9 +152,9 @@ table {
                                                             </ul>
                                                         </div>
                                                     </div>
-                                                        <div class="col-md-3 select_off" style="padding-right: unset !important;">
-                                                            <div class="row">
-                                                                <div class="col-md-6">
+                                                        <div class="select_off meter-tb-select2">
+                                                            <div class="row g-2">
+                                                                <div class="col-6">
                                                                 <select onchange='loadWaterData("{{$page_url}}/water/datatable")' name="building" id="selectpickerBuilding" class="select2 form-select form-select-lg p_water_search" data-style="btn-default">
                                                                             <option value="all">ทุกตึก</option>
                                                                             @foreach ($buildings as $b)
@@ -171,7 +162,7 @@ table {
                                                                             @endforeach
                                                                 </select>
                                                                 </div>
-                                                                <div class="col-md-6">
+                                                                <div class="col-6">
                                                                 <select onchange='loadWaterData("{{$page_url}}/water/datatable")' name="floor" id="selectpickerFloor" class="select2 form-select form-select-lg p_water_search" data-style="btn-default" disabled>
                                                                             <option value="all">ทุกชั้น</option>
                                                                             @foreach ($floors as $f)
@@ -184,7 +175,19 @@ table {
                                                         {{-- <div class="col-md-2" style="padding-right: unset !important;">
                                                             <input name="month" type="month" class="form-control p_water_search" value="{{ date('Y-m') }}" onchange='loadWaterData("{{$page_url}}/water/datatable")'/>
                                                         </div> --}}
-                                                        <div class="col-md-2" style="padding-right: unset !important;">
+                                                        {{-- filter ชื่อห้อง / สถานะ — กรองฝั่งหน้าจอ (ไม่โหลดตารางใหม่ เลขที่กรอกค้างไว้จึงไม่หาย) --}}
+                                                        <div class="meter-tb-name">
+                                                            <input type="text" class="form-control js-meter-filter-name" data-target=".water_table" placeholder="ค้นหาชื่อห้อง" autocomplete="off">
+                                                        </div>
+                                                        <div class="meter-tb-status">
+                                                            <select class="form-select js-meter-filter-status" data-target=".water_table">
+                                                                <option value="all">ทุกสถานะ</option>
+                                                                @foreach ($room_statuses as $st)
+                                                                    <option value="{{ $st->id }}" data-color="{{ $st->color }}">{{ $st->name }}</option>
+                                                                @endforeach
+                                                            </select>
+                                                        </div>
+                                                        <div class="meter-tb-btn">
                                                             <button
                                                                     style="padding-right: 14px;padding-left: 14px;"
                                                                     class="btn btn-warning buttons-collection waves-effect waves-light me-2"
@@ -198,7 +201,7 @@ table {
                                                                     </span>
                                                             </button>
                                                         </div>
-                                                        <div class="col-md-2" style="padding-right: unset !important;">
+                                                        <div class="meter-tb-btn d-flex align-items-center">
                                                             <button onclick="updateRoomWater()"
                                                                     style="padding-right: 14px;padding-left: 14px;"
                                                                     class="btn btn-success buttons-collection btn-label-success me-2"
@@ -206,10 +209,11 @@ table {
                                                                     type="button" aria-haspopup="dialog"
                                                                     aria-expanded="false">
                                                                     <span>
-                                                                        <i class="ti ti-save"></i> 
+                                                                        <i class="ti ti-save"></i>
                                                                         บันทึกทั้งหมด
                                                                     </span>
                                                             </button>
+                                                            <span class="small text-warning fw-semibold text-nowrap js-meter-dirty-count" data-type="water" style="display:none;"></span>
                                                         </div>
                                                     
                                                 </div>
@@ -234,8 +238,8 @@ table {
                                             </div>
                                             <div class="tab-pane fade" id="navs-pills-top-profile" role="tabpanel">
                                                 
-                                                <div class="row border-bottom border-light p-3">
-                                                    <div class="col-lg-3">
+                                                <div class="meter-toolbar border-bottom border-light p-3">
+                                                    <div class="meter-tb-show">
                                                         <div class="d-flex align-items-center mb-2 mb-md-0">
                                                             <label class="">Show</label>
                                                             <select onchange='loadElectricityData("{{$page_url}}/electricity/datatable")' name="limit" class="form-select ms-2 me-2 p_electricity_search" style="width:100px">
@@ -244,16 +248,7 @@ table {
                                                                 <option value="100">100</option>
                                                                 <option value="999999">ทั้งหมด</option>
                                                             </select>
-                                                            <ul class="nav nav-pills" id="pills-tablayout" role="tablist">
-                                                                <li class="nav-item me-1" role="presentation">
-                                                                    <button type="button"
-                                                                        class="btn btn-icon btn-sm btn-label-secondary waves-effect"
-                                                                        id="pills-home-tab" data-bs-toggle="pill"
-                                                                        data-bs-target="#pills-home" type="button" role="tab"
-                                                                        aria-controls="pills-home" aria-selected="true">
-                                                                        <span class="ti ti-layout-grid ti-md"></span>
-                                                                    </button>
-                                                                </li>
+                                                            <ul class="nav nav-pills flex-nowrap" id="pills-tablayout" role="tablist">
                                                                 <li class="nav-item" role="presentation">
                                                                     <button type="button"
                                                                         class="btn btn-icon btn-sm btn-label-secondary waves-effect active"
@@ -276,7 +271,7 @@ table {
                                                         </select>
                                                         </div> --}}
                                                         
-                                                        <div class="col-md-2 select_off" style="padding-right: unset !important;">
+                                                        <div class="select_off meter-tb-select">
                                                             <select onchange='loadElectricityData("{{$page_url}}/electricity/datatable")' name="building" id="selectpickerBuilding_2" class="select2 form-select form-select-lg p_electricity_search" data-style="btn-default">
                                                                     <option value="all">ทุกตึก</option>
                                                                     @foreach ($buildings as $b)
@@ -285,7 +280,7 @@ table {
                                                             </select>
                                                         </div>
                                                         <!-- Group -->
-                                                        <div class="col-md-2 select_off" style="padding-right: unset !important;">
+                                                        <div class="select_off meter-tb-select">
                                                             <select onchange='loadElectricityData("{{$page_url}}/electricity/datatable")' name="floor" id="selectpickerFloor_2" class="select2 form-select form-select-lg p_electricity_search" data-style="btn-default" disabled>
                                                                     <option value="all">ทุกชั้น</option>
                                                                     @foreach ($floors as $f)
@@ -293,7 +288,19 @@ table {
                                                                     @endforeach
                                                             </select>
                                                         </div>
-                                                        <div class="col-md-2" style="padding-right: unset !important;">
+                                                        {{-- filter ชื่อห้อง / สถานะ — กรองฝั่งหน้าจอ (ไม่โหลดตารางใหม่ เลขที่กรอกค้างไว้จึงไม่หาย) --}}
+                                                        <div class="meter-tb-name">
+                                                            <input type="text" class="form-control js-meter-filter-name" data-target=".electricity_table" placeholder="ค้นหาชื่อห้อง" autocomplete="off">
+                                                        </div>
+                                                        <div class="meter-tb-status">
+                                                            <select class="form-select js-meter-filter-status" data-target=".electricity_table">
+                                                                <option value="all">ทุกสถานะ</option>
+                                                                @foreach ($room_statuses as $st)
+                                                                    <option value="{{ $st->id }}" data-color="{{ $st->color }}">{{ $st->name }}</option>
+                                                                @endforeach
+                                                            </select>
+                                                        </div>
+                                                        <div class="meter-tb-btn">
                                                             <button
                                                                     style="padding-right: 14px;padding-left: 14px;"
                                                                     class="btn btn-warning buttons-collection btn-warning waves-effect waves-light me-2"
@@ -307,7 +314,7 @@ table {
                                                                     </span>
                                                             </button>
                                                         </div>
-                                                        <div class="col-md-2" style="padding-right: unset !important;">
+                                                        <div class="meter-tb-btn d-flex align-items-center">
                                                             <button onclick="updateRoomElectricity()"
                                                                     style="padding-right: 14px;padding-left: 14px;"
                                                                     class="btn btn-success buttons-collection btn-label-success me-2"
@@ -315,10 +322,11 @@ table {
                                                                     type="button" aria-haspopup="dialog"
                                                                     aria-expanded="false">
                                                                     <span>
-                                                                        <i class="ti ti-save"></i> 
+                                                                        <i class="ti ti-save"></i>
                                                                         บันทึกทั้งหมด
                                                                     </span>
                                                             </button>
+                                                            <span class="small text-warning fw-semibold text-nowrap js-meter-dirty-count" data-type="ele" style="display:none;"></span>
                                                         </div>
                                                     
                                                 </div>
@@ -465,18 +473,156 @@ table {
 </body>
 
 </html>
+<style>
+    /* ห้องที่กรอกเลขมิเตอร์แล้วแต่ยังไม่กด "บันทึกทั้งหมด" */
+    tr.meter-dirty > td { background-color: #fff6db !important; }
+
+    /* แถบเครื่องมือเหนือตารางมิเตอร์ — flex เรียงแถวเดียว ช่องค้นหาชื่อห้องยืด/หดตามพื้นที่ที่เหลือ
+       จอแคบค่อยตัดลงบรรทัดใหม่ทั้งชิ้น (ไม่ใช่ grid col-* ที่รวมเกิน 12 แล้วตกแถว) */
+    .meter-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+    .meter-toolbar .meter-tb-show { flex: 0 0 auto; }
+    .meter-toolbar .meter-tb-show .d-flex { margin-bottom: 0 !important; }
+    .meter-toolbar .meter-tb-select2 { flex: 0 0 280px; }
+    .meter-toolbar .meter-tb-select { flex: 0 0 140px; }
+    .meter-toolbar .meter-tb-name { flex: 0 0 170px; }
+    .meter-toolbar .meter-tb-status { flex: 0 0 170px; }
+    .meter-toolbar .meter-tb-btn { flex: 0 0 auto; }
+    /* ปุ่ม Excel / บันทึกทั้งหมด ชิดขวา */
+    .meter-toolbar .meter-tb-status + .meter-tb-btn { margin-left: auto; }
+    .meter-toolbar .meter-tb-btn .btn { white-space: nowrap; margin-right: 0 !important; }
+    .meter-toolbar .meter-tb-btn .js-meter-dirty-count { margin-left: .5rem; }
+    /* select2 คำนวณความกว้างจาก element เดิม — บังคับให้เต็มช่องของมัน */
+    .meter-toolbar .select2-container { width: 100% !important; }
+    @media (max-width: 575.98px) {
+        .meter-toolbar .meter-tb-select2,
+        .meter-toolbar .meter-tb-select,
+        .meter-toolbar .meter-tb-status { flex: 1 1 100%; }
+    }
+</style>
 <script>
     var water_page = "{{$page_url}}/water/datatable";
     var electricity_page = "{{$page_url}}/electricity/datatable";
     var searchWaterData = {};
     var searchElectricityData = {};
 
+    // ===== คำนวณ "หน่วยที่ใช้" ทันทีที่กรอก + ทำเครื่องหมายห้องที่กรอกแล้วแต่ยังไม่กด "บันทึกทั้งหมด" =====
+    // ช่องกรอกในตาราง (water-table / electricity-table) มี class js-meter-input
+    //   data-type = water|ele, data-key = ลำดับแถว, data-saved = ค่าที่บันทึกใน DB, data-offset = ปรับจากการเปลี่ยนมิเตอร์ (น้ำ)
+    // เลขตั้งต้นอ่านจาก #prev_{type}_{key} (ติ๊ก "เลขเข้าพัก" จะเปลี่ยนค่าในช่องนั้น)
+    function meterRecalcUsage(input) {
+        var type = input.dataset.type, key = input.dataset.key;
+        var baseCell = document.getElementById('prev_' + type + '_' + key);
+        var base = baseCell ? parseInt(baseCell.textContent || 0, 10) : 0;
+        var current = parseInt(input.value || 0, 10) || 0;
+        var offset = parseInt(input.dataset.offset || 0, 10);
+        var usageCell = document.getElementById('usage_' + type + '_' + key);
+        if (usageCell) {
+            // ยังไม่กรอกเลขมิเตอร์ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับฝั่ง blade)
+            var usage = current === 0 ? 0 : current + offset - base;
+            usageCell.textContent = usage;
+            usageCell.classList.toggle('badge', usage < 0);
+            usageCell.classList.toggle('bg-label-danger', usage < 0);
+            usageCell.style.padding = usage < 0 ? '15px' : '';
+        }
+        meterMarkDirty(input);
+    }
+
+    function meterIsDirty(input) {
+        return String(parseInt(input.value || 0, 10) || 0) !== String(parseInt(input.dataset.saved || 0, 10));
+    }
+
+    function meterMarkDirty(input) {
+        var $tr = $(input).closest('tr');
+        var dirty = meterIsDirty(input);
+        $tr.toggleClass('meter-dirty', dirty);
+        $tr.find('.js-meter-dirty-badge').toggle(dirty);
+        meterUpdateDirtyCount();
+    }
+
+    function meterDirtyCount(type) {
+        return $('.js-meter-input[data-type="' + type + '"]').filter(function () { return meterIsDirty(this); }).length;
+    }
+
+    function meterUpdateDirtyCount() {
+        $('.js-meter-dirty-count').each(function () {
+            var n = meterDirtyCount(this.dataset.type);
+            $(this).text(n ? 'ยังไม่บันทึก ' + n + ' ห้อง' : '').toggle(n > 0);
+        });
+    }
+
+    $(document).on('input change', '.js-meter-input', function () { meterRecalcUsage(this); });
+
+    // ===== filter ชื่อห้อง / สถานะห้อง (กรองแถวในตารางที่โหลดมาแล้ว) =====
+    // ซ่อนแค่แถว ไม่โหลดใหม่ → เลขที่กรอกค้างไว้ไม่หาย และ "บันทึกทั้งหมด" ยังบันทึกครบทุกห้อง
+    // หัวตึก/หัวชั้นที่ไม่มีห้องเหลือหลังกรอง จะถูกซ่อนตาม
+    function meterApplyFilter(target) {
+        var $table = $(target);
+        var name = String($('.js-meter-filter-name[data-target="' + target + '"]').val() || '').trim().toLowerCase();
+        var status = String($('.js-meter-filter-status[data-target="' + target + '"]').val() || 'all');
+
+        $table.find('tr.js-meter-room-row').each(function () {
+            var roomName = String($(this).data('room-name') || '').toLowerCase();
+            var ok = (name === '' || roomName.indexOf(name) !== -1)
+                  && (status === 'all' || String($(this).data('status')) === status);
+            $(this).toggle(ok);
+        });
+
+        // หัวชั้น: แสดงเมื่อมีห้องที่มองเห็นก่อนถึงหัวชั้น/หัวตึกถัดไป
+        $table.find('tr.js-meter-floor-row').each(function () {
+            var $rooms = $(this).nextUntil('tr.js-meter-floor-row, tr.js-meter-building-row', 'tr.js-meter-room-row');
+            $(this).toggle($rooms.filter(function () { return this.style.display !== 'none'; }).length > 0);
+        });
+        $table.find('tr.js-meter-building-row').each(function () {
+            var $rooms = $(this).nextUntil('tr.js-meter-building-row', 'tr.js-meter-room-row');
+            $(this).toggle($rooms.filter(function () { return this.style.display !== 'none'; }).length > 0);
+        });
+    }
+
+    $(document).on('input', '.js-meter-filter-name', function () { meterApplyFilter(this.dataset.target); });
+    $(document).on('change', '.js-meter-filter-status', function () { meterApplyFilter(this.dataset.target); });
+
+    // dropdown สถานะ แสดงเป็น badge สีเดียวกับคอลัมน์ "สถานะห้อง" ในตาราง (bg-label-{status_rooms.color})
+    function meterStatusBadge(opt) {
+        if (!opt.id || !opt.element) return opt.text;
+        var color = opt.element.getAttribute('data-color');
+        if (!color) return opt.text; // "ทุกสถานะ"
+        return $('<span class="badge bg-label-' + color + '" style="font-size: small;"></span>').text(opt.text);
+    }
+    // ต้อง init ใน document-ready (หลัง forms-selects.js) — ถ้า init ก่อน, forms-selects จะเจอ span.select2
+    // ที่ select2 สร้างขึ้น แล้วไป init select2 ซ้อนบน span นั้น กลายเป็นกล่องเปล่า "Select value"
+    $(function () {
+        if (!$.fn.select2) return;
+        $('.js-meter-filter-status').each(function () {
+            $(this).select2({
+                minimumResultsForSearch: Infinity,
+                dropdownParent: $(this).parent(),
+                templateResult: meterStatusBadge,
+                templateSelection: meterStatusBadge
+            });
+        });
+    });
+
+    // กันออกจากหน้า/รีเฟรช ทั้งที่ยังมีเลขที่กรอกไว้แต่ไม่ได้บันทึก
+    window.addEventListener('beforeunload', function (e) {
+        if (meterDirtyCount('water') + meterDirtyCount('ele') > 0) {
+            e.preventDefault();
+            e.returnValue = '';
+        }
+    });
 
     loadWaterData(water_page);
     loadElectricityData(electricity_page);
-    
-    function loadWaterData(pages){
-        
+
+    // reloadElectricity = false → โหลดเฉพาะตารางน้ำ (หลังบันทึกน้ำ ไม่ล้างเลขไฟที่กรอกค้างไว้)
+    function loadWaterData(pages, reloadElectricity){
+
+        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — ช่องว่างให้กลับเป็นเดือนปัจจุบัน
+        $('.p_water_search[type="month"]').each(function() {
+            if (!$(this).val()) {
+                $(this).val('{{ date('Y-m') }}');
+            }
+        });
+
         $('.p_water_search').each(function() {
             var inputName = $(this).attr('name'); // ดึงชื่อ attribute 'name' ของ input
             var inputValue = $(this).val(); // ดึงค่า value ของ input
@@ -492,16 +638,21 @@ table {
             data: searchWaterData,
             success: function(data) {
                 $(".water_table").html(data);
+                meterApplyFilter('.water_table');
                 $('[data-bs-toggle="tooltip"]').tooltip();
+                meterUpdateDirtyCount();
             }
         });
 
+        if (reloadElectricity === false) return;
         $.ajax({
             type: "GET",
             url: electricity_page,
             data: searchWaterData,
             success: function(data) {
                 $(".electricity_table").html(data);
+                meterApplyFilter('.electricity_table');
+                meterUpdateDirtyCount();
                 $('[data-bs-toggle="tooltip"]').tooltip();
             }
         });
@@ -552,14 +703,17 @@ table {
             data: searchElectricityData,
             success: function(data) {
                 $(".electricity_table").html(data);
+                meterApplyFilter('.electricity_table');
+                meterUpdateDirtyCount();
             }
         });
         // alert(page);
     }
     
     function all_export_excel(){
-        var searchWaterData = {};
-        var fullUrl = '{{$page_url}}/all/export/excel';
+        // ส่งเดือนที่เลือกไปด้วย (เดิมไม่ส่ง → ได้เดือนปัจจุบันเสมอ)
+        var month = $('.p_water_search[name="month"]').val() || '';
+        var fullUrl = '{{$page_url}}/all/export/excel' + (month ? '?month=' + encodeURIComponent(month) : '');
 
         window.open(fullUrl, '_blank');
     }
@@ -590,6 +744,8 @@ table {
             var inputValue = $(this).val();
             searchElectricityData[inputName] = inputValue;
         });
+        // ช่องเลือกเดือนมีช่องเดียว (class p_water_search) ใช้ร่วมกันทั้งน้ำและไฟ — เดิมไม่ได้ส่งเดือน → ได้เดือนปัจจุบันเสมอ
+        searchElectricityData.month = $('.p_water_search[name="month"]').val() || '';
 
         // แปลงเป็น query string
         var queryString = Object.keys(searchElectricityData)
@@ -665,7 +821,7 @@ table {
             },
             success: function(response) {
                 if(response == true){
-                    loadWaterData(water_page)
+                    loadWaterData(water_page, false) // โหลดเฉพาะตารางน้ำ ไม่ล้างเลขไฟที่กรอกค้าง
                     // $('#water_unit' + id).val(response);
                     // $('#updateRoom' + id).prop('disabled', true);
                     // $('#updateRoom' + id).removeClass('btn-success').addClass('btn-secondary');

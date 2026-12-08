@@ -5,7 +5,7 @@
                         '09' => 'กันยายน', '10' => 'ตุลาคม', '11' => 'พฤศจิกายน', '12' => 'ธันวาคม'
                     ];
         
-        $type = [ "23" => "ค่าจองห้อง", "22" => "ค่าเงินประกันห้อง", "11" => "ค่าเช่ารายวัน", "12" => "ค่าประกันรายวัน", "21" => "ค่าเช่ารายเดือน", "24" => "ย้ายออก(ใบเสร็จย้ายออก)", "25" => "หนี้สูญ", "26" => "คืนเงินประกัน(ย้ายออก)", "27" => "ใบย้ายออก(สรุป)"]
+        $type = [ "23" => "ค่าจองห้อง", "22" => "ค่าเงินประกันห้อง", "11" => "ค่าเช่ารายวัน", "12" => "ค่าประกันรายวัน", "21" => "ค่าเช่ารายเดือน", "24" => "ย้ายออก(ใบเสร็จย้ายออก)", "25" => "หนี้สูญ", "26" => "คืนเงินประกัน(ย้ายออก)", "27" => "ใบย้ายออก(สรุป)", "18" => "ชำระเงินล่วงหน้า", "28" => "ชำระเงินล่วงหน้า"]
 
     @endphp
     <table class="datatables-basic table dataTable no-footer dtr-column"
@@ -41,12 +41,12 @@
                 <th class="text-center">
                     รวมสุทธิ
                 </th>
-                {{-- <th class="text-center">
-                    สถานะ
-                </th> --}}
                 <th class="text-center">
-                    รูปภาพ
+                    สถานะ
                 </th>
+                {{-- <th class="text-center">
+                    รูปภาพ
+                </th> --}}
             </tr>
         </thead>
         <tbody>
@@ -83,15 +83,15 @@
                 <td class="text-center">
                     {{ number_format($row->total_amount) }}
                 </td>
-                {{-- <td class="text-center text-danger">
-                    @if (count(@$row->receipt) > 0 & $row->ref_status_id == 3)
-                        <span class="text-danger py-1">
-                        ค้างชำระ</span>
+                <td class="text-center text-danger">
+                    @if ($row->ref_status_id == 0)
+                        <span class="text-danger py-1">ยกเลิกแล้ว</span>
                     @else
-                        <span class="text-{{ $row->status->color }} py-1">{{ $row->status->name }}</span>
+                        <span class="text-success py-1">
+                        ชำระเงิน</span>
                     @endif
-                </td> --}}
-                <td class="text-center">
+                </td>
+                {{-- <td class="text-center">
                     @if ($row->evidence_of_money_transfer)
                         <a href="javascript:void(0)" data-bs-toggle="modal"
                             data-bs-target="#imageShow_{{ @$key }}">ดูรูปภาพ</a>
@@ -107,7 +107,7 @@
                             </div>
                         </div>
                     @endif
-                </td>
+                </td> --}}
             </tr>
             @empty
 

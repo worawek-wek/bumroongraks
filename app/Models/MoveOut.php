@@ -18,6 +18,6 @@ class MoveOut extends Model
 
     public function room()
     {
-        return $this->hasOne('App\Models\Room', 'ref_room_id', 'id');
+        return $this->hasOne('App\Models\Room', 'ref_room_id', 'id')->withTrashed(); // รวมห้องที่ถูกลบ (soft delete) เพื่อให้ประวัติยังแสดงชื่อห้อง
     }
 }

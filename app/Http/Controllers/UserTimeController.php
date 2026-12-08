@@ -120,7 +120,7 @@ class UserTimeController extends Controller
                 $limit = $request['limit'];
             }
 
-            $u_t = $u_t->orderBy('day_date')->paginate($limit);
+            $u_t = $u_t->orderBy('day_date')->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
             $w_s = Work_shift::find($user->ref_work_shift_id);
 
                 foreach($u_t as $ut){
@@ -246,7 +246,7 @@ class UserTimeController extends Controller
         if(@$request['limit']){
             $limit = $request['limit'];
         }
-        $results = $results->with('position')->paginate($limit);
+        $results = $results->with('position')->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
         foreach($results as $re){
             // date('m', strtotime('-1 month'))
             // return $s_month;

@@ -8,7 +8,7 @@ aria-labelledby="pills-home-tab" tabindex="0">
                     <div class="card-body text-center">
                         <h5 class="card-title"><i class="text-{{ $row->status->color }} ti {{ $row->status->icon }} ti-md me-2"></i><b>{{ $row->room_name }}</b></h5>
                         <div class="text-{{ $row->status->color }} h5 text-center" style="margin-top: 0;margin-bottom: 0;">
-                            {{ number_format($row->rent+$row->electricity_amount+$row->water_amount) }} บาท
+                            {{ number_format($row->room_monthly_rent+$row->electricity_amount+$row->water_amount) }} บาท
                         </div>
                     </div>
                 </div>
@@ -58,21 +58,19 @@ aria-labelledby="pills-profile-tab" tabindex="0">
                 <td class="text-center"><span class="text-truncate">{{ $row_2->prefix.' '.$row_2->renter_name }}</span>
                 </td>
                 <td class="text-center">
-                    <span class="text-truncate">{{ number_format($row_2->rent+$row_2->electricity_amount+$row_2->water_amount+@$row_2->additional_costs[0]->amount-@$row_2->additional_costs[1]->amount) }}</span>
+                    <span class="text-truncate">{{ number_format($row_2->room_monthly_rent+$row_2->electricity_amount+$row_2->water_amount+@$row_2->additional_costs[0]->amount-@$row_2->additional_costs[1]->amount) }}</span>
                     @if ($key == 4)
                         <br><span class="text-truncate text-success">จ่ายแล้ว 1,000</span>
                         <br><span class="text-truncate text-danger">ค้างจ่าย 3,365</span>
                     @endif
                 </td>
                 <td class="text-center">
-                    @if ($key == 4)
+                    @if ($key == 4 || $row_2->ref_status_id == 7)
                         {{-- <span class="badge bg-{{ $row_2->status->color }} py-1" aria-expanded="false" text-capitalized="" style="font-size: unset;">
                             <i class="ti {{ $row_2->status->icon }} ti-md me-2"></i>
                             {{ $row_2->status->name }}</span> --}}
                         {{--  --}}
-                        <span class="badge bg-danger py-1" aria-expanded="false" text-capitalized="" style="font-size: unset;">
-                        <i class="ti ti-mail ti-md me-2"></i>
-                        ค้างชำระ</span>
+                        @include('partials.overdue-badge')
                     @else
                         <span class="badge bg-{{ $row_2->status->color }} py-1" aria-expanded="false" text-capitalized="" style="font-size: unset;">
                             <i class="ti {{ $row_2->status->icon }} ti-md me-2"></i>

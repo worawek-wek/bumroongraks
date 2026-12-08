@@ -24,19 +24,28 @@
   position: static !important;
 }
 </style>
-                            <div class="alert alert-success text-black p-2" role="alert"> รายละเอียดสัญญาเช่า</div>
+                            @php
+                                // ห้องที่ยังไม่มีสัญญา (เข้าพักแล้วรอทำสัญญา) จะไม่มี $move_contract → แสดง "-" แทน ไม่ให้หน้าพัง
+                                $move_contract_date = optional($move_contract)->contract_date;
+                                $move_contract_end = $move_contract_date
+                                    ? date('Y-m-d', strtotime('+' . (int) $move_contract->period . ' months', strtotime($move_contract_date)))
+                                    : null;
+                            @endphp
+                            <div class="alert alert-success text-black p-2" role="alert" style="margin-left: -37px;"> รายละเอียดสัญญาเช่า</div>
                                 <table class="table table-detail table-bordered">
                                     <thead>
                                         <tr>
-                                            <th width="50%" style="vertical-align: middle;font-weight: 500;">วันที่ทำสัญญา : {{ date('d/m/Y', strtotime($move_contract->contract_date)) }}</th>
-                                            <th width="50%" style="vertical-align: middle;font-weight: 500;">วันที่สิ้นสุดสัญญา : {{ date('d/m/Y', strtotime("+{$move_contract->period} months", strtotime($move_contract->contract_date))) }}</th>
+                                            <th width="50%" style="vertical-align: middle;font-weight: 500;">วันที่ทำสัญญา : {{ $move_contract_date ? date('d/m/Y', strtotime($move_contract_date)) : '-' }}</th>
+                                            <th width="50%" style="vertical-align: middle;font-weight: 500;">วันที่สิ้นสุดสัญญา : {{ $move_contract_end ? date('d/m/Y', strtotime($move_contract_end)) : '-' }}</th>
                                             
                                         </tr>
                                     </thead>
                                     <tbody>
                                         <tr>
                                             <td> สถานะสัญญา </td>
-                                            @if (now()->lt(date('Y-m-d', strtotime("+{$move_contract->period} months", strtotime($move_contract->contract_date)))))
+                                            @if (!$move_contract_end)
+                                                <td class="text-muted">ยังไม่มีสัญญา</td>
+                                            @elseif (now()->lt($move_contract_end))
                                                 <td class="text-danger">ยังไม่หมดสัญญา</td>
                                             @else
                                                 <span class="text-success">หมดสัญญาแล้ว</span>
@@ -57,6 +66,7 @@
                                                 <i class="ti ti-door-exit me-1"></i>ผู้เช่าย้ายออก
                                             </button>
                                         </li>
+                                        @if (\App\Support\Perm::allowed(\App\Support\Perm::BAD_DEBT_MOVE_OUT)) {{-- สิทธิ์ย้ายออกกรณีผู้เช่าหนี (43) --}}
                                         <li class="nav-item">
                                             <button type="button" class="nav-link btn-label-danger" id="bad-debt-bill" role="tab"
                                                 data-bs-toggle="tab"
@@ -68,6 +78,7 @@
                                                 <i class="ti ti-run me-1"></i>ผู้เช่าหนี
                                             </button>
                                         </li>
+                                        @endif
                                     </ul>
 <script>
     function showMoveOut(){
@@ -86,6 +97,8 @@
         $('#payment-receipt').show();
         $('#print-bad-debt-btn').attr('style', 'display: none !important;');
         $('#print-move-out-btn').show();
+        $('.move-out-summary').show();
+        $('.bad-debt-summary').hide();
         
         
     }
@@ -105,6 +118,8 @@
         $('#payment-receipt').hide();
         $('#print-bad-debt-btn').show();
         $('#print-move-out-btn').attr('style', 'display: none !important;');
+        $('.move-out-summary').hide();
+        $('.bad-debt-summary').show();
     }
 </script>
                                     <div class="tab-content p-0">
@@ -118,7 +133,7 @@
 
                                 {{-- /////////////////////////////// --}}
                                 
-                                <label class="mb-0 text-black" style="font-weight: 500;font-size: large;" for="">
+                                <label class="mb-0 text-black" style="font-weight: 500;font-size: large;margin-left: -37px;" for="">
                                     <span class="badge badge-center rounded-pill me-1 label-move-out" style="background-color: #54BAB9 !important;">1</span>
                                     รายการบิล
                                 </label>
@@ -128,7 +143,7 @@
                                     <thead>
                                         <tr>
                                             <th style="vertical-align: middle;font-weight: 500;">รายการ</th>
-                                            <th style="vertical-align: middle;font-weight: 500;">
+                                            <th class="text-end" style="vertical-align: middle;font-weight: 500;">
                                                 จำนวนเงิน (บาท)
                                             </th>
                                             <th class="showMoveOut">
@@ -139,9 +154,9 @@
                                         <tr>
                                             <td>
                                                 บิลค่าเช่าห้องเดือน {{ $move_invoice_7->month.'/'.$move_invoice_7->year }}
-                                                    <span class="mx-2 badge bg-label-danger">ค้างชำระ</span>
+                                                    @include('partials.overdue-badge', ['class' => 'mx-2'])
                                             </td>
-                                            <td>
+                                            <td class="text-end">
                                                 <input class="" type="hidden" value="{{ 0-$move_invoice_7->balance_amount }}">
                                                 <span>
                                                     {{-- {{ @$move_invoice_7->receipts->sum(fn($r) => $r->total_amount) }} --}}
@@ -197,73 +212,65 @@
                                             <div class="mb-3" style="padding: 15px 2px;">
                                                 <div class="d-flex">
                                                     <div class="flex-grow-1 ms-3 g-3 row">
+                                                        @php
+                                                            // ===== แบ่งจ่ายบิลค่าเช่าค้างชำระตอนย้ายออก =====
+                                                            // รายการในใบแจ้งหนี้ → ให้ popup "เลือกรายการแบ่งจ่ายจากใบแจ้งหนี้" ติ๊กเลือกมาใส่ตาราง
+                                                            $mo_split_items = $move_invoice_7->payment_list->values()->map(function ($it) use ($move_invoice_7) {
+                                                                $title = $it->title;
+                                                                if (strpos($it->title, 'Water rate') !== false && strpos($it->title, 'ยูนิต') === false) {
+                                                                    $prev = (int) ($move_invoice_7->previous_water_unit ?? 0);
+                                                                    $title = $it->title.number_format($it->unit).' - '.$prev.' = '.($it->unit - $prev).' ยูนิต)';
+                                                                }
+                                                                return [
+                                                                    'title' => $title,
+                                                                    'price' => (float) $it->price,
+                                                                    'discount' => (int) $it->discount,
+                                                                    'rent_item_id' => $it->ref_room_rent_item_id,
+                                                                ];
+                                                            });
+                                                            // เคยแบ่งจ่ายไปแล้ว → จ่ายเต็มจำนวนไม่ได้ (จะคัดลอกรายการบิลทั้งใบซ้ำ) บังคับแบ่งจ่าย
+                                                            $mo_paid_receipts = $move_invoice_7->receipt;
+                                                            $mo_has_paid = $mo_paid_receipts->count() > 0;
+                                                            $mo_paid_total = $mo_paid_receipts->sum(fn ($r) => $r->settled_amount); // ยอดที่ตัดยอดค้างแล้ว (ไม่นับส่วนลด)
+                                                        @endphp
                                                         <b class="text-black">รูปแบบการชำระเงิน</b> <br>
                                                                 <div class="col-sm-11">
-                                                                    <input name="payment_format" class="form-check-input" type="radio" id="payfull" value="1" 
-                                                                    {{-- @if (count($move_invoice_7->receipt) == 0) --}}
-                                                                    checked    
-                                                                    {{-- @else
-                                                                    disabled
-                                                                    @endif --}}
-                                                                    >
-                                                                    <label class="form-check-label" for="payfull"> จ่ายเต็มจำนวน </label>
+                                                                    <input name="payment_format" class="form-check-input" type="radio" id="moveBillPayFull" value="1"
+                                                                    @if ($mo_has_paid) disabled @else checked @endif
+                                                                    onchange="moveBillToggleFormat()">
+                                                                    <label class="form-check-label" for="moveBillPayFull"> จ่ายเต็มจำนวน </label>
                                                                 </div>
                                                                 <div class="col-sm-11">
-                                                                    <input name="payment_format" class="form-check-input" type="radio" id="checksplit" value="2"
-                                                                    {{-- @if (count($move_invoice_7->receipt) > 0)
-                                                                    checked    
-                                                                    @endif --}}
-                                                                    disabled
-                                                                    > 
-                                                                    <label class="form-check-label" for="checksplit"> แบ่งจ่าย </label>
+                                                                    <input name="payment_format" class="form-check-input" type="radio" id="moveBillCheckSplit" value="2"
+                                                                    @if ($mo_has_paid) checked @endif
+                                                                    onchange="moveBillToggleFormat()">
+                                                                    <label class="form-check-label" for="moveBillCheckSplit"> แบ่งจ่าย </label>
                                                                 </div>
-                                                    
-                                                                <div class="col-sm-11" id="divsplit"
-                                                                    {{-- @if (count($move_invoice_7->receipt) == 0)
-                                                                        style="display: none;"
-                                                                    @endif --}}
-                                                                >
-                                                                    
+
+                                                                <div class="col-sm-11">
                                                                     <div class="mb-3" style="border: 1px solid #dbdade;padding: 15px 2px;">
                                                                         <div class="d-flex">
                                                                             <div class="flex-grow-1 ms-3">
-                                                                            <b class="text-black">รายละเอียดหัวบิล</b> <br>
-                                                                                {{ $move_invoice_7->room_for_rent->renter->prefix.' '.$move_invoice_7->room_for_rent->renter->name.' '.$move_invoice_7->room_for_rent->renter->surname }} <br>
-                                                                                เลขประจำตัวผู้เสียภาษี {{ $move_invoice_7->room_for_rent->renter->id_card_number }} <br>
-                                                                                โทร {{ $move_invoice_7->room_for_rent->renter->phone }}
+                                                                            @include('partials.bill-head', ['doc' => $move_invoice_7])
                                                                             </div>
                                                                         </div>
                                                                     </div>
+
+                                                                    {{-- จ่ายเต็มจำนวน → แสดงรายการในใบแจ้งหนี้ (อ่านอย่างเดียว) --}}
+                                                                    <div id="moveBillDivFull" @if ($mo_has_paid) style="display: none;" @endif>
                                                                     <table class="table table-detail table-bordered" id="discount-table2" >
                                                                         <thead>
                                                                             <tr>
                                                                                 <th>รายการ</th>
-                                                                                <th width="35%">จำนวนเงิน (บาท)</th>
+                                                                                <th width="35%" class="text-end">จำนวนเงิน (บาท)</th>
                                                                             </tr>
                                                                         </thead>
                                                                         <tbody>
-                                                                        @foreach ($move_invoice_7->payment_list as $key => $payment_list_item)
+                                                                        @foreach ($mo_split_items as $mo_item)
                                                                             <tr>
-                                                                                {{-- <td>ค่าเช่าห้อง (Room rate) {{ $invoice->room_for_rent->room->name }} เดือน {{ $invoice->month.'/'.$invoice->year }}</td> --}}
-                                                                                <td class="{{$payment_list_item->discount == 1 ? "text-danger fw-bold" : ""}}" style="align-items: center;">
-
-                                                                                    {{ $payment_list_item->title }}@if (strpos($payment_list_item->title, 'Water rate') !== false){{ number_format($payment_list_item->unit) }}&nbsp;- &nbsp;{{ $move_invoice_7->previous_water_unit ?? 0 }} = {{ $payment_list_item->unit-$move_invoice_7->previous_water_unit }} ยูนิต)@endif
-                                                                                </td>
-                                                                                <td class="text-end {{$payment_list_item->discount == 1 ? "text-danger fw-bold" : ""}}">
-                                                                                @if ($key == 1)
-                                                                                    <input type="hidden" class="calculate" name="water_amount" id="water_amount" value="{{ $payment_list_item->price }}">
-                                                                                        <span id="text_water_amount">
-                                                                                            {{ number_format($payment_list_item->price) }}
-                                                                                        </span>
-                                                                                @else
-                                                                                    @if ($payment_list_item->discount == 1)
-                                                                                        {{ number_format(0-$payment_list_item->price) }}
-                                                                                        <input type="hidden" class="calculate" value="{{0-$payment_list_item->price}}">
-                                                                                    @else
-                                                                                        {{ number_format($payment_list_item->price) }}
-                                                                                        <input type="hidden" class="calculate" value="{{$payment_list_item->price}}">
-                                                                                    @endif
-                                                                                @endif
+                                                                                <td class="{{ $mo_item['discount'] == 1 ? 'text-danger fw-bold' : '' }}">{{ $mo_item['title'] }}</td>
+                                                                                <td class="text-end {{ $mo_item['discount'] == 1 ? 'text-danger fw-bold' : '' }}">
+                                                                                    {{ number_format($mo_item['discount'] == 1 ? 0 - $mo_item['price'] : $mo_item['price']) }}
                                                                                 </td>
                                                                             </tr>
                                                                         @endforeach
@@ -271,37 +278,248 @@
                                                                         <tfoot>
                                                                             <tr>
                                                                                 <th>รวม</th>
-                                                                                <th class="text-end mb-0 fw-bold total-price">
+                                                                                <th class="text-end mb-0 fw-bold">
                                                                                     {{ number_format($move_invoice_7->total_amount) }}
                                                                                 </th>
                                                                             </tr>
                                                                         </tfoot>
                                                                     </table>
-                                                                    
+                                                                    </div>
+
+                                                                    {{-- แบ่งจ่าย → กรอกรายการ/ยอดเอง หรือเลือกรายการจากใบแจ้งหนี้ --}}
+                                                                    <div id="moveBillDivSplit" @if (!$mo_has_paid) style="display: none;" @endif>
+                                                                        @if ($mo_has_paid)
+                                                                            <div class="alert alert-warning py-2 mb-2">
+                                                                                แบ่งจ่ายไปแล้ว {{ $mo_paid_receipts->count() }} ครั้ง ตัดยอดค้างแล้ว {{ number_format($mo_paid_total, 2) }} บาท
+                                                                                (ยอดบิล {{ number_format($move_invoice_7->total_amount, 2) }} บาท)
+                                                                            </div>
+                                                                        @endif
+                                                                        <table class="table table-detail table-bordered" id="moveSplitTable">
+                                                                            <thead>
+                                                                                <tr>
+                                                                                    <th>รายการ</th>
+                                                                                    <th width="40%" class="text-end">จำนวนเงิน (บาท)</th>
+                                                                                </tr>
+                                                                            </thead>
+                                                                            <tbody>
+                                                                                <tr class="mo-split-empty">
+                                                                                    <td colspan="2" class="text-center text-muted py-3">
+                                                                                        ยังไม่มีรายการ — กด "เลือกรายการแบ่งจ่ายจากใบแจ้งหนี้" หรือ "เพิ่มรายการ"
+                                                                                    </td>
+                                                                                </tr>
+                                                                            </tbody>
+                                                                            <tfoot>
+                                                                                <tr>
+                                                                                    <th>รวม</th>
+                                                                                    <th class="text-end mb-0 fw-bold" id="moveSplitTotal">0</th>
+                                                                                </tr>
+                                                                            </tfoot>
+                                                                        </table>
+                                                                        <div class="text-end">
+                                                                            <button type="button" class="btn btn-sm btn-label-success waves-effect me-2 mt-2" onclick="moveSplitFillRest()">
+                                                                                <i class="ti ti-coin me-2"></i>ยอดคงเหลือที่ยังไม่ชำระ
+                                                                            </button>
+                                                                            <button type="button" class="btn btn-sm btn-label-primary waves-effect me-2 mt-2" onclick="moveSplitPickFromInvoice()">
+                                                                                <i class="ti ti-list-check me-2"></i>เลือกรายการแบ่งจ่ายจากใบแจ้งหนี้
+                                                                            </button>
+                                                                            <button type="button" class="btn btn-sm btn-label-warning waves-effect me-2 mt-2" onclick="moveSplitAddRow('', '', 0)">
+                                                                                <i class="ti ti-plus me-2"></i>เพิ่มรายการ
+                                                                            </button>
+                                                                            <button type="button" class="btn btn-sm btn-label-danger waves-effect mt-2" onclick="moveSplitAddRow('ส่วนลด', '', 1)">
+                                                                                <i class="ti ti-minus me-2"></i>เพิ่มส่วนลด
+                                                                            </button>
+                                                                        </div>
+                                                                    </div>
+
                                                                     <div class="col-sm-12 mt-3 mb-3">
                                                                         <label>หมายเหตุ</label>
                                                                         <input name="remark" type="text" class="form-control" placeholder="หมายเหตุ" />
                                                                     </div>
-                                                        
-                                                            {{-- <b>ยอดชำระเงินทั้งหมด&nbsp; <span class="total-price">{{ number_format($invoice->room_for_rent->room->rent + $invoice->water_amount+$invoice->electricity_amount) }}</span> &nbsp;บาท</b> --}}
-                                                        </div>
-                                                                <div class="row mt-2" id="expenses-split-container">
                                                                 </div>
+                                                        <style>
+                                                            #moveSplitTable tr.mo-split-discount { background-color: #ffe0e0; }
+                                                            .mo-split-pick-table td, .mo-split-pick-table th { padding: 6px 8px; font-size: 14px; }
+                                                        </style>
                                                         <script>
-                                                            document.getElementById('checksplit').addEventListener('change', function() {
-                                                                document.getElementById('divsplit').style.display = this.checked ? 'block' : 'none';
-                                                                document.getElementById('totalsplit').style.display = this.checked ? 'block' : 'none';
-                                                                document.getElementById('totalpayfull').style.display = this.checked ? 'none' : 'block';
-                                                                $('.payment_list_title').attr('required', true);
-                                                            });
+                                                            window.moveSplitItems = @json($mo_split_items);
+                                                            window.moveSplitBalance = {{ (float) $move_invoice_7->balance_amount }};
+                                                            window.moveSplitRoomName = @json(optional(optional($move_invoice_7->room_for_rent)->room)->name ?? '');
 
-                                                            document.getElementById('payfull').addEventListener('change', function() {
-                                                                document.getElementById('divsplit').style.display = this.checked ? 'none' : 'block';
-                                                                document.getElementById('totalsplit').style.display = this.checked ? 'none' : 'block';
-                                                                document.getElementById('totalpayfull').style.display = this.checked ? 'block' : 'none';
-                                                                $('.payment_list_title').removeAttr('required');
+                                                            // ปุ่ม "ยอดคงเหลือที่ยังไม่ชำระ" → เพิ่มแถวยอดค้างที่เหลือ (ยอดค้าง − ยอดที่ตัดค้างจากแถวในตารางตอนนี้)
+                                                            function moveSplitFillRest() {
+                                                                const rest = Math.round((window.moveSplitBalance - moveSplitCalc().settled) * 100) / 100;
+                                                                if (rest <= 0) {
+                                                                    Swal.fire('ไม่มียอดคงเหลือ', 'รายการในตารางครบยอดค้างชำระแล้ว', 'info');
+                                                                    return;
+                                                                }
+                                                                moveSplitAddRow('ชำระส่วนที่เหลือ ค่าห้อง ' + window.moveSplitRoomName, rest, 0);
+                                                            }
 
-                                                            });
+                                                            function moveSplitEscape(s) {
+                                                                return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+                                                            }
+
+                                                            // เพิ่มแถวในตารางแบ่งจ่าย (ค่าใส่ผ่าน .value ไม่ต่อ string → ชื่อรายการที่มี " หรือ < ไม่พัง)
+                                                            // fromInvoice = 1 → ส่วนลดที่เลือกมาจากใบแจ้งหนี้ (หักออกจากยอดตัดค้าง); ส่วนลดที่เพิ่มเองไม่หัก
+                                                            function moveSplitAddRow(title, price, isDiscount, rentItemId, fromInvoice) {
+                                                                const tbody = document.querySelector('#moveSplitTable tbody');
+                                                                if (!tbody) return;
+                                                                tbody.querySelectorAll('tr.mo-split-empty').forEach(tr => tr.remove());
+
+                                                                const tr = document.createElement('tr');
+                                                                tr.className = 'mo-split-row' + (isDiscount ? ' mo-split-discount' : '');
+                                                                tr.innerHTML = `
+                                                                    <td>
+                                                                        <input name="payment_list[title][]" type="text" class="form-control" placeholder="หัวข้อรายการ" required>
+                                                                    </td>
+                                                                    <td class="text-end">
+                                                                        <div class="d-flex align-items-center gap-2">
+                                                                            <input name="payment_list[price][]" type="number" step="0.01" min="0" class="form-control mo-split-price" placeholder="จำนวนเงิน" required oninput="moveSplitCalc()" autocomplete="off">
+                                                                            <input type="hidden" name="payment_list[discount][]">
+                                                                            <input type="hidden" name="payment_list[ref_room_rent_item_id][]">
+                                                                            <input type="hidden" name="payment_list[from_invoice][]">
+                                                                            <button type="button" class="btn btn-danger btn-sm" onclick="moveSplitRemoveRow(this)">ลบ</button>
+                                                                        </div>
+                                                                    </td>`;
+                                                                tr.querySelector('[name="payment_list[title][]"]').value = title ?? '';
+                                                                tr.querySelector('[name="payment_list[price][]"]').value = (price === '' || price == null) ? '' : price;
+                                                                tr.querySelector('[name="payment_list[discount][]"]').value = isDiscount ? 1 : 0;
+                                                                tr.querySelector('[name="payment_list[ref_room_rent_item_id][]"]').value = rentItemId ?? '';
+                                                                tr.querySelector('[name="payment_list[from_invoice][]"]').value = (isDiscount && fromInvoice) ? 1 : 0;
+                                                                tbody.appendChild(tr);
+                                                                moveSplitCalc();
+                                                            }
+
+                                                            function moveSplitRemoveRow(btn) {
+                                                                btn.closest('tr').remove();
+                                                                const tbody = document.querySelector('#moveSplitTable tbody');
+                                                                if (tbody && !tbody.querySelector('tr.mo-split-row')) {
+                                                                    tbody.innerHTML = '<tr class="mo-split-empty"><td colspan="2" class="text-center text-muted py-3">ยังไม่มีรายการ — กด "เลือกรายการแบ่งจ่ายจากใบแจ้งหนี้" หรือ "เพิ่มรายการ"</td></tr>';
+                                                                }
+                                                                moveSplitCalc();
+                                                            }
+
+                                                            // total   = ยอดเงินที่รับจริง (รายการ − ส่วนลดทุกแถว)
+                                                            // settled = ยอดที่ตัดยอดค้าง (รายการ − ส่วนลดจากใบแจ้งหนี้) — ส่วนลดที่เพิ่มเองไม่นับเป็นยอดค้าง
+                                                            function moveSplitCalc() {
+                                                                let total = 0, settled = 0;
+                                                                document.querySelectorAll('#moveSplitTable tbody tr.mo-split-row').forEach(tr => {
+                                                                    const price = parseFloat(tr.querySelector('.mo-split-price').value) || 0;
+                                                                    const disc = tr.querySelector('[name="payment_list[discount][]"]').value == 1;
+                                                                    const fromInvoice = tr.querySelector('[name="payment_list[from_invoice][]"]').value == 1;
+                                                                    total += disc ? -price : price;
+                                                                    if (!disc) settled += price;
+                                                                    else if (fromInvoice) settled -= price;
+                                                                });
+                                                                const fmt = n => n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+                                                                $('#moveSplitTotal, #moveBillTotalSplitValue').text(fmt(total));
+                                                                return { total, settled };
+                                                            }
+
+                                                            // popup ติ๊กเลือกรายการจากใบแจ้งหนี้ → กด "เพิ่มรายการ" แล้วเติมลงตาราง (แก้ยอดต่อได้)
+                                                            function moveSplitPickFromInvoice() {
+                                                                const items = window.moveSplitItems || [];
+                                                                if (!items.length) {
+                                                                    Swal.fire('ไม่มีรายการในใบแจ้งหนี้', '', 'info');
+                                                                    return;
+                                                                }
+                                                                let rows = '';
+                                                                items.forEach((it, i) => {
+                                                                    const amount = (it.discount == 1 ? -it.price : it.price)
+                                                                        .toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+                                                                    const cls = it.discount == 1 ? 'text-danger fw-bold' : '';
+                                                                    rows += `
+                                                                        <tr>
+                                                                            <td class="text-center" style="width:40px;">
+                                                                                <input type="checkbox" class="form-check-input mo-split-pick" id="moSplitPick${i}" value="${i}">
+                                                                            </td>
+                                                                            <td class="text-start ${cls}"><label for="moSplitPick${i}" style="cursor:pointer;">${moveSplitEscape(it.title)}</label></td>
+                                                                            <td class="text-end ${cls}" style="white-space:nowrap;">${amount}</td>
+                                                                        </tr>`;
+                                                                });
+                                                                Swal.fire({
+                                                                    title: 'เลือกรายการแบ่งจ่ายจากใบแจ้งหนี้',
+                                                                    width: 700,
+                                                                    html: `
+                                                                        <div class="text-start mb-2">
+                                                                            <label style="cursor:pointer;"><input type="checkbox" class="form-check-input me-1" id="moSplitPickAll"> เลือกทั้งหมด</label>
+                                                                        </div>
+                                                                        <div style="max-height:50vh;overflow:auto;">
+                                                                            <table class="table table-bordered mo-split-pick-table mb-0">
+                                                                                <thead><tr><th></th><th class="text-start">รายการ</th><th class="text-end">จำนวนเงิน (บาท)</th></tr></thead>
+                                                                                <tbody>${rows}</tbody>
+                                                                            </table>
+                                                                        </div>
+                                                                        <div class="text-start text-muted mt-2" style="font-size:13px;">* เพิ่มแล้วสามารถแก้ไขจำนวนเงินในตารางเพื่อแบ่งจ่ายบางส่วนได้</div>`,
+                                                                    showCancelButton: true,
+                                                                    confirmButtonText: '<i class="ti ti-plus"></i> เพิ่มรายการ',
+                                                                    cancelButtonText: 'ยกเลิก',
+                                                                    didOpen: (popup) => {
+                                                                        const all = popup.querySelector('#moSplitPickAll');
+                                                                        const picks = popup.querySelectorAll('.mo-split-pick');
+                                                                        all.addEventListener('change', () => picks.forEach(cb => cb.checked = all.checked));
+                                                                        picks.forEach(cb => cb.addEventListener('change', () => {
+                                                                            all.checked = [...picks].every(p => p.checked);
+                                                                        }));
+                                                                    },
+                                                                    preConfirm: () => {
+                                                                        const picked = [...Swal.getPopup().querySelectorAll('.mo-split-pick:checked')].map(cb => parseInt(cb.value, 10));
+                                                                        if (!picked.length) {
+                                                                            Swal.showValidationMessage('กรุณาติ๊กเลือกอย่างน้อย 1 รายการ');
+                                                                            return false;
+                                                                        }
+                                                                        return picked;
+                                                                    }
+                                                                }).then(result => {
+                                                                    if (!result.isConfirmed) return;
+                                                                    result.value.forEach(i => {
+                                                                        const it = items[i];
+                                                                        if (it) moveSplitAddRow(it.title, it.price, it.discount == 1 ? 1 : 0, it.rent_item_id, 1);
+                                                                    });
+                                                                });
+                                                            }
+
+                                                            // สลับ จ่ายเต็มจำนวน / แบ่งจ่าย
+                                                            // ช่องในตารางแบ่งจ่ายถูก disabled ตอนจ่ายเต็ม → ไม่ถูกส่ง/ไม่ติด required
+                                                            function moveBillToggleFormat() {
+                                                                const split = $('#moveBillCheckSplit').is(':checked');
+                                                                $('#moveBillDivSplit').toggle(split);
+                                                                $('#moveBillDivFull').toggle(!split);
+                                                                $('#moveBillTotalSplit').toggle(split);
+                                                                $('#moveBillTotalFull').toggle(!split);
+                                                                $('#moveSplitTable').find('input').prop('disabled', !split);
+                                                                // เลือก "แบ่งจ่าย" แล้วตารางยังว่าง → ใส่แถวยอดคงเหลือที่ยังไม่ชำระให้ก่อนเลย (ไม่ต้องกดปุ่ม)
+                                                                if (split && !document.querySelector('#moveSplitTable tbody tr.mo-split-row')) {
+                                                                    const rest = Math.round((window.moveSplitBalance - moveSplitCalc().settled) * 100) / 100;
+                                                                    if (rest > 0) moveSplitAddRow('ชำระส่วนที่เหลือ ค่าห้อง ' + window.moveSplitRoomName, rest, 0);
+                                                                }
+                                                                moveSplitCalc();
+                                                            }
+
+                                                            // เรียกจาก submit ของ #payment_bill: ตรวจรายการแบ่งจ่ายก่อนยืนยัน
+                                                            function moveSplitValidate() {
+                                                                if (!$('#moveBillCheckSplit').is(':checked')) return true;
+                                                                if (!document.querySelector('#moveSplitTable tbody tr.mo-split-row')) {
+                                                                    Swal.fire('กรุณาเพิ่มรายการแบ่งจ่าย', 'เลือกรายการจากใบแจ้งหนี้ หรือกด "เพิ่มรายการ"', 'warning');
+                                                                    return false;
+                                                                }
+                                                                const { total, settled } = moveSplitCalc();
+                                                                if (total < 0) {
+                                                                    Swal.fire('ยอดชำระติดลบ', 'ส่วนลดมากกว่ารายการที่ชำระ', 'warning');
+                                                                    return false;
+                                                                }
+                                                                if (settled <= 0) {
+                                                                    Swal.fire('ยอดแบ่งจ่ายต้องมากกว่า 0', '', 'warning');
+                                                                    return false;
+                                                                }
+                                                                if (settled - window.moveSplitBalance > 0.009) {
+                                                                    Swal.fire('ยอดแบ่งจ่ายเกินยอดค้างชำระ',
+                                                                        'ยอดค้างชำระ ' + window.moveSplitBalance.toLocaleString() + ' บาท', 'warning');
+                                                                    return false;
+                                                                }
+                                                                return true;
+                                                            }
+
                                                         </script>
                                                     </div>
                                                 </div>
@@ -312,8 +530,8 @@
                                                     <div class="flex-grow-1 ms-3 g-3 row">
                                                         <b class="text-black">ช่องทางการชำระเงิน</b> <br>
                                                         <div class="col-sm-11">
-                                                            <input name="payment_channel" class="form-check-input" type="radio" id="defaultRadio1" value="1" checked onclick="togglePaymentFields()">
-                                                            <label class="form-check-label" for="defaultRadio1"> เงินสด </label>
+                                                            <input name="payment_channel" class="form-check-input" type="radio" id="moveBillDefaultRadio1" value="1" data-payment="1" checked onclick="togglePaymentFields()">
+                                                            <label class="form-check-label" for="moveBillDefaultRadio1"> เงินสด </label>
                                                         </div>
                                                         
                                                         <div id="paymentDetails2">
@@ -323,8 +541,8 @@
                                                             </div>
                                                         </div>
                                                         <div class="col-sm-11">
-                                                            <input name="payment_channel" class="form-check-input" type="radio" id="defaultRadio2" value="2" onclick="togglePaymentFields()"> 
-                                                            <label class="form-check-label" for="defaultRadio2"> โอนเงิน </label>
+                                                            <input name="payment_channel" class="form-check-input" type="radio" id="moveBillDefaultRadio2" value="2" data-payment="2" onclick="togglePaymentFields()"> 
+                                                            <label class="form-check-label" for="moveBillDefaultRadio2"> โอนเงิน </label>
                                                         </div>
                                             
                                                         <!-- แสดงเมื่อเลือก โอนเงิน -->
@@ -341,16 +559,16 @@
                                                             <div class="col-sm-4 mb-2">
                                                                 <input type="hidden" name="">
                                                             </div>
-                                                                <div class="col-sm-3 mb-2">
+                                                                {{-- <div class="col-sm-3 mb-2">
                                                                     <label for="transfer_time">เวลาโอนเงิน</label><span class="text-danger"> *</span>
                                                                     <input type="time" name="transfer_time" class="form-control" placeholder="" id="transfer_time" autocomplete="off"/>
-                                                                </div>
+                                                                </div> --}}
                                                                 <div class="col-sm-6 mb-2">
                                                                     <label for="payment_date2">วันที่โอนเงิน</label><span class="text-danger"> *</span>
                                                                     <input type="text" name="payment_date2" class="form-control datepicker" placeholder="" id="payment_date2" autocomplete="off" value="{{date('d/m/Y')}}" required/>
                                                                 </div>
-                                                            <div class="col-sm-10 mt-3">
-                                                                <label for="paymentReceipt">แนบหลักฐานการโอน</label>
+                                                            <div class="col-sm-10 mt-3" id="moveBillSlipBox">
+                                                                <label for="paymentReceipt">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
                                                                 <input name="evidence_of_money_transfer" type="file" class="form-control mb-2" id="paymentReceipt" accept="image/*">
                                                                 <div class="preview-container">
                                                                     <img id="preview1" src="" alt="Preview 1" style="display: none; width:30%">
@@ -358,9 +576,30 @@
                                                             </div>
                                                         </div>
                                             
+                                                        <div class="col-sm-11">
+                                                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="moveBillDefaultRadio3" value="3" data-payment="3" onclick="togglePaymentFields()">
+                                                            <label class="form-check-label" for="moveBillDefaultRadio3"> บัตรเครดิต </label>
+                                                        </div>
+                                                        {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+                                                        <div id="moveBillSlipCredit" style="display:none;"></div>
+                                                        <div class="col-sm-11">
+                                                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="moveBillDefaultRadio4" value="4" data-payment="4" onclick="togglePaymentFields()">
+                                                            <label class="form-check-label" for="moveBillDefaultRadio4"> Agoda </label>
+                                                        </div>
+                                                        <div class="col-sm-11">
+                                                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="moveBillDefaultRadio5" value="5" data-payment="5" onclick="togglePaymentFields()">
+                                                            <label class="form-check-label" for="moveBillDefaultRadio5"> Expedia </label>
+                                                        </div>
+                                                        <div class="col-sm-11">
+                                                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="moveBillDefaultRadio6" value="6" data-payment="6" onclick="togglePaymentFields()">
+                                                            <label class="form-check-label" for="moveBillDefaultRadio6"> Airbnb </label>
+                                                        </div>
+
                                                         <div class="col-sm-11 mt-2">
-                                                            <b id="totalpayfull">ยอดชำระเงินทั้งหมด&nbsp; <span class="total-price">{{ number_format($move_invoice_7->balance_amount) }}</span> &nbsp;บาท</b>
-                                                            <b id="totalsplit" style="display: none">ยอดชำระเงินทั้งหมด&nbsp; <span class="total-price_2">0</span> &nbsp;บาท</b>
+                                                            <b id="moveBillTotalFull">ยอดชำระเงินทั้งหมด&nbsp; <span class="total-price">{{ number_format($move_invoice_7->balance_amount) }}</span> &nbsp;บาท</b>
+                                                            {{-- ไม่ใช้ class total-price_2 เพราะ calculate_2Price() ของฟอร์มใบเสร็จย้ายออกเขียนทับ --}}
+                                                            <b id="moveBillTotalSplit" style="display: none">ยอดชำระเงินทั้งหมด&nbsp; <span id="moveBillTotalSplitValue">0</span> &nbsp;บาท</b>
+                                                            <script>moveBillToggleFormat();</script>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -368,9 +607,19 @@
                                             
                                             <script>
                                                 function togglePaymentFields() {
-                                                    const paymentChannel = document.querySelector('input[name="payment_channel"]:checked').value;
+                                                    // const paymentChannel = document.querySelector('input[name="payment_channel"]:checked').value;
+                                                    const checked = document.querySelector('[data-payment]:checked');
+                                                    const paymentChannel = checked?.dataset.payment;
                                                     const paymentDetails = document.getElementById('paymentDetails');
                                                     const paymentDetails2 = document.getElementById('paymentDetails2');
+                                                    // ช่องแนบสลิปใช้ร่วมกัน: โอนเงิน = อยู่ในกล่องโอนเงิน, บัตรเครดิต = ย้ายไปไว้ใต้ตัวเลือกบัตรเครดิต
+                                                    // บัตรเครดิต(3) / Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายกล่องแนบสลิปไปไว้ใต้ตัวเลือกที่เลือก
+                                                    if (paymentChannel == '3' || paymentChannel == '4' || paymentChannel == '5' || paymentChannel == '6') {
+                                                        $('#moveBillSlipCredit').insertAfter($(checked).closest('div')).append($('#moveBillSlipBox')).show();
+                                                    } else {
+                                                        $(paymentDetails).append($('#moveBillSlipBox'));
+                                                        $('#moveBillSlipCredit').hide();
+                                                    }
                                                     // หากเลือก โอนเงิน (value=2) ให้แสดงฟอร์มเพิ่ม
                                                     if (paymentChannel == '2') {
                                                         paymentDetails.style.display = 'block';
@@ -413,7 +662,6 @@
                                                 togglePaymentFields();
                                             </script>
 
-                                            <h4 class="text-center text-danger">ยอดค้างชำระเงินทั้งหมด&nbsp; <span class="">{{ number_format($move_invoice_7->total_amount - $move_invoice_7->receipt->pluck('payment_list')->flatten()->sum('price')) }}</span> &nbsp;บาท
                                             
                                             
                                             <div class="modal-footer rounded-0 justify-content-center">
@@ -458,7 +706,12 @@
                                         <label for="deduct_date" class="form-label" style="font-size: medium;"><strong>วันที่หักเงินประกัน</strong></label>
                                         <input type="text" id="deduct_date" name="payment_date2" class="form-control datepicker" value="{{ date('d/m/Y') }}" readonly>
                                     </div>
-                                
+
+                                    <div class="mb-3">
+                                        <label class="form-label" style="font-size: medium;"><strong>หมายเหตุ</strong></label>
+                                        <input name="remark" type="text" class="form-control" placeholder="หมายเหตุ">
+                                    </div>
+
                                     <!-- ปุ่ม -->
                                     <div class="d-flex justify-content-end">
                                         {{-- <a href="#" class="btn btn-outline-secondary me-2">ยกเลิก</a> --}}
@@ -540,95 +793,39 @@
                                     });
                                 </script>
                             </div>
+                                {{-- เคยแบ่งจ่ายบิลนี้ไปแล้ว → แสดงใบเสร็จแต่ละครั้งใต้ส่วนชำระเงิน (รูปแบบเดียวกับแท็บสัญญาเช่า) --}}
+                                @php
+                                    $mo_partial_receipts = $move_invoice_7->receipt()->with(['payment_list', 'user'])->orderBy('id')->get();
+                                @endphp
+                                @foreach ($mo_partial_receipts as $mo_i => $mo_receipt)
+                                    @include('room.partials.move-out-bill-receipt', [
+                                        'receipt' => $mo_receipt,
+                                        'title' => 'ใบเสร็จแบ่งจ่าย ครั้งที่ '.($mo_i + 1),
+                                        'open' => false,
+                                    ])
+                                @endforeach
                                 <div class="my-5 p-2 text-white" style="background-color: rgb(255, 73, 73);" align="center">
                                     ยอดค้างชำระ {{ number_format($move_invoice_7->balance_amount) }}
                                 </div>
                             @else
                                 @if (@$receipt_1)
-                                {{-- @foreach ($receipt_1 as $key => $receipt) --}}
-                                    <div class="p-4 mt-4" style="border: 1px solid #59d57a;border-radius: 5px;">
-                                    <p align="right" style="color: black; font-weight: 500;">เลขที่ใบเสร็จ: &nbsp; <span class="text-success">{{ $receipt_1->receipt_number }}</span></p>
-                                        <table class="table table-detail table-bordered">
-                                            <thead>
-                                                <tr>
-                                                    <td width="50%">
-                                                        <span style="color: black; font-weight: 500;">รายละเอียดหัวบิล</span> <br>
-                                                        {{ $contract->full_name }} <br>
-                                                        เลขประจำตัวผู้เสียภาษี {{ $contract->id_card_number }} <br>
-                                                        โทร {{ $contract->phone }}
-                                                    </td>
-                                                    <td style="color: black;">
-                                                                @php
-                                                                    $date = new DateTime(date('Y-m-d', strtotime($receipt_1->created_at)));
-                                                                    $englishDay = $date->format('l');
-                                                                    
-                                                                @endphp
-                                                                    <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($receipt_1->created_at)) !!}<br>
-                                                                    <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $payment_channel[$receipt_1->payment_channel] }}<br>
-                                                                    <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ $receipt_1->user->name }}<br>
-                                                                    &nbsp;
-                                                    </td>
-                                                </tr>
-                                            </thead>
-                                        </table>
-                                        <table class="table table-detail table-bordered mt-4">
-                                            <thead>
-                                                <tr>
-                                                    <th width="70%" style="vertical-align: middle;font-weight: 500;">รายการ</th>
-                                                    <th style="vertical-align: middle;font-weight: 500;">
-                                                        จำนวนเงิน (บาท)
-                                                    </th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                @php
-                                                    $amount = 0;
-                                                @endphp
-                                                @foreach ($receipt_1->payment_list as $key => $item_payment_list)
-                                                <tr>
-                                                    <td class="{{$item_payment_list->discount == 1 ? "text-danger fw-bold" : ""}}">
-                                                        {{ $item_payment_list->title }}
-                                                    </td>
-
-                                                        @if ($item_payment_list->discount == 1)
-                                                            @php
-                                                                $amount -= $item_payment_list->price;
-                                                            @endphp
-                                                            <td class="text-end text-danger fw-bold">{{ number_format(0-$item_payment_list->price) }}</td>
-
-                                                        @else
-                                                            @php    
-                                                            $amount += $item_payment_list->price;
-                                                            @endphp
-                                                            <td class="text-end">{{ number_format($item_payment_list->price) }}</td>
-                                                        @endif
-                                                </tr>
-                                                @endforeach
-                                            </tbody>
-                                            <tfoot>
-                                                <tr>
-                                                    <th>รวม</th>
-                                                    <th class=" mb-0 fw-bold text-end" style="color: #28c76f !important;">
-                                                    {{ number_format($amount) }}
-                                                    </th>
-                                                </tr>
-                                            </tfoot>
-                                        </table>
-                                        {{--  --}}
-                                        <div class="my-2 mx-2 text-black"><b>หมายเหตุ: </b>{{ $receipt_1->remark }}</div>
-                                        <div class="modal-footer rounded-0 justify-content-between mt-2 pb-0">
-                                            <button type="button" class="btn btn-label-primary waves-effect" onclick="printPdf({{$receipt_1->id}})"><span
-                                                    class="ti-sm ti ti-printer me-2"></span>พิมพ์ใบเสร็จรับเงิน</button>
-                                            <button type="button" class="btn btn-danger me-2" onclick="changeDeleteReceipt({{ $receipt_1->id }}, {{ $receipt_1->ref_rent_bill_id }})">
-                                                <span>
-                                                    <i class="ti ti-x"></i>
-                                                    ยกเลิกใบเสร็จ
-                                                </span>
-                                            </button>
-                                        </div>
-                                        
-
-                                    </div>
+                                    @php
+                                        // แบ่งจ่ายหลายครั้ง → แสดงใบเสร็จทุกใบของบิลนี้ (เหมือนแท็บสัญญาเช่า) ไม่ใช่แค่ใบล่าสุด
+                                        $mo_bill_receipts = ($receipt_1->ref_status_id != 0 && $receipt_1->ref_rent_bill_id)
+                                            ? \App\Models\Receipt::with(['payment_list', 'user'])
+                                                ->where('ref_rent_bill_id', $receipt_1->ref_rent_bill_id)
+                                                ->where('ref_status_id', '!=', 0)
+                                                ->orderBy('id')->get()
+                                            : collect([$receipt_1]);
+                                        $mo_bill_receipt_count = $mo_bill_receipts->count();
+                                    @endphp
+                                    @foreach ($mo_bill_receipts as $mo_i => $mo_receipt)
+                                        @include('room.partials.move-out-bill-receipt', [
+                                            'receipt' => $mo_receipt,
+                                            'title' => $mo_bill_receipt_count > 1 ? 'ใบเสร็จบิลค้างชำระ (แบ่งจ่ายครั้งที่ '.($mo_i + 1).')' : 'ใบเสร็จบิลค้างชำระ',
+                                            'open' => $mo_bill_receipt_count == 1,
+                                        ])
+                                    @endforeach
                                 @else
                                     <div class="no-data-box">
                                         ไม่มีข้อมูลบิลค้างชำระ
@@ -638,7 +835,7 @@
 
                                 {{-- /////////////////////////////// --}}
 
-                                <label class="mt-4 mb-0 text-black" style="font-weight: 500;font-size: large;" for="">
+                                <label class="mt-4 mb-0 text-black" style="font-weight: 500;font-size: large;margin-left: -37px;" for="">
                                     <span class="badge badge-center rounded-pill me-1 label-move-out" style="background-color: #54BAB9 !important;">2</span>
                                     รายการทรัพย์สิน (รับห้อง)
                                 </label>
@@ -680,11 +877,12 @@
                                             </td>
                                             <td class="text-start">
                                                 <div>
-                                                    <input name="condition[{{$key}}][]" class="form-check-input" type="radio" id="notDamaged{{$key}}" onchange="sia(0,'1_damaged{{$key}}','')" @if($item->room_has_asset->condition == 1) checked @endif>
+                                                    {{-- saveAssetCondition() ต้องมาก่อน sia() — sia อาจ error ถ้าฟอร์มใบเสร็จไม่ได้เปิดอยู่ แล้วจะไม่ได้บันทึก --}}
+                                                    <input name="condition[{{$key}}][]" class="form-check-input" type="radio" value="1" id="notDamaged{{$key}}" onchange="saveAssetCondition({{ $item->room_has_asset->id }}, 1); sia(0,'1_damaged{{$key}}','')" @if($item->room_has_asset->condition == 1) checked @endif>
                                                     <label class="form-check-label" for="notDamaged{{$key}}"> ไม่เสียหาย </label>
                                                 </div>
                                                 <div>
-                                                    <input name="condition[{{$key}}][]" class="form-check-input" type="radio" id="damaged{{$key}}" onchange="sia({{ $item->fine }},'1_damaged{{$key}}','{{$item->room_has_asset->asset->name}}')" @if($item->room_has_asset->condition == 0) checked @endif> 
+                                                    <input name="condition[{{$key}}][]" class="form-check-input" type="radio" value="0" id="damaged{{$key}}" onchange="saveAssetCondition({{ $item->room_has_asset->id }}, 0); sia({{ $item->fine }},'1_damaged{{$key}}','{{$item->room_has_asset->asset->name}}')" @if($item->room_has_asset->condition == 0) checked @endif>
                                                     <label class="form-check-label" for="damaged{{$key}}"> เสียหาย </label>
                                                     {{-- <input type="hidden" id="1_damaged{{$key}}" class="price_increase"> --}}
                                                 </div>
@@ -723,6 +921,22 @@
                                 </table>
                                
 <script>
+    // จำสถานะทรัพย์สิน: บันทึก room_has_assets.condition ทันทีที่เปลี่ยน (URL แบบ absolute เพราะหน้านี้ถูก render จากทั้ง RoomController และ WorkShiftController)
+    function saveAssetCondition(room_has_asset_id, condition){
+        $.ajax({
+            url: '/room/asset/update-condition',
+            type: 'POST',
+            data: { _token: '{{ csrf_token() }}', id: room_has_asset_id, condition: condition },
+            success: function(response){
+                if(!response || !response.status){
+                    Swal.fire('บันทึกสถานะทรัพย์สินไม่สำเร็จ', (response && response.message) || '', 'error');
+                }
+            },
+            error: function(){
+                Swal.fire('บันทึกสถานะทรัพย์สินไม่สำเร็จ', '', 'error');
+            }
+        });
+    }
     function sia(fine, id, title){
         $('#'+id).val(0-fine);
         if(title == ''){
@@ -733,7 +947,8 @@
         calculateTotal()
         calculate_2Price();
     }
-    document.querySelector('input[name="evidence_file"]').addEventListener('change', function(e) {
+    // ไม่มี input นี้ในแท็บย้ายออก → เดิม error ทุกครั้งที่เปิดแท็บ (สคริปต์ส่วนที่เหลือหลังบรรทัดนี้ไม่ทำงาน)
+    document.querySelector('input[name="evidence_file"]')?.addEventListener('change', function(e) {
         const fileName = e.target.files[0]?.name;
         if (fileName) {
             alert("ไฟล์ที่เลือก: " + fileName);
@@ -742,7 +957,7 @@
 </script>
                                 {{-- //////////////// กรณี ย้ายออก /////////////// --}}
                                 <div id="moveOutReceipt">
-                                    <label class="mt-4 text-black" style="font-weight: 500;font-size: large;" for="">
+                                    <label class="mt-4 text-black" style="font-weight: 500;font-size: large;margin-left: -37px;" for="">
                                         <span class="badge badge-center rounded-pill me-1 label-move-out" style="background-color: #54BAB9 !important;">3</span>
                                         ใบเสร็จย้ายออก
                                     </label>
@@ -758,7 +973,7 @@
 
                                 {{-- /////////////// กรณี ผู้เช่าหนี //////////////// --}}
                                 <div id="badDebtBill" style="display: none;">
-                                    <label class="mt-4 text-black" style="font-weight: 500;font-size: large;" for="">
+                                    <label class="mt-4 text-black" style="font-weight: 500;font-size: large;margin-left: -37px;" for="">
                                         <span class="badge badge-center rounded-pill me-1 label-move-out" style="background-color: #54BAB9 !important;">3</span>
                                         รายการหนี้สูญ
                                     </label>
@@ -774,150 +989,352 @@
                                 <form id="form_edit_deposit_refund">
                                     @csrf
                                     <input type="hidden" name="invoice_id" value="{{ @$move_invoice_6->id }}">
-                                    <label class="my-4 text-black" style="font-weight: 500;font-size: large;" for="">
+                                    <input type="hidden" name="ref_contract_id" value="{{ @$contract->id }}">
+                                    <label class="my-4 text-black" style="font-weight: 500;font-size: large;margin-left: -37px;" for="">
                                         <span class="badge badge-center rounded-pill me-1 label-move-out" style="background-color: #54BAB9 !important;">4</span>
                                         เงินประกัน
                                     </label>
-                                        @if (@$move_invoice_6->payment_list)
-                                
-                                        <table class="table table-bordered table-detail" id="discount-table3" >
-                                            <thead>
-                                                <tr>
-                                                    <th>รายการ</th>
-                                                    <th width="35%">จำนวนเงิน (บาท)</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                    @foreach ($move_invoice_6->payment_list as $k => $prakan)
-                                                    @php
-                                                    if ($prakan->discount == 1) {
-                                                        continue;
-                                                    }
-                                                        
-                                                    @endphp
-                                                        <tr>
-                                                            <td>
-                                                                @if ($k == 0)
-                                                                    {{ $prakan->title }}
-                                                                    <input name="payment_list_p[title][]" type="hidden" class="payment_list_title" value="{{ $prakan->title }}">
-                                                                @else
-                                                                    <input name="payment_list_p[title][]" type="text" class="form-control payment_list_title deposit-list" disabled placeholder="หัวข้อรายการ" value="{{ $prakan->title }}">
-                                                                @endif
-                                                            </td>
-                                                            <td class="text-end">
-                                                                <input type="number" name="payment_list_p[price][]" class="form-control calculate_3 price_increase deposit-list" value="{{ (int)$prakan->price }}" placeholder="จำนวนเงิน" max="" disabled oninput="calculate_3Price()">
-                                                            </td>
-                                                        </tr>
-                                                    @endforeach
-                                                
 
-                                            </tbody>
-                                            <tfoot>
-                                                    <input type="hidden" class="total-price_3" id="deposit_amount" value="{{ $move_invoice_6->total_amount }}">
-                                                <tr>
-                                                    <th>รวม</th>
-                                                    <th class="text-end mb-0 fw-bold total-price_3">
-                                                        {{ $move_invoice_6->total_amount }}
-                                                    </th>
-                                                </tr>
-                                            </tfoot>
-                                        </table>
-                                                @endif
-                                        
-                                        <div id="save-deposit-refund" style="display: none;" align="right" class="mt-2">
+                                    {{-- บิลเงินประกัน เพิ่มได้ไม่จำกัดใบ (แต่ละใบ = RentBill ref_type_id 6 ของสัญญานี้) --}}
+                                    <div id="deposit-bills-wrapper">
+                                        @foreach ($deposit_bills as $bi => $deposit_bill)
+                                            <div class="deposit-bill-block" data-bill-index="{{ $bi }}">
+                                                <input type="hidden" class="deposit-bill-invoice-id" name="deposit_bills[{{ $bi }}][invoice_id]" value="{{ $deposit_bill->id }}">
+                                                <div class="deposit-bill-head">
+                                                    <div class="deposit-bill-title">
+                                                        ใบเงินประกันที่ <span class="deposit-bill-no">{{ $bi+1 }}</span>
+                                                        <span class="deposit-bill-number">เลขที่ {{ $deposit_bill->invoice_number }}</span>
+                                                    </div>
+                                                    @if ($bi > 0)
+                                                        <button type="button" class="btn btn-sm btn-danger waves-effect remove-deposit-bill deposit-edit-only">
+                                                            <i class="ti ti-trash me-1"></i>ลบใบนี้
+                                                        </button>
+                                                    @endif
+                                                </div>
+                                                <table class="table table-bordered table-detail deposit-bill-table">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>รายการ</th>
+                                                            <th class="text-end deposit-col-amount">จำนวนเงิน (บาท)</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @foreach ($deposit_bill->payment_list as $k => $prakan)
+                                                        @php
+                                                        if ($prakan->discount == 1) {
+                                                            continue;
+                                                        }
+                                                        @endphp
+                                                            <tr>
+                                                                <td>
+                                                                    @if ($bi == 0 && $k == 0)
+                                                                        <span class="deposit-row-fixed-title">{{ $prakan->title }}</span>
+                                                                        <input name="deposit_bills[{{ $bi }}][title][]" type="hidden" class="payment_list_title" value="{{ $prakan->title }}">
+                                                                    @else
+                                                                        <input name="deposit_bills[{{ $bi }}][title][]" type="text" class="form-control form-control-sm payment_list_title deposit-list" disabled placeholder="หัวข้อรายการ" value="{{ $prakan->title }}">
+                                                                    @endif
+                                                                </td>
+                                                                <td>
+                                                                    <div class="deposit-row-amount">
+                                                                        <input type="number" name="deposit_bills[{{ $bi }}][price][]" class="form-control form-control-sm text-end calculate_3 price_increase deposit-list" value="{{ (int)$prakan->price }}" placeholder="จำนวนเงิน" disabled oninput="calculate_3Price()">
+                                                                        @if ($bi == 0 && $k == 0)
+                                                                            <span class="deposit-row-remove-spacer deposit-edit-only"></span>
+                                                                        @else
+                                                                            <button type="button" class="btn btn-sm btn-label-danger waves-effect remove-row3 deposit-edit-only" title="ลบรายการ"><i class="ti ti-trash"></i></button>
+                                                                        @endif
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        @endforeach
+                                                    </tbody>
+                                                    <tfoot>
+                                                        <tr>
+                                                            <th>รวมใบนี้</th>
+                                                            <th class="text-end deposit-bill-subtotal">
+                                                                {{ number_format($deposit_bill->total_amount) }}
+                                                            </th>
+                                                        </tr>
+                                                    </tfoot>
+                                                </table>
+                                                <div class="deposit-bill-actions deposit-edit-only">
+                                                    <button type="button" class="btn btn-sm btn-warning waves-effect waves-light add-deposit-row">
+                                                        <i class="ti ti-plus me-1"></i>เพิ่มรายการ
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        @endforeach
+                                    </div>
+
+                                    <input type="hidden" class="total-price_3" id="deposit_amount" value="{{ $deposit_bills->sum(function($b){ return $b->total_amount; }) }}">
+                                    <div class="deposit-grand-total">
+                                        <span>รวมเงินประกันทั้งหมด</span>
+                                        <span class="deposit-grand-total-value"><span class="total-price_3">{{ number_format($deposit_bills->sum(function($b){ return $b->total_amount; })) }}</span> บาท</span>
+                                    </div>
+
+                                        <div id="save-deposit-refund" class="deposit-footer-actions" style="display: none;">
                                             <button
-                                                    id="add_expenses3"
-                                                    style="padding-right: 14px;padding-left: 14px;"
-                                                    class="btn btn-sm buttons-collection btn-label-warning waves-effect waves-light me-2"
-                                                    tabindex="0" aria-controls="DataTables_Table_0"
-                                                    type="button" aria-haspopup="dialog"
-                                                    aria-expanded="false">
-                                                <span>
-                                                <i class="ti ti-plus"></i> เพิ่มรายการ</span>
+                                                    id="add_deposit_bill"
+                                                    class="btn btn-info waves-effect waves-light"
+                                                    type="button">
+                                                <i class="ti ti-file-plus me-1"></i>เพิ่มบิลเงินประกัน
                                             </button>
-                                            
-                                            <button 
-                                                    style="padding-right: 14px;padding-left: 14px;"
-                                                    class="btn buttons-collection btn-success waves-effect waves-light me-2"
-                                                    tabindex="0" aria-controls="DataTables_Table_0"
-                                                    type="submit" aria-haspopup="dialog"
-                                                    aria-expanded="false">
-                                                <span>
-                                                <i class="fa fa-save me-1 fa-lg my-2"></i> บันทึกรายการคืนเงิน</span>
+
+                                            <button
+                                                    class="btn btn-success waves-effect waves-light"
+                                                    type="submit">
+                                                <i class="fa fa-save me-1"></i>บันทึกรายการคืนเงิน
                                             </button>
                                         </div>
-                                        <div id="edit-deposit-refund" align="right" class="mt-2">
+                                        <div id="edit-deposit-refund" class="deposit-footer-actions">
                                             <button
                                                 {{-- @if (@$receipt) disabled @endif --}}
-                                                style="padding-right: 14px;padding-left: 14px;"
-                                                class="btn buttons-collection btn-warning waves-effect waves-light"
+                                                class="btn btn-warning waves-effect waves-light"
                                                 type="button"
                                                 onClick="editFormDepositRefund()"
                                             >
-                                                <i class="ti ti-pencil me-1"></i> แก้ไขรายการคืนเงินประกัน
+                                                <i class="ti ti-pencil me-1"></i>แก้ไขรายการคืนเงินประกัน
                                             </button>
                                         </div>
                                 </form>
+                                <style>
+                                    /* ส่วนเงินประกัน (ย้ายออก) — บิลได้หลายใบ */
+                                    #form_edit_deposit_refund .deposit-bill-block {
+                                        border: 1px solid #dbdade;
+                                        border-radius: 8px;
+                                        padding: 16px;
+                                        margin-bottom: 16px;
+                                        background-color: #fff;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-block.is-new {
+                                        border-color: #ffcfa3;
+                                        background-color: #fff8f1;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-head {
+                                        display: flex;
+                                        justify-content: space-between;
+                                        align-items: center;
+                                        gap: 12px;
+                                        min-height: 34px;
+                                        margin-bottom: 10px;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-title {
+                                        font-weight: 600;
+                                        font-size: 15px;
+                                        color: #000;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-number {
+                                        font-weight: 400;
+                                        font-size: 13px;
+                                        color: #a5a3ae;
+                                        margin-left: 6px;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-table {
+                                        margin-bottom: 0;
+                                        width: 100%;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-table th,
+                                    #form_edit_deposit_refund .deposit-bill-table td {
+                                        padding: 10px 12px;
+                                        vertical-align: middle;
+                                    }
+                                    #form_edit_deposit_refund .deposit-col-amount {
+                                        width: 38%;
+                                    }
+                                    #form_edit_deposit_refund .deposit-row-fixed-title {
+                                        display: inline-block;
+                                        padding: 6px 0;
+                                    }
+                                    #form_edit_deposit_refund .deposit-row-amount {
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: flex-end;
+                                        gap: 8px;
+                                    }
+                                    #form_edit_deposit_refund .deposit-row-amount .form-control {
+                                        flex: 1 1 auto;
+                                        min-width: 0;
+                                    }
+                                    /* ปุ่มลบรายการ และช่องว่างแทนปุ่ม (แถวที่ลบไม่ได้) ให้กว้างเท่ากัน คอลัมน์จะได้ตรงกัน */
+                                    #form_edit_deposit_refund .deposit-row-amount .remove-row3,
+                                    #form_edit_deposit_refund .deposit-row-remove-spacer {
+                                        flex: 0 0 34px;
+                                        width: 34px;
+                                        height: 32px;
+                                        padding: 0;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-table tfoot th {
+                                        background-color: #f8f7fa;
+                                        font-weight: 600;
+                                    }
+                                    #form_edit_deposit_refund .deposit-bill-actions {
+                                        display: flex;
+                                        justify-content: flex-end;
+                                        margin-top: 12px;
+                                    }
+                                    #form_edit_deposit_refund .deposit-grand-total {
+                                        display: flex;
+                                        justify-content: space-between;
+                                        align-items: center;
+                                        gap: 12px;
+                                        border: 1px solid #d9d9d9;
+                                        border-radius: 8px;
+                                        padding: 14px 16px;
+                                        background-color: #f3faf8;
+                                        font-weight: 600;
+                                        font-size: 15px;
+                                        color: #000;
+                                    }
+                                    #form_edit_deposit_refund .deposit-grand-total-value {
+                                        font-size: 16px;
+                                    }
+                                    #form_edit_deposit_refund .deposit-footer-actions {
+                                        display: flex;
+                                        justify-content: flex-end;
+                                        flex-wrap: wrap;
+                                        gap: 10px;
+                                        margin-top: 16px;
+                                    }
+                                    #form_edit_deposit_refund .deposit-edit-only {
+                                        display: none;
+                                    }
+                                    #form_edit_deposit_refund.is-editing .deposit-edit-only {
+                                        display: block;
+                                    }
+                                    #form_edit_deposit_refund.is-editing .deposit-bill-actions.deposit-edit-only {
+                                        display: flex;
+                                    }
+                                    #form_edit_deposit_refund.is-editing .deposit-bill-head .deposit-edit-only,
+                                    #form_edit_deposit_refund.is-editing .deposit-row-amount .deposit-edit-only {
+                                        display: inline-flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                    }
+                                </style>
                                         <script>
                                             function editFormDepositRefund(){
                                                 $('#edit-deposit-refund').hide();
-                                                $('#save-deposit-refund').show();
+                                                $('#save-deposit-refund').css('display', 'flex');
                                                 $('.deposit-list').prop('disabled', false);
-                                                
+                                                $('#form_edit_deposit_refund').addClass('is-editing'); // ปุ่มเพิ่ม/ลบ โผล่ตอนแก้ไขเท่านั้น
                                             }
-                                        document.getElementById('add_expenses3').addEventListener('click', function() {
-                                            const tableBody = document.querySelector('#discount-table3 tbody');
-                                            const newRow = document.createElement('tr');
-                                            newRow.style.backgroundColor = 'rgb(255 240 225)'; // Set background color
-                                            newRow.innerHTML = `
-                                                <td>
-                                                    <input name="payment_list_p[title][]" type="text" class="form-control payment_list_title" placeholder="หัวข้อรายการ" required />
-                                                </td>
-                                                <td class="text-end">
-                                                    <div style="display: flex; align-items: center; gap: 10px;">
-                                                        <input name="payment_list_p[price][]" type="number" class="form-control calculate_3 add_expenses3_price" oninput="calculate_3Price()" placeholder="จำนวนเงิน" required style="flex: 1;" autocomplete=off />
-                                                        <button type="button" class="btn btn-danger btn-sm remove-row3">ลบ</button>
-                                                    </div>
-                                                </td>
-                                            `;
-                                            
-                                            tableBody.appendChild(newRow);
-                                            addRemoveEvent_3(newRow);
-                                        });
-                                    
-                                        function addRemoveEvent_3(row) {
-                                            row.querySelector('.remove-row3').addEventListener('click', function() {
-                                                row.remove();
+
+                                            // เพิ่มบิลเงินประกันได้ไม่จำกัดใบ — index ของบิลใหม่ต้องไม่ชนของเดิม
+                                            var depositBillIndex = $('#deposit-bills-wrapper .deposit-bill-block').length;
+
+                                            function depositRowHtml(billIndex){
+                                                return `
+                                                    <td>
+                                                        <input name="deposit_bills[${billIndex}][title][]" type="text" class="form-control form-control-sm payment_list_title" placeholder="หัวข้อรายการ" required />
+                                                    </td>
+                                                    <td>
+                                                        <div class="deposit-row-amount">
+                                                            <input name="deposit_bills[${billIndex}][price][]" type="number" class="form-control form-control-sm text-end calculate_3" oninput="calculate_3Price()" placeholder="จำนวนเงิน" required autocomplete=off />
+                                                            <button type="button" class="btn btn-sm btn-label-danger waves-effect remove-row3 deposit-edit-only" title="ลบรายการ"><i class="ti ti-trash"></i></button>
+                                                        </div>
+                                                    </td>
+                                                `;
+                                            }
+
+                                            // เพิ่มรายการ (ในบิลใบที่กด)
+                                            $('#deposit-bills-wrapper').on('click', '.add-deposit-row', function(){
+                                                const block = $(this).closest('.deposit-bill-block');
+                                                const billIndex = block.data('bill-index');
+                                                const newRow = document.createElement('tr');
+                                                newRow.innerHTML = depositRowHtml(billIndex);
+                                                block.find('.deposit-bill-table tbody')[0].appendChild(newRow);
+                                                $(newRow).find('.payment_list_title').trigger('focus');
                                                 calculate_3Price();
                                             });
-                                        }
+
+                                            // ลบรายการ
+                                            $('#deposit-bills-wrapper').on('click', '.remove-row3', function(){
+                                                $(this).closest('tr').remove();
+                                                calculate_3Price();
+                                            });
+
+                                            // ลบบิลทั้งใบ (ลบจริงตอนกดบันทึกรายการคืนเงิน)
+                                            $('#deposit-bills-wrapper').on('click', '.remove-deposit-bill', function(){
+                                                $(this).closest('.deposit-bill-block').remove();
+                                                renumberDepositBills();
+                                                calculate_3Price();
+                                            });
+
+                                            // เพิ่มบิลเงินประกันใบใหม่
+                                            $('#add_deposit_bill').on('click', function(){
+                                                const billIndex = depositBillIndex++;
+                                                const block = $(`
+                                                    <div class="deposit-bill-block is-new" data-bill-index="${billIndex}">
+                                                        <input type="hidden" class="deposit-bill-invoice-id" name="deposit_bills[${billIndex}][invoice_id]" value="">
+                                                        <div class="deposit-bill-head">
+                                                            <div class="deposit-bill-title">
+                                                                ใบเงินประกันที่ <span class="deposit-bill-no"></span>
+                                                                <span class="deposit-bill-number">(ใบใหม่)</span>
+                                                            </div>
+                                                            <button type="button" class="btn btn-sm btn-danger waves-effect remove-deposit-bill deposit-edit-only">
+                                                                <i class="ti ti-trash me-1"></i>ลบใบนี้
+                                                            </button>
+                                                        </div>
+                                                        <table class="table table-bordered table-detail deposit-bill-table">
+                                                            <thead>
+                                                                <tr>
+                                                                    <th>รายการ</th>
+                                                                    <th class="text-end deposit-col-amount">จำนวนเงิน (บาท)</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody></tbody>
+                                                            <tfoot>
+                                                                <tr>
+                                                                    <th>รวมใบนี้</th>
+                                                                    <th class="text-end deposit-bill-subtotal">0</th>
+                                                                </tr>
+                                                            </tfoot>
+                                                        </table>
+                                                        <div class="deposit-bill-actions deposit-edit-only">
+                                                            <button type="button" class="btn btn-sm btn-label-warning waves-effect waves-light add-deposit-row">
+                                                                <i class="ti ti-plus me-1"></i>เพิ่มรายการ
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                `);
+
+                                                $('#deposit-bills-wrapper').append(block);
+                                                block.find('.add-deposit-row').trigger('click'); // เริ่มให้ 1 รายการ
+                                                renumberDepositBills();
+                                            });
+
+                                            function renumberDepositBills(){
+                                                $('#deposit-bills-wrapper .deposit-bill-block').each(function(i){
+                                                    $(this).find('.deposit-bill-no').first().text(i+1);
+                                                });
+                                            }
+
                                             calculate_3Price();
-                                        function calculate_3Price() { 
-                                            const inputs = document.querySelectorAll('.calculate_3');  // เลือกทุก input ที่มี class="calculate"
+                                        function calculate_3Price() {
                                             let total = 0;
 
-                                            inputs.forEach(input => {
-                                                // ลบเครื่องหมายจุลภาคจากค่าที่รับมา
-                                                let value = input.value.replace(/,/g, ''); 
-                                                
-                                                if (value.trim() !== "" && !isNaN(value)) {
-                                                    // ตรวจสอบว่า input มี class="discount_price_3" หรือไม่
-                                                    if (input.classList.contains('discount_price_3')) {
-                                                        // ถ้ามี class="discount_price_3", ลบค่าออกจาก total
-                                                        total -= parseFloat(value.replace(/[^0-9.-]+/g, ""));
-                                                    } else {
-                                                        // ถ้าไม่มี class="discount_price_3", เพิ่มค่าเข้าไปใน total
-                                                        if (!isNaN(value) && value.trim() !== "") {
-                                                            total += parseFloat(value);
+                                            // ยอดรวมของบิลเงินประกันแต่ละใบ
+                                            $('#deposit-bills-wrapper .deposit-bill-block').each(function(){
+                                                let subtotal = 0;
+
+                                                $(this).find('.calculate_3').each(function(){
+                                                    let value = String(this.value).replace(/,/g, '');
+
+                                                    if (value.trim() !== "" && !isNaN(value)) {
+                                                        if (this.classList.contains('discount_price_3')) {
+                                                            subtotal -= parseFloat(value.replace(/[^0-9.-]+/g, ""));
+                                                        } else {
+                                                            subtotal += parseFloat(value);
                                                         }
                                                     }
-                                                }
+                                                });
+
+                                                $(this).find('.deposit-bill-subtotal').html(subtotal.toLocaleString());
+                                                total += subtotal;
                                             });
+
                                             $('.total-price_3').html(total.toLocaleString());
                                             $('.amount').html('ยอดเงินประกันคืนผู้เช่า '+total.toLocaleString()+' บาท');
                                             $('.total-price_3').val(total);
-                                            // อัปเดตค่า total ใน span#total-price
-                                            // document.getElementById('total-price').innerText = total.toLocaleString();
                                         }
                                 </script>
 
@@ -932,6 +1349,23 @@
                                             สรุปการย้ายออก
                                         </span>
                                         {{-- <h4 class="my-4 amount">  </h4> --}}
+                                        @php
+                                            // สรุปกรณีผู้เช่าหนี = เงินประกัน − ค่าเช่าที่หักจากเงินประกันแล้ว − รายการหนี้สูญ − ค่าเช่าที่ยังค้างชำระ
+                                            // ติดลบ = หนี้สูญ, ไม่ติดลบ = หอพักได้รับเงินประกัน (ตรงกับ pdf/bad-debt)
+                                            $bd_deposit = $deposit_bills->sum(fn ($b) => $b->total_amount);
+                                            $bd_rent_deducted = (@$receipt_1 && $receipt_1->payment_channel == 7 && $receipt_1->ref_status_id != 0) ? $receipt_1->total_amount : 0;
+                                            $bd_list_total = optional($bad_debt_invoice)->total_amount ?? 0;
+                                            $bd_rent_unpaid = @$move_invoice_7 ? max($move_invoice_7->balance_amount, 0) : 0;
+                                            $cal_bad_debt = $bd_deposit - $bd_rent_deducted - $bd_list_total - $bd_rent_unpaid;
+                                        @endphp
+                                        {{-- สรุปกรณีผู้เช่าหนี (แสดงเมื่อเลือกแท็บ "ผู้เช่าหนี" — showEscapes) --}}
+                                        <h4 class="my-4 bad-debt-summary" style="display: none;">
+                                            @if ($cal_bad_debt < 0)
+                                                <span class="text-danger">หนี้สูญ &nbsp; {{ number_format(abs($cal_bad_debt)) }}&nbsp; บาท</span>
+                                            @else
+                                                <span class="text-success">หอพักได้รับเงินประกัน &nbsp; {{ number_format($cal_bad_debt) }}&nbsp; บาท</span>
+                                            @endif
+                                        </h4>
                                         <h4 class="my-4 move-out-summary">
                                             @if ($cal >= 0)
                                             <span class="text-danger">
@@ -946,46 +1380,29 @@
                                         <table class="table table-bordered mt-4 table-detail" style="width: 60%;margin: auto;">
                                             <thead>
                                             <tr class="text-start">
-                                                <th>วันที่ย้ายออก</th>
-                                                <th style="color: red !important;">
-                                                    {{ date('d/m/Y') }}
+                                                <th class="align-middle"><label for="move_out_date" class="mb-0">วันที่ย้ายออก</label><span class="text-danger"> *</span></th>
+                                                <th>
+                                                    {{-- บันทึกลง occupancys.move_out_date ตอนกดจบย้ายออก (move_out_submit) — ค่าเริ่มต้น = วันนี้ แก้ได้ --}}
+                                                    <input type="text" name="move_out_date" id="move_out_date" class="form-control datepicker text-danger fw-bold"
+                                                        value="{{ date('d/m/Y') }}" autocomplete="off" required>
+                                                    <script>
+                                                        $('#move_out_date').datepicker({ format: 'dd/mm/yyyy', autoclose: true, todayHighlight: true });
+                                                    </script>
                                                 </th>
                                             </tr>
                                             </thead>
                                         </table>
                                     </div>
-                                    <div class="modal-footer rounded-0 justify-content-start mb-0">
-                                        
-                                        <button id="print-move-out-btn" type="button" class="btn btn-label-primary waves-effect text-black"
-                                         onclick="printPdfInvoice({{ @$move_invoice_type_7->id }})"
-                                        >
-                                         <span
-                                                class="ti-md ti ti-printer me-2"></span>พิมพ์ใบย้ายออก
-                                        </button>
-
-                                        {{-- <button id="print-bad-debt-btn" type="button" class="btn btn-label-primary waves-effect text-black"
-                                        style="display: none!important;"
-                                         onclick="printPdfInvoice({{ @$move_invoice_type_7->id }})"
-                                        >
-                                        
-                                         <span
-                                                class="ti-md ti ti-printer me-2"></span>พิมพ์ใบย้ายออก
-                                        </button> --}}
-                                        {{-- <button type="button" class="btn btn-main waves-effect ms-auto"
-                                        onclick="payment_bad_debt()"
-                                        >
-                                            บันทึกยอดเงินทั้งหมดแล้วย้ายออก
-                                        </button> --}}
-                                        {{-- <button type="submit" class="btn btn-main waves-effect ms-auto">
-                                            บันทึกยอดเงินทั้งหมดแล้วย้ายออก
-                                        </button> --}}
-                                    </div>
+                                    {{-- ปุ่มพิมพ์ใบย้ายออก ย้ายไปอยู่คู่กับปุ่ม "บันทึกยอดเงินทั้งหมดแล้วย้ายออก" ด้านล่าง --}}
                                     <script>
-                                        
-                                        function printPdfInvoice(id) {
+
+                                        // summary: 1 = แบบมีสรุปยอดเงิน, 0 = แบบไม่มีสรุปยอดเงิน
+                                        // kind: 'bad-debt' = ใบย้ายออก(ผู้เช่าหนี) (PDFController::bad_debt_not_yet_recorded), อื่น ๆ = ใบย้ายออกปกติ
+                                        function printPdfInvoice(id, summary, kind) {
                                             $.ajax({
-                                                url: '/pdf/invoice/move-out/not-yet-recorded/'+id,
+                                                url: (kind === 'bad-debt' ? '/pdf/invoice/bad-debt/not-yet-recorded/' : '/pdf/invoice/move-out/not-yet-recorded/') + id,
                                                 type: 'GET',
+                                                data: { summary: summary === 0 ? 0 : 1 },
                                                 success: function(html) {
                                                     const iframe = document.getElementById('print-iframe');
                                                     const doc = iframe.contentWindow.document;
@@ -1072,23 +1489,42 @@
                                                                     </div>
                                                                     <div class="col-sm-4 mb-2">
                                                                     </div>
-                                                                        <div class="col-sm-3 mb-2">
+                                                                        {{-- <div class="col-sm-3 mb-2">
                                                                             <label for="bad_debt_transfer_time">เวลาโอนเงิน</label><span class="text-danger"> *</span>
                                                                             <input type="time" name="transfer_time" class="form-control" placeholder="" id="bad_debt_transfer_time" autocomplete="off"/>
-                                                                        </div>
+                                                                        </div> --}}
                                                                         <div class="col-sm-3 mb-2">
                                                                             <label for="">วันที่โอนเงิน</label><span class="text-danger"> *</span>
                                                                             <input type="text" name="payment_date2" class="form-control datepicker" placeholder="" id="" autocomplete="off" value="{{date('d/m/Y')}}" required/>
                                                                         </div>
-                                                                    <div class="col-sm-10 mt-3">
-                                                                        <label for="paymentReceipt">แนบหลักฐานการโอน</label>
+                                                                    <div class="col-sm-10 mt-3" id="badDebtSlipBox">
+                                                                        <label for="paymentReceipt">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
                                                                         <input name="evidence_of_money_transfer" type="file" class="form-control mb-2" id="paymentReceipt" accept="image/*">
                                                                         <div class="preview-container">
                                                                             <img id="preview1" src="" alt="Preview 1" style="display: none; width:30%">
                                                                         </div>
                                                                     </div>
                                                                 </div>
-                                                                
+
+                                                                <div class="col-sm-11">
+                                                                    <input name="move_out_payment_channel" class="form-check-input me-1" type="radio" id="radio_bad_debt3" value="3" onclick="togglePaymentBadDebtFields()">
+                                                                    <label class="form-check-label" for="radio_bad_debt3"> บัตรเครดิต </label>
+                                                                </div>
+                                                                {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+                                                                <div id="badDebtSlipCredit" style="display:none;"></div>
+                                                                <div class="col-sm-11">
+                                                                    <input name="move_out_payment_channel" class="form-check-input me-1" type="radio" id="radio_bad_debt4" value="4" onclick="togglePaymentBadDebtFields()">
+                                                                    <label class="form-check-label" for="radio_bad_debt4"> Agoda </label>
+                                                                </div>
+                                                                <div class="col-sm-11">
+                                                                    <input name="move_out_payment_channel" class="form-check-input me-1" type="radio" id="radio_bad_debt5" value="5" onclick="togglePaymentBadDebtFields()">
+                                                                    <label class="form-check-label" for="radio_bad_debt5"> Expedia </label>
+                                                                </div>
+                                                                <div class="col-sm-11">
+                                                                    <input name="move_out_payment_channel" class="form-check-input me-1" type="radio" id="radio_bad_debt6" value="6" onclick="togglePaymentBadDebtFields()">
+                                                                    <label class="form-check-label" for="radio_bad_debt6"> Airbnb </label>
+                                                                </div>
+
                                                                 <div class="col-sm-11 mt-3 mb-3">
                                                                     <label>หมายเหตุ</label>
                                                                     <input name="remark" type="text" class="form-control" placeholder="หมายเหตุ" />
@@ -1120,6 +1556,14 @@
                                                             const paymentChannel = document.querySelector('input[name="move_out_payment_channel"]:checked').value;
                                                             const bad_debtPaymentDetails = document.getElementById('bad_debtPaymentDetails');
                                                             const bad_debtPaymentDetails2 = document.getElementById('bad_debtPaymentDetails2');
+                                                            // ช่องแนบสลิปใช้ร่วมกัน: โอนเงิน = อยู่ในกล่องโอนเงิน, บัตรเครดิต = ย้ายไปไว้ใต้ตัวเลือกบัตรเครดิต
+                                                            // บัตรเครดิต(3) / Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายกล่องแนบสลิปไปไว้ใต้ตัวเลือกที่เลือก
+                                                            if (paymentChannel == '3' || paymentChannel == '4' || paymentChannel == '5' || paymentChannel == '6') {
+                                                                $('#badDebtSlipCredit').insertAfter($('input[name="move_out_payment_channel"]:checked').closest('div')).append($('#badDebtSlipBox')).show();
+                                                            } else {
+                                                                $('#bad_debtPaymentDetails').append($('#badDebtSlipBox'));
+                                                                $('#badDebtSlipCredit').hide();
+                                                            }
                                                             // หากเลือก โอนเงิน (value=2) ให้แสดงฟอร์มเพิ่ม
                                                             if (paymentChannel == '2') {
                                                                 bad_debtPaymentDetails.style.display = 'block';
@@ -1174,8 +1618,28 @@
                                                         </span> --}}
                                                     </h4>
                                                 </div>
-                                                <div class="modal-footer rounded-0 justify-content-center">
-                                                    {{-- <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">ยกเลิก</button> --}}
+                                                <div class="modal-footer rounded-0 justify-content-center gap-2">
+                                                    {{-- ปุ่มพิมพ์ (เลือกแบบมี/ไม่มีสรุปยอดเงิน) — showMoveOut/showEscapes สลับว่าแสดงอันไหนตามแท็บ --}}
+                                                    <div id="print-move-out-btn" class="btn-group dropup">
+                                                        <button type="button" class="btn btn-label-primary waves-effect text-black dropdown-toggle"
+                                                            data-bs-toggle="dropdown" aria-expanded="false">
+                                                            <span class="ti-md ti ti-printer me-2"></span>พิมพ์ใบย้ายออก
+                                                        </button>
+                                                        <ul class="dropdown-menu">
+                                                            <li><a class="dropdown-item" href="javascript:void(0);" onclick="printPdfInvoice({{ @$move_invoice_type_7->id }}, 1)">แบบมีสรุปยอดเงิน</a></li>
+                                                            <li><a class="dropdown-item" href="javascript:void(0);" onclick="printPdfInvoice({{ @$move_invoice_type_7->id }}, 0)">แบบไม่มีสรุปยอดเงิน</a></li>
+                                                        </ul>
+                                                    </div>
+                                                    <div id="print-bad-debt-btn" class="btn-group dropup" style="display: none !important;">
+                                                        <button type="button" class="btn btn-label-primary waves-effect text-black dropdown-toggle"
+                                                            data-bs-toggle="dropdown" aria-expanded="false">
+                                                            <span class="ti-md ti ti-printer me-2"></span>พิมพ์ใบย้ายออก(ผู้เช่าหนี)
+                                                        </button>
+                                                        <ul class="dropdown-menu">
+                                                            <li><a class="dropdown-item" href="javascript:void(0);" onclick="printPdfInvoice({{ @$move_invoice_type_7->id }}, 1, 'bad-debt')">แบบมีสรุปยอดเงิน</a></li>
+                                                            <li><a class="dropdown-item" href="javascript:void(0);" onclick="printPdfInvoice({{ @$move_invoice_type_7->id }}, 0, 'bad-debt')">แบบไม่มีสรุปยอดเงิน</a></li>
+                                                        </ul>
+                                                    </div>
                                                     <button class="btn btn-info" type="submit">
                                                         <span>
                                                         <i class="ti-md ti ti-report-money"></i>
@@ -1223,10 +1687,13 @@
                                     }
 
                                     function editMeter() {
+                                        // ปลายทางการเพิ่มแถวค่าน้ำ-ค่าไฟ = ตารางใบเสร็จย้ายออก
+                                        window.__meterAddRow = (typeof addRow === 'function') ? addRow : null;
                                         const moveOutEditMeter = new bootstrap.Modal(document.getElementById('move-out-edit-meter'));
                                         moveOutEditMeter.show();
-                                        $('.water-old').val('{{ intval(@$meter->water_unit) }}');
-                                        $('.electric-old').val('{{ intval(@$meter->electricity_unit) }}');
+                                        // เลขก่อนหน้า = เลขมิเตอร์ที่บิลค่าเช่าใบล่าสุดคิดไปถึง ถ้ายังไม่เคยออกบิลค่าน้ำ-ค่าไฟ ใช้เลขมิเตอร์แรกเข้าในสัญญา
+                                        $('.water-old').val('{{ intval(@$move_out_water_start) }}');
+                                        $('.electric-old').val('{{ intval(@$move_out_electricity_start) }}');
                                         $('.water-new').val('{{ intval(@$meter->water_unit) }}');
                                         $('.electric-new').val('{{ intval(@$meter->electricity_unit) }}');
 
@@ -1275,7 +1742,9 @@
                                                 $.ajax({
                                                     url: '/room/move-out-submit', // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                                                     type: 'POST',
-                                                    data: $(this).serialize(),
+                                                    data: new FormData(this), // FormData เพื่อส่งไฟล์สลิปได้ (serialize ส่งไฟล์ไม่ได้)
+                                                    contentType: false,
+                                                    processData: false,
                                                     success: function(response) {
                                                         if(response == true){
                                                             
@@ -1489,7 +1958,7 @@
                                             this.reportValidity();
                                             return console.log('ฟอร์มไม่ถูกต้อง');
                                         }
-                                        var amount_receipt_move_out = parseFloat($('#amount_receipt_move_out').html());
+                                        var amount_receipt_move_out = parseFloat(($('#amount_bad_debt').text() || '').replace(/,/g, ''));
 
                                         // ถ้าไม่ใช่ตัวเลข ให้ตั้งค่าเป็น 0 เพื่อกัน error
                                         if (isNaN(amount_receipt_move_out)) {
@@ -1643,6 +2112,10 @@
                                             // ถ้าฟอร์มไม่ถูกต้อง
                                             this.reportValidity();
                                             return console.log('ฟอร์มไม่ถูกต้อง');
+                                        }
+                                        // แบ่งจ่าย: ต้องมีรายการ ยอด > 0 และไม่เกินยอดค้างชำระ
+                                        if (typeof moveSplitValidate === 'function' && !moveSplitValidate()) {
+                                            return;
                                         }
                                         // return alert(123);
                                         Swal.fire({

@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -37,14 +37,27 @@
     border-top: 65px solid #54BAB9;
     border-right: 65px solid transparent;
 }
+/* ช่องเลือกตำแหน่งในตาราง (select2 + form-select-lg): กล่องสูงกว่าลูกศรของธีม (ลูกศรสูงคงที่ ชิดบน top: 1px)
+   → ลูกศรลอยขึ้นบน และชิดขอบขวา ; ยืดกรอบลูกศรเต็มความสูงกล่อง ขยับเข้าจากขอบขวา แล้ววางลูกศรกึ่งกลางกรอบทั้งสองแนว */
+#table-data .select2-container--default .select2-selection--single .select2-selection__arrow {
+    top: 0;
+    bottom: 0;
+    right: .5rem;
+    height: auto;
+}
+#table-data .select2-container--default .select2-selection--single .select2-selection__arrow b {
+    top: 50%;
+    left: 50%;
+    margin: 0;
+    transform: translate(-50%, -50%);
+}
 </style>
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -57,6 +70,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -97,10 +111,9 @@
                                                         <div class="d-flex align-items-center mb-2 mb-md-0">
                                                             <label class="">Show</label>
                                                             <select onchange='loadData("{{$page_url}}/datatable")' name="limit" class="form-select ms-2 me-2 p_search" style="width:100px">
-                                                                <option value="5">5</option>
                                                                 <option value="10">10</option>
-                                                                <option value="15">15</option>
-                                                                <option value="20">20</option>
+                                                                <option value="25">25</option>
+                                                                <option value="50">50</option>
                                                                 <option value="100">100</option>
                                                             </select>
                                                         </div>
@@ -126,6 +139,14 @@
                                                                 aria-expanded="false" data-bs-toggle="modal" data-bs-target="#addserviceModal">
                                                             <span><i class="ti ti-plus"></i> เพิ่มพนักงาน</span>
                                                         </button>
+                                                        @if (Auth::user()->isOwner())
+                                                        <button
+                                                                style="padding-right: 14px;padding-left: 14px;margin-right: 0px;"
+                                                                class="btn btn-primary waves-effect waves-light ms-2 d-write"
+                                                                type="button" data-bs-toggle="modal" data-bs-target="#positionPermissionModal">
+                                                            <span><i class="ti ti-shield-lock"></i> สิทธิ์ตามตำแหน่ง</span>
+                                                        </button>
+                                                        @endif
                                                         {{-- <button
                                                                 style="padding-right: 14px;padding-left: 14px;margin-right: 0px;"
                                                                 class="btn btn-primary buttons-collection  btn-info waves-effect waves-light d-write"
@@ -310,6 +331,31 @@
             </div>
         </div>
     </div>
+    @if (Auth::user()->isOwner())
+    <!-- สิทธิ์เริ่มต้นตามตำแหน่ง -->
+    <div class="modal fade modalHeadDecor" id="positionPermissionModal" tabindex="-1" aria-hidden="true" data-bs-focus="false">
+        <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+            <div class="modal-content rounded-0">
+                <div class="modal-header rounded-0">
+                    <h5 class="modal-title">&nbsp;จัดการสิทธิ์ตามตำแหน่ง</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body px-4 pt-4">
+                    <ul class="nav nav-pills mb-4 flex-wrap gap-2" id="position-permission-tabs">
+                        @foreach ($position as $pos)
+                            <li class="nav-item">
+                                <button type="button" class="nav-link border {{ $loop->first ? 'active' : '' }}" data-position-id="{{ $pos->id }}">
+                                    <i class="ti ti-user-shield me-1"></i> {{ $pos->position_name }}
+                                </button>
+                            </li>
+                        @endforeach
+                    </ul>
+                    <div id="position-permission-body"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
     <div class="modal fade modalHeadDecor" id="insurance" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-xl" role="document" id="view">
             
@@ -550,7 +596,7 @@
             // return alert(123);
             Swal.fire({
                 title: 'ยืนยันการดำเนินการ?',
-                text: 'คุณต้องการเปลี่ยนตำแหน่งพนักงานหรือไม่?',
+                text: 'คุณต้องการเปลี่ยนตำแหน่งพนักงานหรือไม่? สิทธิ์การใช้งานจะถูกตั้งตามสิทธิ์ของตำแหน่งใหม่',
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
@@ -571,7 +617,10 @@
                         },
                         success: function(response) {
                             if(response == true){
-                                Swal.fire('เปลี่ยนตำแหน่งพนักงานเรียบร้อยแล้ว', '', 'success');
+                                Swal.fire('เปลี่ยนตำแหน่งพนักงานเรียบร้อยแล้ว', 'ตั้งสิทธิ์ตามตำแหน่งใหม่แล้ว', 'success');
+                                loadData(page);
+                            }else{
+                                Swal.fire('ไม่สามารถเปลี่ยนตำแหน่งได้', '', 'error');
                                 loadData(page);
                             }
                         },
@@ -589,6 +638,79 @@
         // window.onload = function() {
         //     $('#addserviceModal').modal('show');
         // };
+
+        ///////////////////////////////////////////////
+        // สิทธิ์เริ่มต้นตามตำแหน่ง
+        ///////////////////////////////////////////////
+        function loadPositionPermission(positionId){
+            $('#position-permission-body').html('<div class="text-center py-5"><div class="spinner-border text-primary"></div></div>');
+            $.get('{{$page_url}}/position-permission/' + positionId, function(html){
+                $('#position-permission-body').html(html);
+                ppRefresh();
+            }).fail(function(){
+                $('#position-permission-body').html('<div class="alert alert-danger">โหลดข้อมูลไม่สำเร็จ</div>');
+            });
+        }
+        function ppRefresh(){
+            var $f = $('#position_permission_form');
+            $f.find('.pp-group').each(function(){
+                var $items = $(this).find('.pp-item');
+                $(this).find('.pp-group-toggle').prop('checked', $items.length > 0 && $items.filter(':checked').length === $items.length);
+            });
+            $f.find('.pp-count-on').text($f.find('.pp-item:checked').length);
+            $f.find('.pp-count-all').text($f.find('.pp-item').length);
+        }
+        function ppToggleAll(on){
+            $('#position_permission_form .pp-item').prop('checked', on);
+            ppRefresh();
+        }
+        $('#positionPermissionModal').on('show.bs.modal', function(){
+            var id = $('#position-permission-tabs .nav-link.active').data('position-id');
+            if (id) loadPositionPermission(id);
+        });
+        $(document).on('click', '#position-permission-tabs .nav-link', function(){
+            $('#position-permission-tabs .nav-link').removeClass('active');
+            $(this).addClass('active');
+            loadPositionPermission($(this).data('position-id'));
+        });
+        $(document).on('change', '#position_permission_form .pp-group-toggle', function(){
+            $(this).closest('.pp-group').find('.pp-item').prop('checked', this.checked);
+            ppRefresh();
+        });
+        $(document).on('change', '#position_permission_form .pp-item', ppRefresh);
+        $(document).on('submit', '#position_permission_form', function(event){
+            event.preventDefault();
+            var $form = $(this);
+            var positionId = $form.data('position-id');
+            Swal.fire({
+                title: 'ยืนยันการดำเนินการ?',
+                text: 'บันทึกสิทธิ์ของตำแหน่งนี้ และปรับสิทธิ์บุคลากรตำแหน่งนี้ในสาขาให้ตรงกัน?',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'ตกลง',
+                cancelButtonText: 'ยกเลิก',
+                didOpen: () => { Swal.getConfirmButton().focus(); }
+            }).then((result) => {
+                if (!result.isConfirmed) return;
+                $.ajax({
+                    url: '{{$page_url}}/position-permission/' + positionId,
+                    type: 'POST',
+                    data: $form.serialize(),
+                    success: function(response){
+                        if (response == true) {
+                            Swal.fire('บันทึกสิทธิ์ตามตำแหน่งเรียบร้อยแล้ว', '', 'success');
+                            loadPositionPermission(positionId);
+                        } else {
+                            Swal.fire(response, '', 'error');
+                        }
+                    },
+                    error: function(error){
+                        Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                        console.error('เกิดข้อผิดพลาด:', error);
+                    }
+                });
+            });
+        });
         $('#bs-datepicker-format').datepicker({
             format: 'dd/mm/yyyy', // กำหนดรูปแบบวันที่
             autoclose: true,      // ปิด datepicker เมื่อเลือกวันที่

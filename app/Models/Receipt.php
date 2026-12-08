@@ -15,10 +15,101 @@ class Receipt extends Model
     public $timestamps = true;
     protected $primaryKey = 'id';
     protected $table = 'receipts';
+
+    // ===== เลขที่ใบเสร็จ: ตัวย่อนำหน้าตามประเภท + ปีเดือน (YYYYMM) + ลำดับ 6 หลัก (นับแยกตามตัวย่อ รีเซ็ตทุกเดือน) =====
+    //   RC  = ใบเสร็จห้องพักรายเดือน     RCD = ใบเสร็จห้องพักรายวัน
+    //   RB  = ใบเสร็จค่ามัดจำจองห้องพัก   RI  = ใบเสร็จแรกเข้า (รายเดือน)
+    //   RD  = ใบเสร็จเงินประกัน          RA  = รายได้อื่น ๆ (รายรับ-รายจ่าย / ค่าน้ำไฟ / ชำระล่วงหน้า ฯลฯ)
+    //   RO  = ใบเสร็จย้ายออก (ย้ายออก / สรุปย้ายออก / คืนเงินประกัน / ผู้เช่าหนี)
+    //   (ใบแจ้งหนี้ = INV อยู่ที่ rent_bills.invoice_number อยู่แล้ว)
+    // ทำใน creating hook ที่เดียว — controller ทุกจุดยังเรียก generateReceiptCode() เดิม แต่ค่าจะถูกแทนที่ตรงนี้
+    protected static function booted()
+    {
+        static::creating(function (Receipt $receipt) {
+            $receipt->receipt_number = self::nextReceiptNumber(self::receiptPrefix($receipt));
+        });
+    }
+
+    public static function receiptPrefix(Receipt $receipt)
+    {
+        switch ((int) $receipt->ref_type_id) {
+            case 1: // ค่าเช่าห้อง
+                if (self::bookingTypeOf($receipt) === 1) return 'RCD';
+                return (int) $receipt->initial_bill === 1 ? 'RI' : 'RC';
+            case 2:
+                return 'RD';
+            case 3:
+                return 'RB';
+            case 4: case 5: case 6: case 7:
+                return 'RO';
+            default: // 0 = รายรับ-รายจ่าย/ค่าน้ำไฟ, 8 = ชำระล่วงหน้า
+                return 'RA';
+        }
+    }
+
+    // booking_type ของใบเสร็จ (1 = รายวัน, 2 = รายเดือน) — หาจาก occupancy ของใบเสร็จ → ของบิล → ของสัญญา
+    private static function bookingTypeOf(Receipt $receipt)
+    {
+        $occupancyId = $receipt->ref_occupancy_id;
+        if (!$occupancyId && $receipt->ref_rent_bill_id) {
+            $occupancyId = optional(RentBill::find($receipt->ref_rent_bill_id))->ref_occupancy_id;
+        }
+        if (!$occupancyId && $receipt->ref_contract_id) {
+            $occupancyId = optional(Contract::find($receipt->ref_contract_id))->ref_occupancy_id;
+        }
+        return $occupancyId ? (int) optional(Occupancy::find($occupancyId))->booking_type : 0;
+    }
+
+    public static function nextReceiptNumber($prefix)
+    {
+        $head = $prefix . now()->format('Ym');
+        // LIKE 'RC202611%' ไม่ชน 'RCD202611...' เพราะตัวถัดจาก RC ต้องเป็นเลขปี
+        $latest = self::where('receipt_number', 'LIKE', $head . '%')
+                      ->orderByRaw('LENGTH(receipt_number) DESC, receipt_number DESC')
+                      ->value('receipt_number');
+        $sequence = $latest ? ((int) substr($latest, -6)) + 1 : 1;
+        return $head . str_pad($sequence, 6, '0', STR_PAD_LEFT);
+    }
     
     public function renter()
     {
         return $this->hasOne('App\Models\Renter', 'id', 'ref_renter_id');
+    }
+
+    // ===== หัวบิลของใบเสร็จ (แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" — BillHeadController / partials.bill-head) =====
+    //   ค่าที่แก้เก็บใน receipts.bill_head_name/address/id_card_number/branch/phone
+    //   ช่องที่ว่าง → ใช้หัวบิลของใบแจ้งหนี้ (ถ้ามี — รวมที่แก้ไว้ที่ใบแจ้งหนี้) → ไม่งั้นข้อมูลผู้เช่าของใบเสร็จ
+    public function billHeadDefault()
+    {
+        $invoice = $this->ref_rent_bill_id ? $this->invoice : null;
+        if ($invoice) {
+            $head = $invoice->billHead();
+            if ($head['name'] !== '' || !$this->renter) {
+                return $head;
+            }
+        }
+        $renter = $this->renter;
+        return [
+            'name' => $renter ? $renter->fullName() : '',
+            'address' => $renter ? $renter->fullThaiAddress() : '',
+            'id_card_number' => (string) optional($renter)->id_card_number,
+            'phone' => (string) optional($renter)->phone,
+            'branch' => '',
+        ];
+    }
+    public function billHead()
+    {
+        $default = $this->billHeadDefault();
+        $pick = function ($own, $fallback) {
+            return trim((string) $own) !== '' ? (string) $own : $fallback;
+        };
+        return [
+            'name' => $pick($this->bill_head_name, $default['name']),
+            'address' => $pick($this->bill_head_address, $default['address']),
+            'id_card_number' => $pick($this->bill_head_id_card_number, $default['id_card_number']),
+            'phone' => $pick($this->bill_head_phone, $default['phone']),
+            'branch' => $pick($this->bill_head_branch, $default['branch']),
+        ];
     }
     public function status()
     {
@@ -52,13 +143,31 @@ class Receipt extends Model
     {
         return $this->hasOne(Receipt::class, 'ref_contract_id', 'ref_contract_id')->where('ref_type_id', 6);
     }
+
+    // สถานะในรายงานเงินประกัน: ย้ายออก (มีใบคืนประกัน) / แจ้งย้ายออก (คอลัมน์ move_out_notice จาก Controller::depositNoticeSql) / เช่าอยู่
+    const DEPOSIT_STATUS = [
+        'renting' => ['label' => 'เช่าอยู่',     'class' => 'primary', 'icon' => 'ti-user'],
+        'notice'  => ['label' => 'แจ้งย้ายออก', 'class' => 'warning', 'icon' => 'ti-bell'],
+        'moved'   => ['label' => 'ย้ายออก',     'class' => 'danger',  'icon' => 'ti-logout'],
+    ];
+    public function getDepositStatusAttribute()
+    {
+        if ($this->deposit_move_out) {
+            return 'moved';
+        }
+        return !empty($this->move_out_notice) ? 'notice' : 'renting';
+    }
     public function room()
     {
-        return $this->hasOne('App\Models\Room', 'id', 'ref_room_id');
+        return $this->hasOne('App\Models\Room', 'id', 'ref_room_id')->withTrashed(); // รวมห้องที่ถูกลบ (soft delete) เพื่อให้ประวัติยังแสดงชื่อห้อง
     }
     public function user()
     {
         return $this->hasOne('App\Models\User', 'id', 'ref_user_id');
+    }
+    public function user_cancel()
+    {
+        return $this->hasOne('App\Models\User', 'id', 'ref_user_cancel_id');
     }
     public function payment_list()
     {
@@ -75,10 +184,30 @@ class Receipt extends Model
     public function payment_rent_room()
     {
         return $this->hasOne('App\Models\PaymentList', 'ref_payment_id', 'id')
-                    ->where('document_type', 2)
-                    ->where('discount', 0)
-                    ->where('paid', 0)
-                    ->where('title', 'like', '%ค่าเช่าห้อง (Room rate)%');
+            ->where('document_type', 2)
+            ->where('discount', 0)
+            ->where('paid', 0)
+            ->where(function ($q) {
+                $q->where('title', 'like', '%ค่าเช่าห้อง (Room rate)%')
+                ->orWhere('title', 'like', '%ค่าห้อง%');
+            });
+    }
+    public function payment_rent_room_array()
+    {
+        return $this->hasMany('App\Models\PaymentList', 'ref_payment_id', 'id')
+            ->where('document_type', 2)
+            ->where('discount', 0)
+            ->where('paid', 0)
+            ->where(function ($q) {
+                $q->where('title', 'like', '%ค่าเช่าห้อง (Room rate)%')
+                ->orWhere('title', 'like', '%ค่าห้อง%')
+                ->orWhereNotNull('ref_room_rent_item_id'); // รายการค่าเช่าของสาขาที่เก็บแยกแถว
+            });
+    }
+    // ยอดค่าเช่าห้องรวมของใบเสร็จ — ใช้แทน payment_rent_room->price (บิลใหม่ค่าเช่าแยกหลายแถว)
+    public function getRentRoomAmountAttribute()
+    {
+        return (float) $this->payment_rent_room_array->sum('price');
     }
     public function payment_motorcycle_parking_fee()
     {
@@ -115,6 +244,16 @@ class Receipt extends Model
                     ->where('discount', 1)
                     ->where('paid', 0);
     }
+    // ยอดยึดเงินประกันรวม (สำหรับรายงานเงินประกัน)
+    // = รายการ "ยึดเงินประกัน" ในใบเสร็จย้ายออก (type 4) + ยอดผู้เช่าหนี้ (บิลหนี้สูญ type 5)
+    public function getDepositSeizedAttribute()
+    {
+        $fromMoveOut = $this->receipt_move_out
+            ? $this->receipt_move_out->payment_list->where('title', 'ยึดเงินประกัน')->sum('price')
+            : 0;
+        $fromBadDebt = $this->receipt_bad_debt ? max(0, $this->receipt_bad_debt->total_amount) : 0;
+        return $fromMoveOut + $fromBadDebt;
+    }
     public function getPaymentDiscountTotalAmountAttribute()
     {
         $lists = $this->payment_discount_array; // relation ที่คุณมีอยู่แล้ว
@@ -135,7 +274,8 @@ class Receipt extends Model
                     ->where('discount', 0)
                     ->where('paid', 0)
                     ->where(function ($query) {
-                        $query->where('title', 'NOT LIKE', '%ค่าเช่าห้อง (Room rate)%')
+                        $query->whereNull('ref_room_rent_item_id') // รายการค่าเช่าของสาขา นับเป็นค่าเช่าห้อง
+                                ->where('title', 'NOT LIKE', '%ค่าเช่าห้อง (Room rate)%')
                                 ->where('title', 'NOT LIKE', '%ค่าน้ำ%')
                                 ->where('title', 'NOT LIKE', '%ค่าไฟฟ้า%')
                                 ->where('title', 'NOT LIKE', '%ค่าที่จอดรถยนต์%');
@@ -154,6 +294,40 @@ class Receipt extends Model
 
         return $total - $discount;
     }
+    // ===== ภาษีมูลค่าเพิ่ม (ใบเสร็จรับเงิน/ใบกำกับภาษี + รายงานใบกำกับภาษี — กติกาเดียวกัน) =====
+    //   ราคาในใบเสร็จรวม VAT แล้ว -> ถอด VAT 7% (ราคา / 1.07)
+    //   รายเดือน (booking_type 2): ค่าเช่าห้อง + ส่วนลด = ยกเว้นภาษี
+    //   $is_vat = false (สาขาไม่ได้จด VAT) -> ทุกรายการยกเว้น, VAT = 0
+    // คืน ['exempt' => ยกเว้นภาษี, 'taxable' => มูลค่าก่อน VAT ของส่วนที่มีภาษี, 'value' => exempt + taxable, 'vat', 'total']
+    public function taxAmounts($is_vat = true)
+    {
+        $booking_type = optional(optional($this->invoice)->occupancy)->booking_type ?? optional($this->occupancy)->booking_type;
+
+        $exempt = 0; $taxable = 0; $total = 0;
+        foreach ($this->payment_list as $pl) {
+            $price = $pl->discount == 1 ? 0 - $pl->price : $pl->price;
+            $total += $price;
+            if (!$is_vat || ($booking_type == 2 && ($pl->is_rent_row || $pl->discount == 1))) {
+                $exempt += $price;
+            } else {
+                $taxable += $price / 1.07;
+            }
+        }
+        $exempt = round($exempt, 2);
+        $taxable = round($taxable, 2);
+        $total = round($total, 2);
+        $vat = round($total - $exempt - $taxable, 2); // VAT = ส่วนต่าง -> มูลค่า + VAT เท่ากับยอดรับเงินพอดี (ไม่เพี้ยน 0.01)
+        return ['exempt' => $exempt, 'taxable' => $taxable, 'value' => round($exempt + $taxable, 2), 'vat' => $vat, 'total' => $total];
+    }
+
+    // ใบเสร็จนี้ออกเป็น "ใบเสร็จรับเงิน/ใบกำกับภาษี" ไหม — สาขาจด VAT + ใบเสร็จบิลค่าเช่า (ref_type_id 1 = ชุดเดียวกับรายงานใบกำกับภาษี)
+    //   ใบเสร็จเงินประกัน / ค่าจอง / ย้ายออก ฯลฯ ยังเป็นใบเสร็จรับเงินธรรมดา
+    public function isTaxInvoice($setting_bill = null)
+    {
+        $setting_bill = $setting_bill ?: Setting_bill::forBranch();
+        return $setting_bill->isVatRegistered() && (int) $this->ref_type_id === 1 && (int) $this->ref_status_id !== 0;
+    }
+
     public function getTotalAmountAttribute()
     {
 
@@ -163,6 +337,20 @@ class Receipt extends Model
         $discount = $lists->where('discount', 1)->sum('price');
 
         return $total - $discount;
+    }
+    /**
+     * ยอดที่ใบเสร็จนี้ "ตัดยอดค้าง" ของใบแจ้งหนี้
+     * - จ่ายเต็มจำนวน (payment_format 1): คัดลอกทุกแถวของบิล (รวมส่วนลดของบิล) → ใช้ยอดสุทธิ total_amount
+     * - แบ่งจ่าย (payment_format 2): ส่วนลดที่ใส่ในใบเสร็จคือส่วนลดให้ผู้เช่า ไม่ใช่ยอดค้าง
+     *   → ตัดยอดค้างเท่ากับรายการที่ชำระ (แถว discount = 0) ไม่หักส่วนลด
+     *   ส่วนลดที่เลือกมาจากใบแจ้งหนี้ถูกบันทึกเป็นแถว discount = 0 ราคาติดลบ (ดู BillController::payment_bill) จึงหักออกเอง
+     */
+    public function getSettledAmountAttribute()
+    {
+        if ((int) $this->payment_format === 2) {
+            return $this->payment_list->where('discount', 0)->sum('price');
+        }
+        return $this->total_amount;
     }
     public function getTotalFineAmountAttribute()
     {

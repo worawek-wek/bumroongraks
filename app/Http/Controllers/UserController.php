@@ -11,13 +11,16 @@ use App\Models\Branch;
 use App\Models\Permission;
 use App\Models\PermissionGroup;
 use App\Models\PermissionGroupHasUserBranch;
+use App\Models\PositionHasPermission;
 use App\Models\UserHasBranch;
 use App\Models\Schedule;
 use App\Models\Leave;
 use Illuminate\Http\Request;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx as WriterXlsx;
 use Carbon\Carbon;
@@ -124,13 +127,15 @@ class UserController extends Controller
         $results = User::whereHas('user_has_branch', function ($query) {
                             $query->where('ref_branch_id', session("branch_id"));
                         })->orderBy(
+                                    // เรียงตามลำดับตำแหน่ง positions.sort_order (เจ้าของ ผู้จัดการ บัญชี ธุรการ พนักงาน ช่างซ่อม) ไม่ใช่ id
                                     DB::table('user_has_branchs')
-                                    ->select('ref_position_id')
+                                    ->join('positions', 'positions.id', '=', 'user_has_branchs.ref_position_id')
+                                    ->select('positions.sort_order')
                                     ->whereColumn('user_has_branchs.ref_user_id', 'users.id')
-                                    ->where('ref_branch_id', session("branch_id"))
+                                    ->where('user_has_branchs.ref_branch_id', session("branch_id"))
                                     ->limit(1),
                                     'asc'
-                                );
+                                )->orderBy('users.id');
         
         if(@$request->search){
             $results = $results->where(function ($query) use ($request) {
@@ -146,7 +151,7 @@ class UserController extends Controller
             $limit = $request['limit'];
         }
 
-        $results = $results->with('user_has_branch')->paginate($limit);
+        $results = $results->with('user_has_branch.position')->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า ; eager load position กัน N+1
         // return $results->items();
         // dd($results);
         $data['list_data'] = $results->appends(request()->query());
@@ -190,40 +195,63 @@ class UserController extends Controller
      */
     public function store(Request $request)
     {
+        $validated = $request->validate([
+            'name'            => ['required', 'string', 'max:255'],
+            'username'        => ['required', 'string', 'max:225'],
+            'phone'           => ['required', 'digits_between:9,10'],
+            'email'           => ['required', 'email', 'max:255', 'unique:users,email'],
+            'work_start_date' => ['nullable', 'date_format:d/m/Y'],
+            'password'        => ['required', 'string', 'min:8'],
+            'remark'          => ['nullable', 'string'],
+        ], [
+            'name.required'            => 'กรุณากรอกชื่อพนักงาน',
+            'phone.required'           => 'กรุณากรอกเบอร์โทรศัพท์',
+            'phone.digits_between'     => 'เบอร์โทรศัพท์ต้องเป็นตัวเลข 9-10 หลัก',
+            'email.required'           => 'กรุณากรอกอีเมล',
+            'email.email'              => 'รูปแบบอีเมลไม่ถูกต้อง',
+            'email.unique'             => 'Email นี้ถูกใช้แล้ว',
+            'work_start_date.date_format' => 'วันที่เข้าทำงานต้องอยู่ในรูปแบบ วัน/เดือน/ปี',
+            'password.required'        => 'กรุณากรอกรหัสผ่าน',
+            'password.min'             => 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร',
+        ]);
+
         try{
-            $work_start_date = Carbon::createFromFormat('d/m/Y', $request->work_start_date)->format('Y-m-d');
+            // ปล่อยว่างได้ (คอลัมน์รองรับ NULL) ไว้ไปเติมทีหลังในหน้าจัดการพนักงาน
+            $work_start_date = empty($validated['work_start_date'])
+                ? null
+                : Carbon::createFromFormat('d/m/Y', $validated['work_start_date'])->format('Y-m-d');
             $ref_user_id = $request->ref_user_id;
             if($ref_user_id == null){
                 $ref_user_id = 0;
             }
 
             $user = new User;
-            $user->name  =  $request->name;
-            $user->username  =  $request->username;
+            $user->name  =  $validated['name'];
+            $user->username  =  $validated['username'];
             // $user->salary  =  preg_replace('/\D/', '', $request->salary);
-            $user->phone  =  $request->phone;
-            $user->email  =  $request->email;
+            $user->phone  =  $validated['phone'];
+            $user->email  =  $validated['email'];
             $user->work_start_date  =  $work_start_date;
             $user->ref_position_id  =  4;
             $user->ref_user_id  =  $ref_user_id;
             $user->remark  =  $request->remark;
             // $user->ref_branch_id  =  session("branch_id");
-            $user->password = Hash::make($request->password);
+            $user->password = Hash::make($validated['password']);
             $user->save();
 
             DB::commit();
-            
-            if (!Auth::attempt([
-                'email' => $user->email,
-                'password' => $request->password // อย่า Hash ซ้ำ
-            ])) {
-                throw new \Exception('Login failed after registration.');
-            }
-            return 1;
         } catch (QueryException $err) {
             DB::rollBack();
+            return response()->json([
+                'message' => 'ไม่สามารถบันทึกข้อมูลได้ กรุณาลองใหม่อีกครั้ง',
+            ], 500);
         }
-        //
+
+        // สมัครสำเร็จแล้ว ล็อกอินให้เลย (ไม่ต้องเช็ครหัสผ่านซ้ำ เพราะเพิ่งตั้งเอง)
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return 1;
     }
     /**
      * Display the specified resource.
@@ -261,21 +289,18 @@ class UserController extends Controller
      {
         $user_check = Auth::guard()->user();
         if($user_check){
-            if($user_check->ref_position_id != 1){
-                return response()->json([ "title"=> "เกิดข้อผิดพลาด", "text"=> "คุณไม่มีสิทธิ์ในการใช้งาน"],500);
+            if(!$user_check->isOwner()){
+                return response()->json([ "title"=> "เกิดข้อผิดพลาด", "text"=> "คุณไม่มีสิทธิ์ในการใช้งาน"],403);
             }
         }
         $data['page_url'] = 'user';
         $data['position'] = Position::get();
         $data['user'] = User::find($id);
         
+        // สร้างแถวสิทธิ์ที่ขาดของผู้ใช้คนนี้ในสาขานี้ให้ครบก่อน
+        // (เดิมยืมแถวของ user 1 สาขา 1 มาแสดง → กดบันทึกแล้วไปแก้สิทธิ์ของ user 1 และสร้างแถวได้แค่แถวเดียว)
+        PermissionGroupHasUserBranch::ensureRows($id, session("branch_id"));
         $pghub = PermissionGroupHasUserBranch::with('permission','permission_group')->where('ref_branch_id', session("branch_id"))->where('ref_user_id', $id)->orderBy('ref_permission_group_id')->orderBy('ref_permission_id')->get();
-
-        $check = 0;
-        if(count($pghub) == 0){
-            $check = 1;
-            $pghub = PermissionGroupHasUserBranch::with('permission','permission_group')->where('ref_branch_id', 1)->where('ref_user_id', 1)->orderBy('ref_permission_group_id')->orderBy('ref_permission_id')->get();
-        }
 
         $permission = [];
 
@@ -297,23 +322,6 @@ class UserController extends Controller
         // DB::commit();
         // return 1;
         foreach ($pghub as $item) {
-            if($check == 1){
-                $branch = UserHasBranch::get();
-                foreach($branch as $bra){
-                    $p = PermissionGroupHasUserBranch::where('ref_user_id', $bra->ref_user_id)->where('ref_branch_id', $bra->ref_branch_id)->first('id');
-                    if(!$p){
-                        // return 123;
-                        $insert = new PermissionGroupHasUserBranch();
-                        $insert->ref_user_id = $bra->ref_user_id;
-                        $insert->ref_branch_id = $bra->ref_branch_id;
-                        $insert->ref_permission_group_id = $item['ref_permission_group_id'];
-                        $insert->ref_permission_id = $item['ref_permission_id'];
-                        $insert->status = 1;
-                        $insert->save();
-                    }
-                }
-            }
-
             $groupId = $item['ref_permission_group_id'];
 
             // ถ้ายังไม่มี group นี้ใน $permission ให้สร้าง
@@ -350,6 +358,8 @@ class UserController extends Controller
         $permission = array_values($permission);
 
         $data['permission'] = $permission;
+        // สิทธิ์เริ่มต้นของทุกตำแหน่ง → ใช้เทียบ/แสดงว่าสิทธิ์ผู้ใช้ไม่ตรงตำแหน่ง + ปุ่มรีเซ็ตตามตำแหน่ง
+        $data['position_defaults'] = PositionHasPermission::defaultsForPositions(session("branch_id"), $data['position']->pluck('id')->all());
         return view('user/view', $data);
      }
 
@@ -406,6 +416,51 @@ class UserController extends Controller
             DB::rollBack();
         }
     }
+    // แก้ไขข้อมูลส่วนตัว (เมนูผู้ใช้มุมขวาบน) — แก้ได้เฉพาะบัญชีที่ล็อกอินอยู่ ไม่รับ id จาก request
+    // ตำแหน่ง / เงินเดือน / สถานะ ไม่ให้แก้เอง (เจ้าของแก้ที่หน้าจัดการบุคลากร)
+    // เปลี่ยนรหัสผ่าน: กรอกรหัสใหม่เมื่อไหร่ ต้องยืนยันด้วยรหัสผ่านปัจจุบันเสมอ
+    public function update_profile(Request $request)
+    {
+        $user = Auth::user();
+
+        $validated = $request->validate([
+            'name'             => ['required', 'string', 'max:255'],
+            'username'         => ['required', 'string', 'max:225'],
+            // ไม่บังคับตัวเลข 9-10 หลัก — เบอร์เดิมบางคนมีขีด/รูปแบบอื่น ถ้าบังคับจะบันทึกไม่ได้ทั้งที่ไม่ได้แก้เบอร์ (คอลัมน์ varchar(20))
+            'phone'            => ['nullable', 'string', 'max:20'],
+            'email'            => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'new_password'     => ['nullable', 'string', 'min:8', 'confirmed'],
+            'current_password' => ['required_with:new_password', 'nullable', 'string'],
+        ] + User::profileImageRules()['rules'], User::profileImageRules()['messages'] + [
+            'name.required'                  => 'กรุณากรอกชื่อ',
+            'username.required'              => 'กรุณากรอกชื่อผู้ใช้',
+            'phone.max'                      => 'เบอร์โทรศัพท์ยาวเกิน 20 ตัวอักษร',
+            'email.required'                 => 'กรุณากรอกอีเมล',
+            'email.email'                    => 'รูปแบบอีเมลไม่ถูกต้อง',
+            'email.unique'                   => 'อีเมลนี้ถูกใช้แล้ว',
+            'new_password.min'               => 'รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร',
+            'new_password.confirmed'         => 'ยืนยันรหัสผ่านใหม่ไม่ตรงกัน',
+            'current_password.required_with' => 'กรุณากรอกรหัสผ่านปัจจุบันเพื่อเปลี่ยนรหัสผ่าน',
+        ]);
+
+        if (!empty($validated['new_password']) && !Hash::check($request->current_password, $user->password)) {
+            return response()->json(['errors' => ['current_password' => ['รหัสผ่านปัจจุบันไม่ถูกต้อง']]], 422);
+        }
+
+        $user->applyProfileImage($request); // รูปประจำตัว (อัปโหลดใหม่ / ลบ)
+        $user->name     = $validated['name'];
+        $user->username = $validated['username'];
+        $user->phone    = $validated['phone'] ?? null;
+        $user->email    = $validated['email'];
+        if (!empty($validated['new_password'])) {
+            $user->password = Hash::make($validated['new_password']);
+        }
+        $user->save();
+        DB::commit();
+
+        return response()->json(['status' => true, 'message' => 'บันทึกข้อมูลส่วนตัวเรียบร้อยแล้ว']);
+    }
+
     public function check_password(Request $request)
     {
         $user = Auth::user();
@@ -477,6 +532,7 @@ class UserController extends Controller
                       ->get();
         $data = 
         [
+            [ Branch::find(session('branch_id'))->name ],
             ['ข้อมูลผู้ใช้งาน'],
             [
                 'รายงานผู้ใช้งาน วันที่ '.date('d/m/Y')
@@ -507,12 +563,17 @@ class UserController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");
         return redirect("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");

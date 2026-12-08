@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -11,10 +11,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -27,42 +26,36 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
                         <div class="row ">
                             <div class="col-sm-12">
                                 <div class="card card-body mb-3">
-                                    <div class="row g-3 justify-content-between">
+                                    <div class="row g-3 justify-content-between align-items-center mb-4 pb-3 border-bottom">
                                         <div class="col-sm-6">
                                             <h4 class="mb-0">
                                                 <i class="tf-icons ti ti-circle-half-2 text-main ti-md"></i>
                                                 วิเคราะห์ค่าน้ำ
                                             </h4>
                                         </div>
-                                        <div class="col-sm-2 text-end">
-                                            <div class="input-group input-group-merge">
-                                                <span id="basic-icon-default-fullname2" class="input-group-text"><i
-                                                        class="ti ti-calendar"></i></span>
-                                                <select onchange="onYearChange()" name="year" class="form-select form-select-lg p_search" data-style="btn-default">
-                                                    @for ($year = date('Y'); $year >= 2010; $year--)
-                                                        <option value="{{ $year }}">{{ $year }}</option>
-                                                    @endfor
-                                                </select>
-                                            </div>
+                                        <div class="col-sm-auto text-end">
+                                            @include('analysis.partials.month-picker')
                                         </div>
                                     </div>
                                     <form id="insert_water_bill" enctype="multipart/form-data">
+                                        @include('analysis.partials.latest-utility-hint')
                                         <div class="row g-3">
                                             <div class="col-sm-6">
                                                 <label for="use_unit"
                                                     class="form-label">จำนวนการใช้น้ำทั้งหมด (หน่วย)</label> <span class="text-danger">*</span>
-                                                    <input type="text" name="use_unit" class="form-control" id="use_unit" placeholder="0" required>
+                                                    <input type="text" name="use_unit" class="form-control" id="use_unit" placeholder="0" value="{{ $latest ? (float) $latest->use_unit : '' }}" required>
                                             </div>
                                             <div class="col-sm-6">
                                                 <label for="amount" class="form-label">รายจ่ายการประปา
                                                     (บาท)</label> <span class="text-danger">*</span>
-                                                    <input type="text" name="amount" class="form-control" id="amount" placeholder="0" required>
+                                                    <input type="text" name="amount" class="form-control" id="amount" placeholder="0" value="{{ $latest ? (float) $latest->amount : '' }}" required>
                                             </div>
                                             <div class="col-sm-6">
                                                 <label for="payment_date"
@@ -105,80 +98,62 @@
                                     <div class="tab-pane fade show active" id="navs-pills-justified-tab1"
                                         role="tabpanel">
                                         <div class="row g-3">
-                                            <div class="col-sm-4">
-                                                <div class="card mb-3">
-                                                    <div class="card-header d-flex justify-content-between">
-                                                        <div class="card-title mb-0">
-                                                            <h5 class="mb-0">การใช้น้ำ</h5>
-                                                        </div>
-                                                    </div>
-                                                    <div class="card-body">
-                                                        <div id="chart01"></div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <div class="col-sm-8 d-flex align-items-stretch">
+                                            {{-- ข้อมูลการใช้น้ำ: กราฟวงกลม ผู้เช่า/ส่วนกลาง + รายการหน่วยใต้กราฟ (AnalysisController::calculate_water_usage) --}}
+                                            <div class="col-md-6 d-flex align-items-stretch">
                                                 <div class="card mb-3 w-100">
-                                                    <div class="card-body">
-                                                        <ul class="p-0 m-0">
-                                                            <li class="d-flex mb-3">
-                                                                <div class="avatar flex-shrink-0 me-4">
-                                                                    <span
-                                                                        class="avatar-initial rounded bg-light-danger"><i
-                                                                            class="ti ti-cash-banknote ti-26px"></i></span>
-                                                                </div>
-                                                                <div
-                                                                    class="d-flex w-100 flex-wrap align-items-center justify-content-between gap-2">
-                                                                    <div class="me-2">
-                                                                        <h6 class="mb-0 fw-normal">
-                                                                            รายรับค่าน้ำประปาจากผู้เช่า
-                                                                        </h6>
-                                                                    </div>
-                                                                    <div class="user-progress">
-                                                                        <h6 class="text-light-danger mb-0 total_income">
-                                                                        </h6>
-                                                                    </div>
-                                                                </div>
-                                                            </li>
-                                                            <li class="d-flex mb-3">
-                                                                <div class="avatar flex-shrink-0 me-4">
-                                                                    <span
-                                                                        class="avatar-initial rounded bg-light-success"><i
-                                                                            class="ti ti-currency-dollar ti-26px"></i></span>
-                                                                </div>
-                                                                <div
-                                                                    class="d-flex w-100 flex-wrap align-items-center justify-content-between gap-2">
-                                                                    <div class="me-2">
-                                                                        <h6 class="mb-0 fw-normal">รายจ่ายการประปา</h6>
-                                                                    </div>
-                                                                    <div class="user-progress">
-                                                                        <h6 class="text-light-success mb-0 total_expense">
-                                                                        </h6>
-                                                                    </div>
-                                                                </div>
-                                                            </li>
-                                                            <li class="d-flex">
-                                                                <div class="avatar flex-shrink-0 me-4">
-                                                                    <span
-                                                                        class="avatar-initial rounded bg-label-warning"><i
-                                                                            class="ti ti-percentage ti-26px"></i></span>
-                                                                </div>
-                                                                <div
-                                                                    class="d-flex w-100 flex-wrap align-items-center justify-content-between gap-2">
-                                                                    <div class="me-2">
-                                                                        <h6 class="mb-0 fw-normal">กำไร/ขาดทุน
-                                                                            ค่าน้ำประปา</h6>
-                                                                    </div>
-                                                                    <div class="user-progress">
-                                                                        <h6 class="text-warning mb-0 total_income-total_expense">
-                                                                        </h6>
-                                                                    </div>
-                                                                </div>
-                                                            </li>
+                                                    <div class="card-header pb-2">
+                                                        <h5 class="card-title mb-0">ข้อมูลการใช้น้ำประปา</h5>
+                                                    </div>
+                                                    <div class="card-body pt-0">
+                                                        <div id="chart01"></div>
+                                                        <ul class="list-unstyled mb-0 mt-3 usage-legend">
+                                                            <li><span><i class="usage-dot" style="background:#FF9F43"></i>การใช้น้ำประปาของผู้เช่า</span><span><span class="usage-tenant">0.00</span> หน่วย</span></li>
+                                                            <li><span><i class="usage-dot" style="background:#EA4C89"></i>การใช้น้ำประปาของส่วนกลาง</span><span><span class="usage-common">0.00</span> หน่วย</span></li>
+                                                            <li class="fw-semibold text-heading"><span>การใช้น้ำประปาทั้งหมด</span><span><span class="usage-total">0.00</span> หน่วย</span></li>
                                                         </ul>
                                                     </div>
                                                 </div>
                                             </div>
+                                            {{-- ภาพรวมรายรับ/รายจ่าย/กำไรขาดทุน (AnalysisController::calculate_water_income_expense) --}}
+                                            <div class="col-md-6 d-flex align-items-stretch">
+                                                <div class="card mb-3 w-100">
+                                                    <div class="card-header pb-2">
+                                                        <h5 class="card-title mb-0">ภาพรวมรายรับ/ รายจ่าย/ กำไร ขาดทุน</h5>
+                                                    </div>
+                                                    <div class="card-body pt-0 d-flex flex-column gap-3">
+                                                        <div class="overview-box">
+                                                            <div>
+                                                                <h4 class="mb-1"><span class="total_income">0.00</span> บาท</h4>
+                                                                <small>รายรับค่าน้ำประปาจากผู้เช่า</small>
+                                                            </div>
+                                                            <span class="overview-icon bg-label-success"><i class="ti ti-droplet"></i></span>
+                                                        </div>
+                                                        <div class="overview-box">
+                                                            <div>
+                                                                <h4 class="mb-1"><span class="total_expense">0.00</span> บาท</h4>
+                                                                <small>รายจ่ายการประปา</small>
+                                                            </div>
+                                                            <span class="overview-icon bg-label-danger"><i class="ti ti-droplet"></i></span>
+                                                        </div>
+                                                        <div class="overview-box">
+                                                            <div>
+                                                                <h4 class="mb-1 profit-amount"><span class="total_income-total_expense">0.00</span> บาท</h4>
+                                                                <small>กำไร/ขาดทุน ค่าน้ำประปา</small>
+                                                            </div>
+                                                            <span class="overview-icon bg-label-primary"><i class="ti ti-droplet"></i></span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <style>
+                                                .usage-legend li { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .45rem 0; font-size: .875rem; }
+                                                .usage-legend .usage-dot { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: .6rem; vertical-align: -2px; }
+                                                .overview-box { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.25rem; border: 1px solid #e6e6e8; border-radius: .5rem; box-shadow: 0 1px 3px rgba(47,43,61,.06); flex: 1; }
+                                                .overview-box h4 { font-weight: 700; color: #444050; }
+                                                .overview-box small { color: #6d6b77; }
+                                                .overview-icon { width: 52px; height: 52px; flex-shrink: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+                                                .bg-label-primary.overview-icon { background-color: #e5eefe !important; color: #2f80ed !important; }
+                                            </style>
                                             <div class="col-sm-6">
                                                 <div class="card mb-3">
                                                     <div class="card-header d-flex justify-content-between">
@@ -224,6 +199,18 @@
                                                     </div>
                                                     <div class="card-body">
                                                         <div id="chart05"></div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-sm-12">
+                                                <div class="card mb-3">
+                                                    <div class="card-header d-flex justify-content-between">
+                                                        <div class="card-title mb-0">
+                                                            <h5 class="mb-0">รายการชำระเงินค่าน้ำประปา</h5>
+                                                        </div>
+                                                    </div>
+                                                    <div class="card-body">
+                                                        <div id="utility-payments"></div>
                                                     </div>
                                                 </div>
                                             </div>
@@ -380,6 +367,8 @@
     <!-- / Layout wrapper -->
     @include('layout/inc_js')
 <script>
+    // เปลี่ยนเดือน/บันทึกแล้วโหลดกราฟใหม่ → แสดง overlay "กำลังโหลด" จนข้อมูลครบ (layout/inc_header)
+    window.ajaxLoadingAlways = true;
     var pageIncomeExpense = "{{ $page_url }}/calculate-income-expense";
     function calculate_income_expense(pages){
         var searchDataIncomeExpense = {};
@@ -398,6 +387,8 @@
                 $('.total_income').html(res.total_income);
                 $('.total_expense').html(res.total_expense);
                 $('.total_income-total_expense').html(res.total_income_total_expense);
+                // ขาดทุน = แดง / กำไร = เขียว / 0 = สีปกติ
+                $('.profit-amount').toggleClass('text-danger', res.profit_value < 0).toggleClass('text-success', res.profit_value > 0);
             }
         });
 
@@ -443,7 +434,7 @@
                         if (response == true) {
                             Swal.fire('เพิ่มข้อมูล เรียบร้อยแล้ว', '', 'success');
                             onYearChange();
-                            $('#insert_water_bill')[0].reset();
+                            keepLatestUtility('#insert_water_bill');
                         }
                     },
                     error: function (xhr) {
@@ -469,64 +460,18 @@
     });
     
 
+    // กราฟวงกลม ข้อมูลการใช้น้ำ: [ผู้เช่า, ส่วนกลาง] (หน่วย) — คำอธิบายสี/ตัวเลขอยู่ในรายการใต้กราฟ (.usage-legend)
+    var fmtUnit = v => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     var optionsWater = {
-        series: [], // เริ่มต้นว่าง รอ AJAX โหลด
-        labels: ['การใช้น้ำประปาของผู้เช่า', 'การใช้น้ำประปาทั้งหมด'],
-        colors: ['#28C76F', '#56CA0099'],
-        chart: {
-            type: 'donut',
-            height: '450px'
-        },
+        series: [0, 0],
+        labels: ['การใช้น้ำประปาของผู้เช่า', 'การใช้น้ำประปาของส่วนกลาง'],
+        colors: ['#FF9F43', '#EA4C89'],
+        chart: { type: 'pie', height: 230, fontFamily: 'IBM Plex Sans Thai' },
         stroke: { show: false },
-        dataLabels: {
-            enabled: true,
-            formatter: function(val) {
-                return parseInt(val, 10) + '%';
-            }
-        },
-        legend: {
-            show: true,
-            position: 'bottom',
-            fontFamily: 'IBM Plex Sans Thai',
-            itemMargin: { vertical: 3, horizontal: 10 },
-            labels: { useSeriesColors: false }
-        },
-        plotOptions: {
-            pie: {
-                donut: {
-                    labels: {
-                        show: true,
-                        name: { fontSize: '1.2rem', fontFamily: 'IBM Plex Sans Thai' },
-                        value: {
-                            fontSize: '1rem',
-                            fontFamily: 'IBM Plex Sans Thai',
-                            formatter: function(val) {
-                                return parseInt(val, 10) + '%';
-                            }
-                        },
-                        total: {
-                            show: true,
-                            fontSize: '1rem',
-                            fontFamily: 'IBM Plex Sans Thai',
-                            color: '#2F2B3D',
-                            fontWeight: 600,
-                            formatter: function(w) {
-                                // สมมุติ series = [ใช้จริง, ใช้ทั้งหมด]
-                                let tenant = w.globals.series[0];   // การใช้น้ำประปาของผู้เช่า
-                                let total  = w.globals.series[1];   // การใช้น้ำประปาทั้งหมด
-
-                                if (total === 0) return "0%";
-
-                                // คำนวณเปอร์เซ็นต์
-                                let percent = (tenant / total * 100).toFixed(2);
-                                // return percent + " %";
-                                return "100%";
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        dataLabels: { enabled: false },
+        legend: { show: false },
+        tooltip: { y: { formatter: v => fmtUnit(v) + ' หน่วย' } },
+        noData: { text: 'ไม่มีข้อมูลการใช้น้ำประปา' }
     };
 
     var chartWater = new ApexCharts(document.querySelector("#chart01"), optionsWater);
@@ -549,8 +494,12 @@
             url: pages,
             data: searchDataWater,
             success: function(res) {
-                // ✅ res ต้อง return array เช่น [120, 300]
-                chartWater.updateSeries(res);
+                // res = { tenant, common, total } (หน่วย)
+                var tenant = Number(res.tenant || 0), common = Number(res.common || 0);
+                chartWater.updateSeries((tenant + common) > 0 ? [tenant, common] : []);
+                $('.usage-tenant').text(fmtUnit(tenant));
+                $('.usage-common').text(fmtUnit(common));
+                $('.usage-total').text(fmtUnit(res.total));
             }
         });
     }
@@ -873,9 +822,28 @@
     }
 
     // เมื่อเลือกปีจาก dropdown
+    // รายการชำระเงินค่าน้ำ/ค่าไฟที่บันทึกไว้ (ของเดือนที่เลือก)
+    var pagePayments = "{{ $page_url }}/payments";
+    function utility_payments_loadData(pages) {
+        var searchDataPayments = {};
+        $('.p_search').each(function() {
+            searchDataPayments[$(this).attr('name')] = $(this).val();
+        });
+        $.ajax({
+            method: 'GET',
+            url: pages,
+            data: searchDataPayments,
+            success: function(res) {
+                $('#utility-payments').html(res);
+            }
+        });
+    }
+
     onYearChange();
     function onYearChange() {
+        loadLatestUtility('{{ $page_url }}/latest-payment', '#insert_water_bill'); // ค่าเริ่มต้นในฟอร์ม = รายการล่าสุดของเดือนที่เลือก
         calculate_income_expense(pageIncomeExpense)
+        utility_payments_loadData(pagePayments);
         water_loadData(pageWater);
         income_loadData(page);
         expense_loadData(pageExpense);

@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -42,10 +42,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -58,6 +57,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -118,7 +118,7 @@
                                                     <!-- <label><input type="search" class="form-control"
                                                                 placeholder="Search Product"
                                                                 aria-controls="DataTables_Table_0"></label> -->
-                                                    <div class="dataTables_length mx-n2 ms-2"
+                                                    <div class="dataTables_length d-none mx-n2 ms-2"
                                                         id="DataTables_Table_0_length">
                                                         <label>Show
                                                             <select name="DataTables_Table_0_length"
@@ -137,6 +137,18 @@
                                                     class="d-flex justify-content-start justify-content-md-end align-items-baseline">
                                                     <div
                                                         class="dt-action-buttons d-flex flex-column align-items-start align-items-sm-center justify-content-sm-center pt-0 gap-sm-2 gap-sm-0 flex-sm-row">
+                                                        {{-- ฟิลเตอร์ห้อง + เลือกดู (คืนเงินประกัน / เก็บเงินเพิ่ม) — ใช้กับตาราง + Excel --}}
+                                                        <div class="d-flex align-items-center me-2 mb-2 mb-sm-0">
+                                                            <input type="text" name="search" class="form-control p_search" style="width:200px;" placeholder="ค้นหาตามห้อง" onkeyup='loadData("{{$page_url}}/datatable")'>
+                                                        </div>
+                                                        <div class="d-flex align-items-center me-2 mb-2 mb-sm-0">
+                                                            <label class="me-2 text-nowrap">เลือกดู :</label>
+                                                            <select name="settle" class="form-select p_search" style="min-width:180px;" onchange='loadData("{{$page_url}}/datatable")'>
+                                                                <option value="">ทั้งหมด</option>
+                                                                <option value="refund">คืนเงินประกันผู้เช่า</option>
+                                                                <option value="collect">เก็บเงินผู้เช่าเพิ่ม</option>
+                                                            </select>
+                                                        </div>
                                                         <div id="DataTables_Table_0_filter"
                                                             class="dataTables_filter mx-n2 me-2">
                                                             <input type="month" name="month" class="form-control p_search" onchange='loadData("{{$page_url}}/datatable")' value="{{ date('Y-m') }}">

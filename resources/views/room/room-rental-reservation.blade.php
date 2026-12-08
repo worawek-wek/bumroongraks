@@ -3,7 +3,8 @@
     $id = []
 @endphp --}}
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+{{-- โหลด jQuery เฉพาะตอนหน้ายังไม่มี (เช่น include ก่อน inc_js) — ห้ามโหลดซ้ำตอนเข้า modal ผ่าน AJAX (ทับ $ ของหน้า → plugin/สคริปต์กลาง inc_js เช่นแก้ select2 เลื่อนไม่ได้ ไม่ทำงาน) --}}
+<script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></scr'+'ipt>');</script>
 
 <link rel="stylesheet" href="assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.css" />
 
@@ -39,10 +40,7 @@
                         <div class="mb-3" style="border: 1px solid #dbdade;padding: 15px 2px;">
                             <div class="d-flex">
                                 <div class="flex-grow-1 ms-3">
-                                <b class="text-black">รายละเอียดหัวบิล</b> <br>
-                                    {{ $rent_bill->full_name }} <br>
-                                    เลขประจำตัวผู้เสียภาษี &nbsp; {{ $rent_bill->id_card_number }} <br>
-                                    โทร &nbsp; {{ $rent_bill->phone }}
+                                @include('partials.bill-head', ['doc' => \App\Models\RentBill::find($rent_bill->id)]) {{-- query join renters ทับคอลัมน์ phone/id_card_number → ดึง model ใหม่ --}}
                                 </div>
                             </div>
                         </div>
@@ -50,7 +48,7 @@
                             <thead>
                                 <tr>
                                     <th>รายการ</th>
-                                    <th width="35%">จำนวนเงิน (บาท)</th>
+                                    <th width="35%" class="text-end">จำนวนเงิน (บาท)</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -113,16 +111,16 @@
                         @endforeach
                     </select>
                 </div>
-                <div class="col-sm-3 mb-2">
+                {{-- <div class="col-sm-3 mb-2">
                     <label for="transfer_time">เวลาโอนเงิน</label>
                     <input type="time" name="insert_single[transfer_time]" class="form-control" placeholder="" id="transfer_time" autocomplete="off"/>
-                </div>
+                </div> --}}
                 <div class="col-sm-6 mb-2">
                     <label for="payment_date_lhai2">วันที่โอนเงิน</label><span class="text-danger"> *</span>
                     <input type="text" name="insert_single[payment_date2]" class="form-control" placeholder="" id="payment_date_lhai2" autocomplete="off" value="{{date('d/m/Y')}}" required/>
                 </div>
-                <div class="col-sm-10 mt-3">
-                    <label for="evidence_of_money_transfer">แนบหลักฐานการโอน</label>
+                <div class="col-sm-10 mt-3" id="lhaiSlipBox">
+                    <label for="evidence_of_money_transfer">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
                     <input type="file" name="insert_single[evidence_of_money_transfer]" class="form-control mb-2" id="evidence_of_money_transfer2" accept="image/*">
                     <div class="preview-container">
                         <img id="preview2" src="" alt="Preview 1" style="display: none; width:30%">
@@ -134,6 +132,8 @@
                 <input name="insert_single[payment_channel]" class="form-check-input me-1 reservation_payment_channel_Lhai" type="radio" id="defaultRadioqq3" value="3"> 
                 <label class="form-check-label" for="defaultRadioqq3"> บัตรเครดิต </label>
             </div>
+            {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+            <div id="lhaiSlipCredit" style="display:none;"></div>
             <div class="col-sm-11">
                 <input name="insert_single[payment_channel]" class="form-check-input me-1 reservation_payment_channel_Lhai" type="radio" id="defaultRadioqq4" value="4"> 
                 <label class="form-check-label" for="defaultRadioqq4"> Agoda </label>
@@ -145,6 +145,11 @@
             <div class="col-sm-11">
                 <input name="insert_single[payment_channel]" class="form-check-input me-1 reservation_payment_channel_Lhai" type="radio" id="defaultRadioqq6" value="6"> 
                 <label class="form-check-label" for="defaultRadioqq6"> Airbnb </label>
+            </div>
+            {{-- หมายเหตุการชำระเงิน → บันทึกลงใบเสร็จ (receipts.remark) --}}
+            <div class="col-sm-11 mt-3">
+                <label class="form-label">หมายเหตุการชำระเงิน</label>
+                <textarea name="insert_single[remark]" class="form-control" rows="2" placeholder="หมายเหตุ"></textarea>
             </div>
 
             <div class="col-sm-11 mt-3">
@@ -178,12 +183,23 @@
         //         calculateLhaiPrice();
         //     }
         // });
-        // $(document).ready(function() {
-        //     $('.total-price-lhai').html("{{ number_format($rent_bill->deposit) }}");
-        //     $('.total-price-lhai').val("{{ $rent_bill->deposit }}");
-        // });
+        {{-- (โค้ดเก่าที่ปิดไว้ — ใช้ Blade comment เพราะ {{ }} ใน // ยังถูกประมวลผล → ผู้เช่าที่ไม่มีบิลจองค้าง = 500)
+        $(document).ready(function() {
+            $('.total-price-lhai').html(number_format($rent_bill->deposit));
+            $('.total-price-lhai').val($rent_bill->deposit);
+        });
+        --}}
         $('.reservation_payment_channel_Lhai').on('change', function() {
             const paymentChannelLhai = $('.reservation_payment_channel_Lhai:checked').val();
+
+            // ช่องแนบสลิปใช้ร่วมกัน: โอนเงิน = อยู่ในกล่องโอนเงิน, บัตรเครดิต = ย้ายไปไว้ใต้ตัวเลือกบัตรเครดิต
+            // บัตรเครดิต(3) / Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายกล่องแนบสลิปไปไว้ใต้ตัวเลือกที่เลือก
+            if (paymentChannelLhai === '3' || paymentChannelLhai === '4' || paymentChannelLhai === '5' || paymentChannelLhai === '6') {
+                $('#lhaiSlipCredit').insertAfter($('.reservation_payment_channel_Lhai:checked').closest('div')).append($('#lhaiSlipBox')).show();
+            } else {
+                $('#paymentChanel_ResLhai').append($('#lhaiSlipBox'));
+                $('#lhaiSlipCredit').hide();
+            }
 
             if (paymentChannelLhai === '2') {
                 // แสดงช่องโอนเงิน

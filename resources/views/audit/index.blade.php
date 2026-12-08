@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -53,10 +53,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -69,6 +68,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -182,13 +182,13 @@
                                                         <span style="font-size: 18px"></span><span style="font-size: 16px"> วันที่</span>
                                                     </div>
                                                     <div class="col-md-2" style="padding-right: unset !important;">
-                                                        <input onchange="loadInvoiceData('{{$page_url}}/invoice/datatable')" name="month_from" type="month" value="{{ date('Y-m') }}" class="form-control p_invoice_search" id="exampleFormControlInput1" placeholder="" />
+                                                        <input onchange="loadInvoiceData('{{$page_url}}/invoice/datatable')" name="month_from" type="date" value="{{ date('Y-m-01') }}" class="form-control p_invoice_search" id="exampleFormControlInput1" placeholder="" />
                                                     </div>
                                                     <div class="col-md-1" style="padding-right: unset !important;font-weight: 500;margin: inherit;" align="center">
                                                         <span style="font-size: 22px"></span><span style="font-size: 16px">ถึงวันที่</span>
                                                     </div>
                                                     <div class="col-md-2" style="padding-right: unset !important;">
-                                                        <input onchange="loadInvoiceData('{{$page_url}}/invoice/datatable')" name="month_to" type="month" value="{{ date('Y-m') }}" class="form-control p_invoice_search" id="exampleFormControlInput2" placeholder="" />
+                                                        <input onchange="loadInvoiceData('{{$page_url}}/invoice/datatable')" name="month_to" type="date" value="{{ date('Y-m-t') }}" class="form-control p_invoice_search" id="exampleFormControlInput2" placeholder="" />
                                                     </div>
                                                     <div class="col-md-2" style="padding-right: unset !important;">
                                                         <button
@@ -287,13 +287,13 @@
                                                         <span style="font-size: 18px"></span><span style="font-size: 16px"> วันที่</span>
                                                     </div>
                                                     <div class="col-md-2" style="padding-right: unset !important;">
-                                                        <input onchange="loadReceiptData('{{$page_url}}/receipt/datatable')" name="month_from" value="{{ date('Y-m') }}" type="month" class="form-control p_receipt_search" id="exampleFormControlInput3" placeholder="" />
+                                                        <input onchange="loadReceiptData('{{$page_url}}/receipt/datatable')" name="month_from" value="{{ date('Y-m-01') }}" type="date" class="form-control p_receipt_search" id="exampleFormControlInput3" placeholder="" />
                                                     </div>
                                                     <div class="col-md-1" style="padding-right: unset !important;font-weight: 500;margin: inherit;" align="center">
                                                         <span style="font-size: 22px"></span><span style="font-size: 16px">ถึงวันที่</span>
                                                     </div>
                                                     <div class="col-md-2" style="padding-right: unset !important;">
-                                                        <input onchange="loadReceiptData('{{$page_url}}/receipt/datatable')" name="month_to" value="{{ date('Y-m') }}" type="month" class="form-control p_receipt_search" id="exampleFormControlInput4" placeholder="" />
+                                                        <input onchange="loadReceiptData('{{$page_url}}/receipt/datatable')" name="month_to" value="{{ date('Y-m-t') }}" type="date" class="form-control p_receipt_search" id="exampleFormControlInput4" placeholder="" />
                                                     </div>
                                                     <div class="col-md-2" style="padding-right: unset !important;">
                                                         <button

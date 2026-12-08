@@ -92,7 +92,7 @@
                           </div>
                           <div class="flex-grow-1">
                             <span class="fw-medium d-block">{{ Auth::user()->name }}</span>
-                            <small class="text-muted">{{ Auth::user()->position->position_name }}</small>
+                            <small class="text-muted">{{-- หน้าเลือกสาขายังไม่มีสาขาปัจจุบัน → แสดงตำแหน่งสูงสุดจากทุกสาขาที่สังกัด (ไม่ใช้ตำแหน่งรวม users.ref_position_id) --}}{{ optional(optional(\App\Models\UserHasBranch::with('position')->where('ref_user_id', Auth::id())->orderBy('ref_position_id')->first())->position)->position_name }}</small>
                           </div>
                         </div>
                       </a>
@@ -141,7 +141,7 @@
                           </h4>
                       </div>
                         <div class="col-sm-6 mb-4 text-end">
-                          @if (Auth::user()->ref_position_id == 1)
+                          @if (Auth::user()->isOwnerAnyBranch())
                             <a href="/branch/add" type="button" class="btn btn-main waves-effect waves-light text-white">
                               <i class="ti-xs ti ti-plus me-2"></i>เพิ่มสาขาใหม่
                             </a>
@@ -183,7 +183,7 @@
                                     </span>
                                 </div>
                                 <div class="card-info">
-                                  <h5 class="mb-0"><span class="text-warning me-2">{{ $row->summary['all_renter_for_room'] }}</span><span>มีผู้เช่า</span></h5>
+                                  <h5 class="mb-0"><span class="text-warning me-2">{{ $row->summary['all_booking_rented'] }}</span><span>มีผู้เช่า</span></h5>
                                 </div>
                               </div>
                             </div>
@@ -195,7 +195,7 @@
                                     </span>
                                 </div>
                                 <div class="card-info">
-                                  <h5 class="mb-0"><span class="text-danger me-2">{{ $row->summary['all_overdue'] }}</span><span>ค้างชำระ</span></h5>
+                                  <h5 class="mb-0"><span class="text-danger me-2">{{ $row->summary['overdueRoomCount'] }}</span><span>ค้างชำระ</span></h5>
                                 </div>
                               </div>
                             </div>

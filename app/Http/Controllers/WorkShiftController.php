@@ -50,7 +50,7 @@ class RoomController extends Controller
     {
         
         if(!is_null($branch_id)){
-            session(["branch_id" => $branch_id]);
+            $this->switchBranch($branch_id);
             return redirect('room');
         }
 
@@ -283,7 +283,8 @@ class RoomController extends Controller
         $data['month_thai'] = $month_thai;
         $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
         $data['room'] = $room;
-        $data['otherRooms'] = Room::whereHas('floor.building', function ($query) {
+        $data['otherRooms'] = Room::with('floor.building') // ชื่อตึกใช้แยกห้องชื่อซ้ำคนละตึก ใน select ย้ายห้อง
+                                    ->whereHas('floor.building', function ($query) {
                                         $query->where('ref_branch_id', session("branch_id"));
                                     })->where('status', 0)->whereNot('id', $id)->get();
         $data['service'] = Service::where('ref_branch_id', session("branch_id"))->get();
@@ -295,9 +296,9 @@ class RoomController extends Controller
         $province = Province::find(@$room_for_rent->ref_province_id)->name_in_thai ?? '';
         $district = District::find(@$room_for_rent->ref_district_id)->name_in_thai ?? '';
         $subdistrict = Subdistrict::find(@$room_for_rent->ref_subdistrict_id);
-        $data['asset'] = Asset::with(['room_has_asset' => function ($query) use ($id) { // ดึงข้อมูล รายการทรัพย์สิน
+        $data['asset'] = Asset::with(['room_has_asset' => function ($query) use ($id) { // ดึงข้อมูล รายการทรัพย์สิน (ทั้งหมดจากเมนู ตั้งค่า > รายการทรัพย์สิน)
                                         $query->where('ref_room_id', $id); // with โดยแค่อันที่ห้องนี้มี
-                                    }])->whereIn('id',[1,2])->get();
+                                    }])->orderBy('id','ASC')->get();
         $data['asset_has_room'] = RoomHasAsset::whereIn('ref_room_id', (array) $id)
                                                 ->pluck('status', 'ref_asset_id')
                                                 ->toArray();
@@ -313,7 +314,7 @@ class RoomController extends Controller
             $data['move_invoice_7'] = $move_invoice_7;
             $data['move_bank'] = Bank::get();
         }
-        $data['notificate'] = Notificate::where('ref_room_id', $id)->get();
+        $data['notificate'] = Notificate::where('ref_room_id', $id)->visibleTypes()->get(); // เฉพาะหมวดที่มีสิทธิ์ (71-74)
         $data['move_invoice_2'] = $move_invoice_2;
         $data['move_invoice_5'] = $move_invoice_5;
         
@@ -448,9 +449,9 @@ class RoomController extends Controller
                                     ->orderBy('room_for_rents.id',"DESC")
                                     ->get();
 
-        $data['asset'] = Asset::with(['room_has_asset' => function ($query) use ($id) { // ดึงข้อมูล รายการทรัพย์สิน
+        $data['asset'] = Asset::with(['room_has_asset' => function ($query) use ($id) { // ดึงข้อมูล รายการทรัพย์สิน (ทั้งหมดจากเมนู ตั้งค่า > รายการทรัพย์สิน)
                                         $query->where('ref_room_id', $id); // with โดยแค่อันที่ห้องนี้มี
-                                    }])->whereIn('id',[1,2])->get();
+                                    }])->orderBy('id','ASC')->get();
 
         $move_invoice_7 = RentBill::where('ref_status_id', 7)->where('ref_type_id', 1)->where('ref_room_id', $id)->first();
         $move_invoice_2 = RentBill::where('ref_type_id', 2)->where('ref_room_id', $id)->first();
@@ -758,11 +759,11 @@ class RoomController extends Controller
             $expenses->date  =  Carbon::now();
             $expenses->ref_room_id  =  $request->ref_room_id;
             $expenses->ref_category_id  =  0;
-            $expenses->name  =  $receipt->room->renter_name;
-            $expenses->address  =  $receipt->room->renter_address;
-            $expenses->id_card_number  =  $receipt->room->renter_id_card_number;
+            $expenses->name  =  optional($receipt->renter)->fullName();
+            $expenses->address  =  optional($receipt->renter)->fullThaiAddress();
+            $expenses->id_card_number  =  optional($receipt->renter)->id_card_number;
             $expenses->branch  =  0;
-            $expenses->phone  =  $receipt->room->renter_phone;
+            $expenses->phone  =  optional($receipt->renter)->phone;
             $expenses->remark  =  $request->remark ?? '';
             $expenses->ref_user_id  =  Auth::id();
             $expenses->ref_receipt_id  =  $receipt->id;
@@ -823,6 +824,7 @@ class RoomController extends Controller
 
                     $pay_list = new PaymentList;
                     $pay_list->title  =  $payment_list->title;
+                    $pay_list->ref_room_rent_item_id  =  $payment_list->ref_room_rent_item_id; // คงเครื่องหมายแถวค่าเช่าห้องไว้ (ใช้แยกประเภทในรายงาน)
                     $pay_list->unit  =  $payment_list->unit;
                     $pay_list->price  =  $payment_list->price;
                     $pay_list->ref_payment_id  =  $receipt->id;
@@ -864,11 +866,11 @@ class RoomController extends Controller
             $expenses->date  =  Carbon::now();
             $expenses->ref_room_id  =  $request->ref_room_id;
             $expenses->ref_category_id  =  0;
-            $expenses->name  =  $receipt->room->renter_name;
-            $expenses->address  =  $receipt->room->renter_address;
-            $expenses->id_card_number  =  $receipt->room->renter_id_card_number;
+            $expenses->name  =  optional($receipt->renter)->fullName();
+            $expenses->address  =  optional($receipt->renter)->fullThaiAddress();
+            $expenses->id_card_number  =  optional($receipt->renter)->id_card_number;
             $expenses->branch  =  0;
-            $expenses->phone  =  $receipt->room->renter_phone;
+            $expenses->phone  =  optional($receipt->renter)->phone;
             $expenses->remark  =  $request->remark ?? '';
             $expenses->ref_receipt_id  =  $receipt->id;
             $expenses->ref_user_id  =  Auth::id();
@@ -1015,6 +1017,7 @@ class RoomController extends Controller
                 foreach($invoice->payment_list as $key => $payment_list){
                     $pay_list = new PaymentList; // สร้างรายการ ค่าห้อง
                     $pay_list->title  =  $payment_list->title;
+                    $pay_list->ref_room_rent_item_id  =  $payment_list->ref_room_rent_item_id; // คงเครื่องหมายแถวค่าเช่าห้องไว้ (ใช้แยกประเภทในรายงาน)
                     $pay_list->price  =  $payment_list->price;
                     $pay_list->ref_payment_id  =  $receipt->id;
                     $pay_list->document_type  =  2;
@@ -1354,7 +1357,7 @@ class RoomController extends Controller
         // paginate
         $limit = $request->limit ?? 15;
 
-        $results = $results->paginate(30);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
 
         $status_room = StatusRoom::select('name', 'color')->get()->toArray();
 
@@ -1501,11 +1504,11 @@ class RoomController extends Controller
         // return $request;
         try{
             // return 123;
-            $renter_blacklist = Renter::where('id_card_number', $request->id_card_number)->where('blacklist_status', 1)->first();
-            if ($renter_blacklist) {
+            $blacklist_message = $this->blacklist_message($request->id_card_number, 'จอง');
+            if ($blacklist_message) {
                 return response()->json([
                     'status' => false,
-                    'message' => 'บุคคลนี้ไม่สามารถ จอง ได้ เนื่องจากถูกขึ้นบัญชีดำ <br> เนื่องจาก '.$renter_blacklist->blacklist_detail.'<br>'.$renter_blacklist->room_for_rent->branch->name
+                    'message' => $blacklist_message
                 ]);
             }
 
@@ -1686,12 +1689,8 @@ if(@$row['discount_other']){
                 }
 
 
-                $pay_list = new PaymentList; // สร้างรายการ ค่าห้อง
-                $pay_list->title  =  "ค่าเช่าห้อง (Room rate) $room->name เดือน ".(date('m', strtotime('+1 month')))."/".date('Y', strtotime('+1 month'));
-                $pay_list->price  =  $room->rent;
-                $pay_list->ref_payment_id  =  $r_b_room->id;
-                $pay_list->document_type  =  1;
-                $pay_list->save();
+                // สร้างรายการ ค่าเช่าห้อง + รายการค่าเช่าของสาขา แยกแถวตามที่ตั้งค่า (เดิมใช้ rooms.rent อย่างเดียว ยอดไม่ครบ)
+                PaymentList::createRentRows($room, "ค่าเช่าห้อง (Room rate) $room->name เดือน ".(date('m', strtotime('+1 month')))."/".date('Y', strtotime('+1 month')), $r_b_room->id);
 
                 $pay_list = new PaymentList; // สร้างรายการ ค่าห้อง
                 $pay_list->title  =  "หักจากค่าจองห้องพัก";
@@ -1966,11 +1965,11 @@ if(@$row['discount_other']){
     
         try{
             // return 123;
-            $renter_blacklist = Renter::where('id_card_number', $request->id_card_number)->where('blacklist_status', 1)->first();
-            if ($renter_blacklist) {
+            $blacklist_message = $this->blacklist_message($request->id_card_number, 'จอง');
+            if ($blacklist_message) {
                 return response()->json([
                     'status' => false,
-                    'message' => 'บุคคลนี้ไม่สามารถ จอง ได้ เนื่องจากถูกขึ้นบัญชีดำ <br> เนื่องจาก '.$renter_blacklist->blacklist_detail.'<br>'.$renter_blacklist->room_for_rent->branch->name
+                    'message' => $blacklist_message
                 ]);
             }
 
@@ -2457,12 +2456,17 @@ if(@$row['discount_other']){
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
         $sheet->getStyle(
             'A1:' . 
             $sheet->getHighestColumn() . 
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
         
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save("upload/export_excel/all-".date('m-Y', strtotime('-1 month')).".xlsx");
         return redirect("upload/export_excel/all-".date('m-Y', strtotime('-1 month')).".xlsx");

@@ -52,7 +52,14 @@ class DummyController extends Controller
         $limit = $request['limit'] ?? 15;
 
         // $data['prefix'] = [ 1 => 'บริษัท', 2 => 'นาย', 3 => 'นางสาว', 4 => 'นาง'];
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
+        // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง)
+        $results->getCollection()->load('room.floor')->each(function ($row) {
+            $row->fg_floor_name = optional(optional($row->room)->floor)->name;
+            $row->fg_building_id = optional(optional($row->room)->floor)->ref_building_id;
+            $row->fg_room_name = optional($row->room)->name;
+        });
+        $results = $this->sortByFloorGroup($results, 'fg_room_name');
         $data['list_data'] = $results;
 
         return view('dummy/table', $data);

@@ -1,154 +1,39 @@
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+{{-- โหลด jQuery เฉพาะตอนหน้ายังไม่มี (เช่น include ก่อน inc_js) — ห้ามโหลดซ้ำตอนเข้า modal ผ่าน AJAX (ทับ $ ของหน้า → plugin/สคริปต์กลาง inc_js เช่นแก้ select2 เลื่อนไม่ได้ ไม่ทำงาน) --}}
+<script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></scr'+'ipt>');</script>
+<style>
+    /* ธีมสีตามหัวข้อ - รายวัน (ฟ้า) */
+    .theme-day .text-main { color: #0284c7 !important; }
+    .theme-day .btn-main { background-color: #0284c7 !important; border-color: #0284c7 !important; color:#fff !important; }
+    .theme-day .btn-main:hover { background-color: #0369a1 !important; border-color: #0369a1 !important; }
+    .theme-day h5.border-bottom { background-color: #f0f9ff !important; border-bottom: 2px solid #0284c7 !important; }
+    /* ธีมสีตามหัวข้อ - รายเดือน (เขียว) */
+    .theme-month .text-main { color: #16a34a !important; }
+    .theme-month .btn-main { background-color: #16a34a !important; border-color: #16a34a !important; color:#fff !important; }
+    .theme-month .btn-main:hover { background-color: #15803d !important; border-color: #15803d !important; }
+    .theme-month h5.border-bottom { background-color: #f0fdf4 !important; border-bottom: 2px solid #16a34a !important; }
+</style>
                         <div class="row ">
                             <div class="col-sm-12">
-                                <div class="card mb-3">
-                                    <div class="card-header">
-                                        <div class="col-sm-12">
-                                            <h4 class="mb-0">
-                                                <i class="tf-icons ti ti-sitemap text-main ti-xl me-2"></i>
-                                                @if($room->status == 1)ข้อมูลการ จอง รายวัน @else ข้อมูลการการ เข้าพัก @endif ห้อง <span class="text-primary"><b>{{ $room->name }}</b></span>
-                                            </h4>
+                                <div class="card mb-3 {{ $occupancy->booking_type == 1 ? 'theme-day' : 'theme-month' }}">
+                                    <div class="card-header p-0 border-0" style="overflow:hidden;">
+                                        <div class="col-sm-12 p-0 d-flex justify-content-center">
+                                            <div class="d-inline-block text-white fw-bold py-3 px-5 text-center" style="background: linear-gradient(135deg, {{ $occupancy->booking_type == 1 ? '#38bdf8 0%, #0284c7' : '#4ade80 0%, #16a34a' }} 100%); clip-path: polygon(25px 0, calc(100% - 25px) 0, 100% 100%, 0 100%); font-size:1.2rem;">
+                                                <i class="tf-icons ti ti-login me-2"></i>@if($room->status == 1)ข้อมูลการ จอง รายวัน @else ข้อมูลการการ เข้าพัก @endif ห้อง {{ $room->name }}
+                                            </div>
                                         </div>
                                     </div>
-                                    <div class="card-body">
+                                    <div class="card-body pt-3">
                                     <div class="tab-content p-0" id="pills-tabContent">
+                                    @include("room.partials.check-in-info", ["occupancy" => $occupancy, "room" => $room, "embed" => false])
+                                    {{-- เข้าพักแบบแบ่งจ่าย → ชำระส่วนที่เหลือของบิลที่ยังค้าง (อยู่นอก form#check_in_day เพราะฟอร์มซ้อนไม่ได้) --}}
+                                    @include('room.partials.occupancy-balance-pay', ['occupancy' => $occupancy])
+
                                     <form id="check_in_day">
                                         @csrf
                                         @if (@$room_id)
                                             <input type="hidden" name="room_text_id[]" id="id_reserve_one" value="{{ $room_id }}">
                                         @endif
-                                        {{-- <input type="hidden" name="room_text_id[]" id="id_reserve_one"> --}}
-                                                <div class="check_in_day m-2" style="border: 1px solid #dbdbdb;border-radius: 5px;">
-                                                    <h5 class="border-bottom p-2" style="background-color: rgb(255, 248, 237);;">
-                                                        <i class="tf-icons ti ti-user text-main" style="font-size: 25px;vertical-align: baseline;"></i>
-                                                        ข้อมูลส่วนตัว
-                                                    </h5>
-                                                    <div class="row g-3 p-4 pt-1">
-                                                        <input name="booking_type" type="hidden" id="booking_type_2" value="day">
-                                                            {{-- <b class="text-black">รูปแบบการจอง</b> <br> --}}
-                                                            {{-- <div class="col-sm-2">
-                                                                <input name="booking_type" class="form-check-input" type="radio" id="booking_type_1" value="day" onclick="reserve_day_month('day')" required>
-                                                                <label class="form-check-label ms-1" for="booking_type_1"> รายวัน </label>
-                                                            </div>
-                                                            <div class="col-sm-2">
-                                                                <input name="booking_type" class="form-check-input" type="radio" id="booking_type_2" value="month" checked onclick="reserve_day_month('month')" required> 
-                                                                <label class="form-check-label ms-1" for="booking_type_2"> รายเดือน </label>
-                                                            </div> --}}
-                                                            {{-- <div class="col-sm-2">
-                                                                <input name="booking_type" class="form-check-input" type="radio" id="booking_type_3" value="3" required> 
-                                                                <label class="form-check-label ms-1" for="booking_type_3"> รายปี </label>
-                                                            </div> --}}
-                                                        <div></div>
-                                                        <div class="col-sm-2">
-                                                            <label for="exampleFormControlSelect1" class="form-label">คำนำหน้า</label>
-                                                            <select name="prefix" class="form-select" id="exampleFormControlSelect1"
-                                                                aria-label="Default select example">
-                                                                <option @if (@$room_for_rent->renter->prefix == 'บริษัท') selected @endif  value="บริษัท" selected>บริษัท</option>
-                                                                <option @if (@$room_for_rent->renter->prefix == 'นาย') selected @endif  value="นาย">นาย</option>
-                                                                <option @if (@$room_for_rent->renter->prefix == 'นางสาว') selected @endif  value="นางสาว">นางสาว</option>
-                                                                <option @if (@$room_for_rent->renter->prefix == 'นาง') selected @endif  value="นาง">นาง</option>
-                                                            </select>
-                                                        </div>
-                                                        <div class="col-sm-5">
-                                                            <label for="exampleFormControlInput1" class="form-label">ชื่อจริง</label><span class="text-danger">*</span>
-                                                            <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="ชื่อจริง" value="{{ $room_for_rent->renter->name }}" required />
-                                                        </div>
-                                                        <div class="col-sm-5">
-                                                            <label for="exampleFormControlInput2" class="form-label">นามสกุล</label>
-                                                            <input type="text" name="surname" class="form-control" id="exampleFormControlInput2" placeholder="ชื่อจริง" value="{{ $room_for_rent->renter->surname }}" />
-                                                        </div>
-                                                        <div class="col-sm-6">
-                                                            <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)</label><span class="text-danger">*</span>
-                                                            <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ $room_for_rent->renter->phone }}" oninput="this.value=this.value.slice(0,10);" required />
-                                                        </div>
-                                                        <div class="col-sm-6">
-                                                            <label for="exampleFormControlInput4" class="form-label">เลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>
-                                                            <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="เลขบัตรประชาชน/Passport" value="{{ $room_for_rent->renter->id_card_number }}" oninput="this.value=this.value.slice(0,13);" required />
-                                                        </div>
-                                                        <div class="col-sm-12">
-                                                            <label for="exampleFormControlInput5" class="form-label">ที่อยู่ตามสำเนาทะเบียนบ้าน</label>
-                                                            <input type="text" name="address" class="form-control" id="exampleFormControlInput5" placeholder="เลขที่ ซอย ถนน อาคาร ห้องเลขที่ หรือหมู่บ้าน" value="{{ $room_for_rent->renter->fullThaiAddress() }}"/>
-                                                        </div>
-                                                        <div class="col-sm-4">
-                                                            <label>เลือกจังหวัด</label>
-                                                            <input value="{{ $room_for_rent->renter->province->name_in_thai ?? "" }}" class="form-control"/>
-                                                            {{-- <select name="ref_province_id" id="select2Basic" class="">
-                                                                <option selected disabled hidden value="">เลือกจังหวัด</option>
-                                                                @foreach ($province as $pro)
-                                                                    <option value="{{ $pro->id }}">{{ $pro->name_in_thai }}</option>
-                                                                @endforeach
-                                                            </select> --}}
-                                                        </div>
-                                                        <div class="col-sm-4">
-                                                            <label>เลือกอำเภอ</label>
-                                                            <input value="{{ $room_for_rent->renter->district->name_in_thai ?? "" }}" class="form-control"/>
-                                                            {{-- <select name="ref_district_id" id="select2District99" class="">
-                                                                <option selected disabled hidden value="">เลือกอำเภอ</option>
-                                                                @foreach ($district as $dis)
-                                                                    <option value="{{ $dis->id }}">{{ $dis->name_in_thai }}</option>
-                                                                @endforeach
-                                                            </select> --}}
-                                                        </div>
-                                                        <div class="col-sm-4">
-                                                            <label>เลือกตำบล</label>
-                                                            <input value="{{ $room_for_rent->renter->subdistrict->name_in_thai ?? "" }}" class="form-control"/>
-                                                            {{-- <select name="ref_subdistrict_id" id="select2Subdistrict" class="">
-                                                                <option selected disabled hidden value="">เลือกตำบล</option>
-                                                                @foreach ($subdistrict as $sub_dis)
-                                                                    <option value="{{ $sub_dis->id }}">{{ $sub_dis->name_in_thai }}</option>
-                                                                @endforeach
-                                                            </select> --}}
-                                                        </div>
-                                                        {{-- <div class="col-sm-4">
-                                                            <label>เลือกจังหวัด</label>
-                                                            <select name="ref_province_id" id="select2Basic" class="">
-                                                                <option selected disabled hidden value="">เลือกจังหวัด</option>
-                                                                @foreach ($province as $pro)
-                                                                    <option value="{{ $pro->id }}">{{ $pro->name_in_thai }}</option>
-                                                                @endforeach
-                                                            </select>
-                                                        </div>
-                                                        <div class="col-sm-4">
-                                                            <label>เลือกอำเภอ</label>
-                                                            <select name="ref_district_id" id="select2District99" class="">
-                                                                <option selected disabled hidden value="">เลือกอำเภอ</option>
-                                                                @foreach ($district as $dis)
-                                                                    <option value="{{ $dis->id }}">{{ $dis->name_in_thai }}</option>
-                                                                @endforeach
-                                                            </select>
-                                                        </div>
-                                                        <div class="col-sm-4">
-                                                            <label>เลือกตำบล</label>
-                                                            <select name="ref_subdistrict_id" id="select2Subdistrict" class="">
-                                                                <option selected disabled hidden value="">เลือกตำบล</option>
-                                                                @foreach ($subdistrict as $sub_dis)
-                                                                    <option value="{{ $sub_dis->id }}">{{ $sub_dis->name_in_thai }}</option>
-                                                                @endforeach
-                                                            </select>
-                                                        </div> --}}
-                                                        <div class="col-sm-6">
-                                                            <label for="zipcode" class="form-label">รหัสไปรษณีย์</label>
-                                                            <input type="number" name="zipcode" class="form-control" id="zipcode" placeholder="รหัสไปรษณีย์" value="{{ $room_for_rent->renter->zipcode }}"/>
-                                                        </div>
-                                                        <div class="col-sm-6">
-                                                            <label for="booking_date" class="form-label">วันที่จอง</label>
-                                                            <input type="text" name="booking_date" class="form-control datepicker" id="booking_date" placeholder="วัน/เดือน/ปี" required value="{{ date('d/m/Y') }}"/>
-                                                        </div>
-                                                        <div class="col-sm-6">
-                                                            <label for="exampleFormControlInput12" class="form-label">ช่องทางการจอง</label>
-                                                            {{-- <input type="text" name="booking_channel" class="form-control" id="exampleFormControlInput12" placeholder="ช่องทางการจอง" value="จองโดยตรงกับที่พัก" /> --}}
-                                                            
-                                                            <select name="booking_channel" id="booking_channel" class="form-control" required>
-                                                                <option value="Walk-in">Walk-in</option>
-                                                                <option value="Agents">Agents</option>
-                                                                <option value="Expedia.com">Expedia.com</option>
-                                                                <option value="Agoda.com">Agoda.com</option>
-                                                                <option value="Air B&B">Air B&B</option>
-                                                                <option value="Direct booking">Direct booking</option>
-                                                            </select>
-                                                        </div>
-                                                    </div>
-                                                </div>
+                                        <input name="booking_type" type="hidden" id="booking_type_2" value="day">
 
                                                 <div class="m-2 mt-4" style="border: 1px solid #dbdbdb;border-radius: 5px;">
                                                     <h5 class="border-bottom p-2" style="background-color: rgb(255, 248, 237);">
@@ -157,16 +42,6 @@
                                                     </h5>
                                                     <div class="row g-3 p-4 pt-3">
                                                     <!-- Container ที่จะเก็บรายการเงินประกัน -->
-                                                    @php
-                                                        $payment_chanel = [
-                                                            1 => 'เงินสด',
-                                                            2 => 'โอนเงิน',
-                                                            3 => 'บัตรเครดิต',
-                                                            4 => 'Agoda',
-                                                            5 => 'Expedia',
-                                                            6 => 'Airbnb'
-                                                        ]
-                                                    @endphp
                                                     @if (!$receipt_deposit)
                                                     <div
                                                         @if ($occupancy->status == 1 && $room->status == 2)
@@ -177,11 +52,11 @@
                                                         <div class="row" id="deposit-list">
                                                                 <div class="col-md-6">
                                                                     <label class="form-label">รายการเงินประกัน</label>
-                                                                    <input type="text" name="deposit[0][title]" class="form-control" placeholder="เช่น เงินประกันคีย์การ์ด" required />
+                                                                    <input type="text" name="deposit[0][title]" class="form-control" placeholder="เช่น เงินประกันคีย์การ์ด" />
                                                                 </div>
                                                                 <div class="col-md-4">
                                                                     <label class="form-label">จำนวนเงิน (บาท)</label>
-                                                                    <input type="number" name="deposit[0][security_deposit]" class="form-control" placeholder="จำนวนเงิน (บาท)" required />
+                                                                    <input type="number" name="deposit[0][security_deposit]" class="form-control" placeholder="ไม่คิดเงินประกัน = เว้นว่าง / 0" />
                                                                 </div>
                                                                 <div class="col-md-12 deposit-item mb-2">
                                                                 </div>
@@ -194,179 +69,10 @@
                                                         </div>
                                                     </div>
                                                     
-                                                    @else
-                                                        
-                                                        <div class="p-4" style="border: 1px solid #59d57a;border-radius: 5px;">
-                                                        <p align="right" style="color: black; font-weight: 500;">เลขที่ใบเสร็จ: &nbsp; <span class="text-success">{{ $receipt_deposit->receipt_number }}</span></p>
-                                                            <table class="table table-detail table-bordered">
-                                                                <thead>
-                                                                    <tr>
-                                                                        <td width="50%">
-                                                                            <span style="color: black; font-weight: 500;">รายละเอียดหัวบิล</span> <br>
-                                                                            {{  $room_for_rent->renter->fullName() }} <br>
-                                                                            เลขประจำตัวผู้เสียภาษี {{ $room_for_rent->renter->id_card_number }} <br>
-                                                                            โทร {{ $room_for_rent->renter->phone }}
-                                                                        </td>
-                                                                        <td style="color: black;">
-                                                                                    @php
-                                                                                        $date = new DateTime(date('Y-m-d', strtotime($receipt_deposit->created_at)));
-                                                                                        $englishDay = $date->format('l');
-                                                                                        
-                                                                                    @endphp
-                                                                                        <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($receipt_deposit->created_at)) !!}<br>
-                                                                                        <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $payment_chanel[$receipt_deposit->payment_channel] }}<br>
-                                                                                        <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ $receipt_deposit->user->name }}<br>
-                                                                                        &nbsp;
-                                                                        </td>
-                                                                        
-                                                                    </tr>
-                                                                </thead>
-                                                            </table>
-                                                            <table class="table table-detail table-bordered mt-4">
-                                                                <thead>
-                                                                    <tr>
-                                                                        <th width="70%" style="vertical-align: middle;font-weight: 500;">รายการ</th>
-                                                                        <th style="text-align: end;vertical-align: middle;font-weight: 500;">
-                                                                            จำนวนเงิน (บาท)
-                                                                        </th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody>
-                                                                    @php
-                                                                        $amount = 0;
-                                                                    @endphp
-                                                                    @foreach ($receipt_deposit->payment_list as $item_payment_list)
-                                                                    <tr>
-                                                                        <td class="{{$item_payment_list->discount == 1 ? "text-danger fw-bold" : ""}}">
-                                                                            {{ $item_payment_list->title }}
-                                                                            @if($item_payment_list->unit > 0 && $key == 1)    
-                                                                                {{ number_format($item_payment_list->unit) }} = {{ $item_payment_list->unit - 0 }} ยูนิต)
-                                                                            @endif
-                                                                        </td>
-
-                                                                            @if ($item_payment_list->discount == 1)
-                                                                                @php
-                                                                                    $amount -= $item_payment_list->price;
-                                                                                @endphp
-                                                                                <td class="text-danger fw-bold" style="text-align: end;">{{ number_format($item_payment_list->price) }}</td>
-
-                                                                            @else
-                                                                                @php    
-                                                                                $amount += $item_payment_list->price;
-                                                                                @endphp
-                                                                                <td style="text-align: end;">{{ number_format($item_payment_list->price) }}</td>
-                                                                            @endif
-                                                                    </tr>
-                                                                    @endforeach
-                                                                </tbody>
-                                                                <tfoot>
-                                                                    <tr>
-                                                                        <th>รวม</th>
-                                                                        <th class=" mb-0 fw-bold" style="color: #28c76f !important;text-align: end;">
-                                                                        {{ number_format($amount) }}
-                                                                        </th>
-                                                                    </tr>
-                                                                </tfoot>
-                                                            </table>
-                                                            {{--  --}}
-                                                            <div class="modal-footer rounded-0 justify-content-start mt-2 pb-0">
-                                                                <button type="button" class="btn btn-label-primary waves-effect" onclick="printPdf({{$receipt_deposit->id}})"><span
-                                                                        class="ti-sm ti ti-printer me-2"></span>พิมพ์ใบเสร็จรับเงิน</button>
-                                                            </div>
-                                                            {{--  --}}
-                                                            {{-- @if ($key+1 < count($receipt))
-                                                                <hr class="mb-4">
-                                                            @endif --}}
-                                                            {{--  --}}
-                                                        </div>
                                                     @endif
 
-                                                    @if ($receipt_rent)
-                                                        
-                                                        <div class="p-4" style="border: 1px solid #59d57a;border-radius: 5px;">
-                                                        <p align="right" style="color: black; font-weight: 500;">เลขที่ใบเสร็จ: &nbsp; <span class="text-success">{{ $receipt_rent->receipt_number }}</span></p>
-                                                            <table class="table table-detail table-bordered">
-                                                                <thead>
-                                                                    <tr>
-                                                                        <td width="50%">
-                                                                            <span style="color: black; font-weight: 500;">รายละเอียดหัวบิล</span> <br>
-                                                                            {{  $room_for_rent->renter->fullName() }} <br>
-                                                                            เลขประจำตัวผู้เสียภาษี {{ $room_for_rent->renter->id_card_number }} <br>
-                                                                            โทร {{ $room_for_rent->renter->phone }}
-                                                                        </td>
-                                                                        <td style="color: black;">
-                                                                                    @php
-                                                                                        $date = new DateTime(date('Y-m-d', strtotime($receipt_rent->created_at)));
-                                                                                        $englishDay = $date->format('l');
-                                                                                        
-                                                                                    @endphp
-                                                                                        <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($receipt_rent->created_at)) !!}<br>
-                                                                                        <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $payment_chanel[$receipt_rent->payment_channel] }}<br>
-                                                                                        <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ $receipt_rent->user->name }}<br>
-                                                                                        &nbsp;
-                                                                        </td>
-                                                                        
-                                                                    </tr>
-                                                                </thead>
-                                                            </table>
-                                                            <table class="table table-detail table-bordered mt-4">
-                                                                <thead>
-                                                                    <tr>
-                                                                        <th width="70%" style="vertical-align: middle;font-weight: 500;">รายการ</th>
-                                                                        <th style="text-align: end;vertical-align: middle;font-weight: 500;">
-                                                                            จำนวนเงิน (บาท)
-                                                                        </th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody>
-                                                                    @php
-                                                                        $amount = 0;
-                                                                    @endphp
-                                                                    @foreach ($receipt_rent->payment_list as $item_payment_list)
-                                                                    <tr>
-                                                                        <td class="{{$item_payment_list->discount == 1 ? "text-danger fw-bold" : ""}}">
-                                                                            {{ $item_payment_list->title }}
-                                                                            @if($item_payment_list->unit > 0 && $key == 1)    
-                                                                                {{ number_format($item_payment_list->unit) }} = {{ $item_payment_list->unit - 0 }} ยูนิต)
-                                                                            @endif
-                                                                        </td>
-
-                                                                            @if ($item_payment_list->discount == 1)
-                                                                                @php
-                                                                                    $amount -= $item_payment_list->price;
-                                                                                @endphp
-                                                                                <td class="text-danger fw-bold" style="text-align: end;">{{ number_format(0-$item_payment_list->price) }}</td>
-
-                                                                            @else
-                                                                                @php    
-                                                                                $amount += $item_payment_list->price;
-                                                                                @endphp
-                                                                                <td style="text-align: end;">{{ number_format($item_payment_list->price) }}</td>
-                                                                            @endif
-                                                                    </tr>
-                                                                    @endforeach
-                                                                </tbody>
-                                                                <tfoot>
-                                                                    <tr>
-                                                                        <th>รวม</th>
-                                                                        <th class=" mb-0 fw-bold" style="color: #28c76f !important;text-align: end;">
-                                                                        {{ number_format($amount) }}
-                                                                        </th>
-                                                                    </tr>
-                                                                </tfoot>
-                                                            </table>
-                                                            {{--  --}}
-                                                            <div class="modal-footer rounded-0 justify-content-start mt-2 pb-0">
-                                                                <button type="button" class="btn btn-label-primary waves-effect" onclick="printPdf({{$receipt_rent->id}})"><span
-                                                                        class="ti-sm ti ti-printer me-2"></span>พิมพ์ใบเสร็จรับเงิน</button>
-                                                            </div>
-                                                            {{--  --}}
-                                                            {{-- @if ($key+1 < count($receipt))
-                                                                <hr class="mb-4">
-                                                            @endif --}}
-                                                            {{--  --}}
-                                                        </div>
-                                                    @endif
+                                                    {{-- ใบเสร็จเงินประกัน + ค่าเช่าห้อง + ค่าเอ็นเตอร์เทน (partial ใช้ร่วมกับแท็บสัญญาเช่ารายวันใน modal ผังห้อง) --}}
+                                                    @include('room.partials.check-in-receipts', ['occupancy' => $occupancy, 'receipt_deposit' => $receipt_deposit, 'receipt_rent' => $receipt_rent])
                                                 </div>
                                             </div>
                                             <div class="m-2 mt-4" style="border: 1px solid #dbdbdb; border-radius: 5px;">
@@ -377,14 +83,25 @@
 
                                                 <div class="row g-3 p-4 pt-3">
 
+                                                    @include('room.partials.check-in-datetime', ['occupancy' => $occupancy])
+
                                                     <div class="modal-footer rounded-0 flex-column justify-content-center">
 
                                                         {{-- ถ้ายังไม่เช็คอิน --}}
                                                         @if ($occupancy->status == 1)
 
+                                                            {{-- ยังไม่ถึงวันที่เข้าพัก → ปิดปุ่มเช็คอิน (server เช็คซ้ำใน RoomController::day_insert_check_in) --}}
+                                                            @php
+                                                                $check_in_not_yet = \App\Http\Controllers\RoomController::checkInNotYetMessage($occupancy);
+                                                            @endphp
+                                                            @if ($check_in_not_yet)
+                                                                <div class="alert alert-warning text-black text-center w-100 mb-3" role="alert">
+                                                                    <i class="ti ti-calendar-time me-1"></i>{{ $check_in_not_yet }}
+                                                                </div>
+                                                            @endif
                                                             <div class="text-center w-100">
-                                                                <button type="submit" class="btn btn-success btn-lg" 
-                                                                        @if ($occupancy->status == 1 && $room->status == 2)
+                                                                <button type="submit" class="btn btn-success btn-lg"
+                                                                        @if (($occupancy->status == 1 && $room->status == 2) || $check_in_not_yet)
                                                                             @disabled(true)
                                                                         @endif>
                                                                     <i class="fa-solid fa-right-to-bracket me-2"></i>
@@ -434,7 +151,8 @@
                                                                 </button>
                                                         @else
 
-                                                            {{-- แถวบน = radio --}}
+                                                            {{-- แถวบน = radio คืน/ไม่คืนเงินประกัน — แสดงเฉพาะเมื่อมีการชำระเงินประกันจริง --}}
+                                                            @if ($receipt_deposit)
                                                             <div class="d-flex justify-content-center mb-3 w-100 py-4">
 
                                                                 <div class="form-check me-4">
@@ -461,6 +179,7 @@
                                                                 </div>
 
                                                             </div>
+                                                            @endif
 
                                                             {{-- แถวล่าง = ปุ่ม --}}
                                                             <div class="text-center w-100">
@@ -664,7 +383,8 @@
                         type: 'POST',
                         data: {
                             _token : "{{ csrf_token() }}",
-                            deposit_reserve_refund : deposit_reserve_refund
+                            deposit_reserve_refund : deposit_reserve_refund,
+                            remark : $('#deleteReserve textarea[name="remark"]').val()
                         },
                         success: function(response) {
                             if(response.message == null){
@@ -702,7 +422,7 @@
         function checkOut() 
         {
             var deposit_refund = $('input[name="deposit_refund"]:checked').val();
-            var check_out_remark = $('input[name="check_out_remark"]:checked').val();
+            var check_out_remark = $('#check_out_remark').val(); // textarea หมายเหตุ (เดิม selector ผิด → หมายเหตุหาย)
             Swal.fire({
                 title: 'ยืนยันการดำเนินการ?',
                 text: 'คุณต้องการ เช็คเอาท์ หรือไม่?',
@@ -770,12 +490,36 @@
     function reserve_day_month(i){
         bookingType = i;
         if(i == 'day'){
-            $('.reserve_month').css('display', 'none');
-            $('.reserve_day').css('display', 'block');
+            toggle_booking_fields($('.reserve_month'), false);
+            toggle_booking_fields($('.reserve_day'), true);
         }else{
-            $('.reserve_month').css('display', 'block');
-            $('.reserve_day').css('display', 'none');
+            toggle_booking_fields($('.reserve_day'), false);
+            toggle_booking_fields($('.reserve_month'), true);
         }
+    }
+
+    // ซ่อน/แสดงช่องตามรูปแบบการจอง พร้อมถอด required ของฝั่งที่ถูกซ่อน
+    // ช่อง required ที่ซ่อนอยู่ทำให้ checkValidity() เป็น false แต่ reportValidity() โชว์ข้อความไม่ได้
+    // (เบราว์เซอร์โฟกัสช่องที่ซ่อนไม่ได้) ผลคือ "กดบันทึกแล้วเงียบ ไม่มีอะไรเกิดขึ้น"
+    function toggle_booking_fields($group, show){
+        $group.css('display', show ? 'block' : 'none');
+        sync_required_fields($group, show);
+    }
+
+    // ถอด required ของช่องในกลุ่มที่ถูกซ่อน และคืนให้เมื่อกลับมาแสดง
+    // ใช้ทั้งกับรูปแบบการจอง (รายวัน/รายเดือน) และแผงเลือกห้องที่สลับไปมา
+    function sync_required_fields($group, show){
+        $group.find('input, select, textarea').each(function(){
+            if (show) {
+                if ($(this).data('reqHidden')) {
+                    this.required = true;
+                    $(this).removeData('reqHidden');
+                }
+            } else if (this.required) {
+                this.required = false;
+                $(this).data('reqHidden', true);
+            }
+        });
     }
 
     $('.reservation_payment_channel').on('change', function() {
@@ -859,21 +603,21 @@
         tomProvince = new TomSelect("#select2Basic", {
                         create: false,
                         maxItems: 1,
-                        allowEmptyOption: true,
+                        allowEmptyOption: false,
                         sortField: { field: "text", direction: "asc" }
                     });
 
         tomDistrict = new TomSelect("#select2District99", {
                         create: false,
                         maxItems: 1,
-                        allowEmptyOption: true,
+                        allowEmptyOption: false,
                         sortField: { field: "text", direction: "asc" }
                     });
 
         tomSubdistrict = new TomSelect("#select2Subdistrict", {
                         create: false,
                         maxItems: 1,
-                        allowEmptyOption: true,
+                        allowEmptyOption: false,
                         sortField: { field: "text", direction: "asc" }
                     });
 
@@ -936,7 +680,7 @@
                         tomDistrict = new TomSelect("#select2District99", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';
@@ -975,7 +719,7 @@
                         tomSubdistrict = new TomSelect("#select2Subdistrict", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';
@@ -1243,24 +987,24 @@
                 url: '/pdf/receipt_all_download/'+id,
                 type: 'GET',
                 success: function(response) {
-                    
-                    const link = document.createElement('a');
-                    link.href = response.file_url; // ไฟล์ PDF ใน public
-                    link.download = response.file_name; // ชื่อไฟล์ที่ดาวน์โหลด
-                    link.click();
+                    // เปิดหน้าพิมพ์ผ่าน iframe (เหมือนเดิม)
+                    function openPrint() {
+                        const iframe = document.getElementById('print-iframe');
+                        const doc = iframe.contentWindow.document;
+                        doc.open();
+                        doc.write(response.html);
+                        doc.close();
 
-                    const iframe = document.getElementById('print-iframe');
-                    const doc = iframe.contentWindow.document;
-                    doc.open();
-                    doc.write(response.html);
-                    doc.close();
+                        // รอโหลดก่อนค่อยพิมพ์
+                        iframe.onload = function () {
+                            iframe.contentWindow.focus();
+                            iframe.contentWindow.print();
+                        };
+                        document.getElementById('loadingOverlay').style.display = 'none';
+                    }
 
-                    // รอโหลดก่อนค่อยพิมพ์
-                    iframe.onload = function () {
-                        iframe.contentWindow.focus();
-                        iframe.contentWindow.print();
-                    };
-                    document.getElementById('loadingOverlay').style.display = 'none';
+                    // ยกเลิกการดาวน์โหลดไฟล์ PDF อัตโนมัติ (downloadReceiptPdf) — เปิดหน้าพิมพ์อย่างเดียว
+                    openPrint();
 
                 },
                 error: function(xhr) {

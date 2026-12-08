@@ -16,9 +16,27 @@
         }
         .invoice {
             background: white;
-            padding: 15px;
             width: 210mm;
             max-width: 210mm;
+        }
+        .page {
+            width: 100%;
+            height: 297mm; /* A4 */
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+        }
+        .half {
+            /* แบ่งครึ่งบน(ต้นฉบับ)-ครึ่งล่าง(สำเนา) เท่ากันเป๊ะ ๆ ครึ่งละ 148.5mm
+               min-height:0 กันครึ่งบนยืดกินพื้นที่ครึ่งล่างเวลารายการยาว */
+            flex: 1 1 50%;
+            min-height: 0;
+            padding: 5mm;
+            box-sizing: border-box;
+            border-bottom: 1px dashed #000;
+        }
+        .half:last-child {
+            border-bottom: none;
         }
         .header {
             text-align: right;
@@ -121,8 +139,8 @@
         /* ------------ PRINT STYLES ------------- */
         @media print {
             @page {
-                size: A5 portrait;
-                margin: 10mm;
+                size: A4 portrait;
+                margin: 0;
             }
             body {
                 margin: 0;
@@ -142,21 +160,28 @@
 </head>
 <body>
     <div class="invoice">
-
         @foreach ($invoice_many as $invoice)
+        <div class="page">
+        <!-- ครึ่งบน: ต้นฉบับ -->
+        <div class="half">
+        @if ($loop->first)
+            <h3 align="center">{{ @App\Models\Branch::find(session('branch_id'))->name }}</h3>
+        @endif
 
         <div class="header">ใบแจ้งหนี้ (Invoice)</div>
         <table class="table-info">
             <tr>
                 <td>
-                    <strong>{{ $setting_bill->company_name }}</strong><br>
+                    <strong>{{ $setting_bill->headerName() }}</strong><br>
                     {{ $setting_bill->address }}<br>
                     โทร. {{ $setting_bill->phone }}<br>
                     <strong>ลูกค้า (Customer)</strong><br>
-                    {{ $invoice->room_for_rent->renter->prefix.' '.$invoice->room_for_rent->renter->name.' '.$invoice->room_for_rent->renter->surname }}<br>
-                    {{ $invoice->room_for_rent->renter->address.' '.$invoice->room_for_rent->renter->fullThaiAddress() }}<br>
-                    เลขประจำตัวผู้เสียภาษี {{ $invoice->room_for_rent->renter->id_card_number }}<br>
-                    โทร {{ $invoice->room_for_rent->renter->phone }}
+                    {{-- หัวบิล: แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" (RentBill/Receipt::billHead) --}}
+                    @php $bh = $invoice->billHead(); @endphp
+                    {{ $bh['name'] ?: '-' }}{{ $bh['branch'] ? ' (สาขา '.$bh['branch'].')' : '' }}<br>
+                    @if ($bh['address']){{ $bh['address'] }}<br>@endif
+                    เลขประจำตัวผู้เสียภาษี {{ $bh['id_card_number'] ?: '-' }}<br>
+                    โทร {{ $bh['phone'] ?: '-' }}
                 </td>
                 <td style="text-align: right;">
                     <strong>ต้นฉบับ (Original)</strong><br>
@@ -186,7 +211,7 @@
                     @endphp
                     <tr>
                         <td class="{{ $pd_5px }}"> {{ $key+1 }} </td>
-                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false){{ number_format($item_payment_list->unit) }} - {{ $invoice->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$invoice->previous_water_unit }} ยูนิต)@endif
+                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false && strpos($item_payment_list->title, 'ยูนิต') === false){{ number_format($item_payment_list->unit) }} - {{ $invoice->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$invoice->previous_water_unit }} ยูนิต)@endif
                         </td>
                         <td class="{{ $pd_5px }}">{{  ($item_payment_list->discount == 1 ? "- " : '').number_format($item_payment_list->price, 2) }}</td>
                     </tr>
@@ -220,25 +245,25 @@
                 </td>
             </tr>
         </table>
-        @if(count($invoice->payment_list) < 4)
-            <hr style="border: 1px dashed #404040;margin:10px 0;">
-        @else
-            <div style="page-break-before: always;"></div>
-            <div>&nbsp;</div>
-        @endif
+        </div>
+
+        <!-- ครึ่งล่าง: สำเนา -->
+        <div class="half">
 
         <div class="header">ใบแจ้งหนี้ (Invoice)</div>
         <table class="table-info">
             <tr>
                 <td>
-                    <strong>{{ $setting_bill->company_name }}</strong><br>
+                    <strong>{{ $setting_bill->headerName() }}</strong><br>
                     {{ $setting_bill->address }}<br>
                     โทร. {{ $setting_bill->phone }}<br>
                     <strong>ลูกค้า (Customer)</strong><br>
-                    {{ $invoice->room_for_rent->renter->prefix.' '.$invoice->room_for_rent->renter->name.' '.$invoice->room_for_rent->renter->surname }}<br>
-                    {{ $invoice->room_for_rent->renter->address.' '.$invoice->room_for_rent->renter->fullThaiAddress() }}<br>
-                    เลขประจำตัวผู้เสียภาษี {{ $invoice->room_for_rent->renter->id_card_number }}<br>
-                    โทร {{ $invoice->room_for_rent->renter->phone }}
+                    {{-- หัวบิล: แก้ได้ด้วยปุ่ม "แก้ไขหัวบิล" (RentBill/Receipt::billHead) --}}
+                    @php $bh = $invoice->billHead(); @endphp
+                    {{ $bh['name'] ?: '-' }}{{ $bh['branch'] ? ' (สาขา '.$bh['branch'].')' : '' }}<br>
+                    @if ($bh['address']){{ $bh['address'] }}<br>@endif
+                    เลขประจำตัวผู้เสียภาษี {{ $bh['id_card_number'] ?: '-' }}<br>
+                    โทร {{ $bh['phone'] ?: '-' }}
                 </td>
                 <td style="text-align: right;">
                     <strong>สำเนา (Copy)</strong><br>
@@ -268,7 +293,7 @@
                     @endphp
                     <tr>
                         <td class="{{ $pd_5px }}"> {{ $key+1 }} </td>
-                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false){{ number_format($item_payment_list->unit) }} - {{ $invoice->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$invoice->previous_water_unit }} ยูนิต)@endif
+                        <td class="{{ $pd_5px }}"> {{ $item_payment_list->title }}@if(strpos($item_payment_list->title, 'Water rate') !== false && strpos($item_payment_list->title, 'ยูนิต') === false){{ number_format($item_payment_list->unit) }} - {{ $invoice->previous_water_unit ?? 0 }} = {{ $item_payment_list->unit-$invoice->previous_water_unit }} ยูนิต)@endif
                         </td>
                         <td class="{{ $pd_5px }}">{{ (number_format($item_payment_list->discount) == 1 ? "- " : '').number_format($item_payment_list->price, 2) }}</td>
                     </tr>
@@ -302,9 +327,10 @@
                 </td>
             </tr>
         </table>
+        </div>
+        </div>
         @if (!$loop->last)
             <div style="page-break-before: always;"></div>
-            <div>&nbsp;</div>
         @endif
         @endforeach
     </div>

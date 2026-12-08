@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -45,10 +45,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -61,6 +60,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -69,11 +69,15 @@
                                 <div class="card mb-3">
                                     <div class="card-header border-bottom border-bottom">
                                         <div class="row g-3 justify-content-between">
-                                            <div class="col-sm-12">
+                                            <div class="col-sm-12 d-flex justify-content-between align-items-center flex-wrap gap-2">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-car text-main ti-md"></i>
                                                     ยานพาหนะ
                                                 </h4>
+                                                <button type="button" class="btn btn-primary waves-effect waves-light"
+                                                    data-bs-toggle="modal" data-bs-target="#addVehicleModal">
+                                                    <i class="ti ti-plus me-1"></i> เพิ่มยานพาหนะ
+                                                </button>
                                             </div>
                                             <div class="col-sm-12">
                                                 <ul class="nav nav-pills nav-fill " role="tablist">
@@ -292,6 +296,76 @@
         <div class="drag-target"></div>
     </div>
     <!-- / Layout wrapper -->
+
+    <!-- Modal เพิ่มยานพาหนะ -->
+    <div class="modal fade modalHeadDecor" id="addVehicleModal" tabindex="-1" aria-hidden="true" data-bs-focus="false">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="ti ti-car me-1"></i> เพิ่มยานพาหนะ</h5>
+                    <button type="button" class="btn-close me-3" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="addVehicleForm" autocomplete="off">
+                    @csrf
+                    <div class="modal-body">
+                        @if (count($room_options))
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">ห้อง <span class="text-danger">*</span></label>
+                                    <select id="av_room" class="form-select" required>
+                                        <option value="">เลือกห้อง</option>
+                                        @foreach ($room_options as $ro)
+                                            <option value="{{ $ro['id'] }}">{{ $ro['name'] }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">ผู้เช่า <span class="text-danger">*</span></label>
+                                    <select id="av_renter" name="ref_room_for_rent_id" class="form-select" required disabled>
+                                        <option value="">เลือกผู้เช่า</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">ประเภทรถ <span class="text-danger">*</span></label>
+                                    <select name="ref_type_id" class="form-select" required>
+                                        @foreach ($type as $type_row)
+                                            <option value="{{ $type_row->id }}">{{ $type_row->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">ทะเบียนรถ <span class="text-danger">*</span></label>
+                                    <input type="text" name="car_registration" class="form-control" placeholder="เช่น กข 1234 กรุงเทพฯ" required>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label">รายละเอียดรถ</label>
+                                    <input type="text" name="detail" class="form-control" placeholder="ยี่ห้อ / รุ่น / สี">
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label">หมายเหตุ</label>
+                                    <textarea name="remark" class="form-control" rows="2"></textarea>
+                                </div>
+                            </div>
+                        @else
+                            <div class="text-center text-muted py-4">
+                                <i class="ti ti-door-off" style="font-size: 28px;"></i><br>
+                                ไม่มีห้องที่มีผู้เข้าพักในสาขานี้
+                            </div>
+                        @endif
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                        @if (count($room_options))
+                            <button type="submit" class="btn btn-primary" id="av_submit">
+                                <i class="ti ti-device-floppy me-1"></i> บันทึก
+                            </button>
+                        @endif
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     @include('layout/inc_js')
     <script src="assets/vendor/libs/select2/select2.js"></script>
     <script src="assets/vendor/libs/bootstrap-select/bootstrap-select.js"></script>
@@ -307,6 +381,61 @@
 
     loadCurrentData(current_page);
     loadOldData(old_page);
+
+    // ===== เพิ่มยานพาหนะ =====
+    var avRooms = @json($room_options);
+
+    $('#av_room').on('change', function() {
+        var roomId = $(this).val();
+        var $renter = $('#av_renter').empty().append('<option value="">เลือกผู้เช่า</option>');
+        var room = avRooms.find(function(r) { return String(r.id) === String(roomId); });
+        if (!room) {
+            $renter.prop('disabled', true);
+            return;
+        }
+        room.renters.forEach(function(rt) {
+            $renter.append($('<option>').val(rt.rfr_id).text(rt.name));
+        });
+        if (room.renters.length === 1) {
+            $renter.val(room.renters[0].rfr_id);
+        }
+        $renter.prop('disabled', false);
+    });
+
+    $('#addVehicleModal').on('hidden.bs.modal', function() {
+        var form = document.getElementById('addVehicleForm');
+        if (form) form.reset();
+        $('#av_renter').empty().append('<option value="">เลือกผู้เช่า</option>').prop('disabled', true);
+    });
+
+    $('#addVehicleForm').on('submit', function(e) {
+        e.preventDefault();
+        var $btn = $('#av_submit').prop('disabled', true);
+        $.ajax({
+            type: 'POST',
+            url: '{{ route('vehicle.store') }}',
+            data: $(this).serialize(),
+            success: function(res) {
+                $btn.prop('disabled', false);
+                if (res && res.status) {
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('addVehicleModal')).hide();
+                    Swal.fire({ icon: 'success', title: 'เพิ่มยานพาหนะเรียบร้อย', timer: 1500, showConfirmButton: false });
+                    loadCurrentData(current_page);
+                } else {
+                    Swal.fire({ icon: 'error', title: (res && res.message) || 'บันทึกไม่สำเร็จ' });
+                }
+            },
+            error: function(xhr) {
+                $btn.prop('disabled', false);
+                var msg = 'บันทึกไม่สำเร็จ';
+                if (xhr.responseJSON) {
+                    if (xhr.responseJSON.message && !xhr.responseJSON.errors) msg = xhr.responseJSON.message;
+                    if (xhr.responseJSON.errors) msg = 'กรุณากรอกข้อมูลให้ครบ';
+                }
+                Swal.fire({ icon: 'error', title: msg });
+            }
+        });
+    });
 
     function loadCurrentData(pages){
         

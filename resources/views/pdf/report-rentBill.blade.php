@@ -36,6 +36,7 @@
         text-align: center;
     }
 </style>
+@include('partials.report-pdf-heading', ['reportTitle' => 'ภาพรวมบิลค่าเช่า'])
 <table class="datatables-products table dataTable no-footer dtr-column"
     id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
     <thead class="border-top">
@@ -101,13 +102,9 @@
             <tr class="even table-success" align="center">
                 <td class="control" tabindex="0" style="display: none;">
                 </td>
-                <td class="sorting_1">{{ $row->room->name }}</td>
-                <td><span class="text-truncate">
-                    @if (@$row->room->room_for_rent_main->renter)
-                    {{ $row->room->room_for_rent_main->renter->fullName(); }}    
-                    @endif
-                    </span>
-                </td>
+                <td class="sorting_1">{{ optional($row->room)->name ?? $row->room_name }}</td>
+                {{-- ชื่อผู้จ่ายตามใบเสร็จ (เดิมใช้ผู้เช่าปัจจุบันของห้อง) — ตรงกับหน้าจอ --}}
+                <td><span class="text-truncate">{{ optional($row->renter)->fullName() }}</span></td>
                 <td><span>{{ @$row->receipt_number ?? '-' }}</span></td>
                 <td style="padding: 0 22px;"><span>
                     @if ($row->payment_date)
@@ -117,11 +114,7 @@
                 <td>
                     @if (in_array($row->ref_status_id,[2,5]))
                         <span>
-                        @if ($row->payment_channel == 1)
-                            เงินสด
-                        @else
-                            โอนเงิน
-                        @endif    
+                        {{ \App\Models\IncomeExpenses::PAYMENT_CHANNELS[$row->payment_channel] ?? '-' }}    
                         </span>
                     @endif    
 
@@ -129,11 +122,11 @@
                 <td>
                     <span>
                         @if (in_array($row->ref_status_id,[2,5]))
-                            {{ $row->user->name }}
+                            {{ optional($row->user)->name }}
                         @endif    
                     </span>
                 </td>
-                <td><span>{{ number_format(@$row->payment_rent_room->price ?? 0) }}</span></td>
+                <td><span>{{ number_format($row->rent_room_amount) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_water->price ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_electricity->price ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_car_parking_fee->price ?? 0) }}</span></td>
@@ -141,8 +134,8 @@
                 <td><span>{{ number_format(@$row->payment_other_total_amount ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_discount_total_amount ?? 0) }}</span></td>
                 <td><span>{{ number_format($row->total_amount) }}</span></td>
-                <td><span class="badge bg-label-{{ $row->status->color }}"
-                        text-capitalized="">{{ $row->status->name }}</span></td>
+                <td><span class="badge bg-label-{{ optional($row->status)->color ?? 'secondary' }}"
+                        text-capitalized="">{{ optional($row->status)->name ?? '-' }}</span></td>
             </tr>
             @empty
 

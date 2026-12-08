@@ -37,7 +37,7 @@ class WelfareController extends Controller
             $limit = $request['limit'];
         }
 
-        $results = $results->paginate($limit);
+        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
 
         $data['list_data'] = $results->appends(request()->query());
         $data['query'] = request()->query();

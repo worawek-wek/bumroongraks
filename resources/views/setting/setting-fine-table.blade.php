@@ -1,120 +1,30 @@
 <div class="tab-pane fade" id="pills-home" role="tabpanel"
 aria-labelledby="pills-home-tab" tabindex="0">
 <div class="card card-body shadow-none">
+    {{-- มุมมอง Box (เดิมเป็นข้อมูลตัวอย่าง hard-code) — จัดกลุ่มหัว "ชั้น · ตึก" แบบผังห้อง ; คลิกการ์ด = กำหนดค่าปรับ --}}
     <div class="row g-3">
-        <div class="col-md-6 col-lg5">
-            <div
-                class="card bg-label-success card-check card-selected shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A101</h5>
-                    <div class="text-success h5 text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        50บาท/วัน สูงสุด 1,550 บาท
+        @php $fgKey = null; @endphp
+        @foreach ($list_data as $row)
+            @if ($fgKey !== trim((string) $row->fg_floor_name))
+                @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'first' => $loop->first])
+            @endif
+            <div class="col-md-6 col-lg5" style="cursor: pointer;" data-bs-toggle="modal" data-bs-target="#editModal" onclick="view({{ $row->id }})">
+                <div class="card {{ $row->fine_day > 0 ? 'bg-label-success' : 'bg-label-secondary' }} card-check shadow-sm h-100">
+                    <div class="card-body text-center">
+                        <h5 class="card-title">{{ $row->name }}</h5>
+                        <div class="{{ $row->fine_day > 0 ? 'text-success' : 'text-secondary' }} text-center">
+                            <span class="ti-sm ti ti-history me-1"></span>
+                            @if ($row->fine_day > 0)
+                                {{ number_format($row->fine_day) }} บาท/วัน สูงสุด {{ $row->maximum_fine > 0 ? number_format($row->maximum_fine) : 0 }} บาท
+                            @else
+                                ยังไม่ได้กำหนดค่าปรับ
+                            @endif
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div
-                class="card bg-label-success card-check card-selected shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A102</h5>
-                    <div class="text-success h5 text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        50บาท/วัน สูงสุด 1,550 บาท
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div
-                class="card bg-label-success card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A103</h5>
-                    <div class="text-success h5 text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        50บาท/วัน สูงสุด 1,550 บาท
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-label-success card-check shadow-sm">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A104</h5>
-                    <div class="text-success h5 text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        50บาท/วัน สูงสุด 1,550 บาท
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-label-success card-check shadow-sm">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A105</h5>
-                    <div class="text-success h5 text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        50บาท/วัน สูงสุด 1,550 บาท
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A106</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        ยังไม่ได้กำหนดค่าปรับ
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A107</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        ยังไม่ได้กำหนดค่าปรับ
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A108</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        ยังไม่ได้กำหนดค่าปรับ
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A109</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        ยังไม่ได้กำหนดค่าปรับ
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6 col-lg5">
-            <div class="card bg-lightGray card-check shadow-sm h-100">
-                <div class="card-body text-center">
-                    <h5 class="card-title">A110</h5>
-                    <div class="h6 text-secondary text-center">
-                        <span class="ti-sm ti ti-history me-1"></span>
-                        ยังไม่ได้กำหนดค่าปรับ
-                    </div>
-                </div>
-            </div>
-        </div>
+        @endforeach
     </div>
 </div>
 </div>
@@ -147,7 +57,12 @@ aria-labelledby="pills-profile-tab" tabindex="0">
     </thead>
     <tbody>
         
+    @php $fgKey = null; @endphp
     @foreach ($list_data as $row)
+        @if ($fgKey !== trim((string) $row->fg_floor_name))
+            @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+            @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 5])
+        @endif
 
         <tr class="odd">
             <td class="  control" tabindex="0" style="display: none;">

@@ -46,7 +46,7 @@ class EmployeeController extends Controller
             $limit = $request['limit'];
         }
 
-        $results = $results->with('position')->paginate($limit);
+        $results = $results->with('position')->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
         // return $results->items();
         // dd($results);
         $data['list_data'] = $results->appends(request()->query());

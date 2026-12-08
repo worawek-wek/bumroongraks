@@ -83,7 +83,12 @@
                         </tr>
                     </thead>
                     <tbody>
+                        @php $fgKey = null; @endphp
                         @foreach ($list_data as $key => $row_2)
+                            @if ($fgKey !== trim((string) $row_2->fg_floor_name))
+                                @php $fgKey = trim((string) $row_2->fg_floor_name); @endphp
+                                @include('partials.floor-group-header', ['floor_name' => $row_2->fg_floor_name, 'mode' => 'table', 'colspan' => 5])
+                            @endif
                             {{-- <tr class="odd" style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#invoice" onclick="view({{ $row_2->id }},'detail')"> --}}
                             <tr class="odd">
                                 <td class="  dt-checkboxes-cell">

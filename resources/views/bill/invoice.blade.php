@@ -24,10 +24,7 @@
     <div class="mb-3" style="border: 1px solid #dbdade;padding: 15px 2px;">
         <div class="d-flex">
             <div class="flex-grow-1 ms-3">
-            <b class="text-black">รายละเอียดหัวบิล</b> <br>
-                {{ $invoice->room_for_rent->renter->prefix.' '.$invoice->room_for_rent->renter->name.' '.$invoice->room_for_rent->renter->surname }} <br>
-                เลขประจำตัวผู้เสียภาษี {{ $invoice->room_for_rent->renter->id_card_number }} <br>
-                โทร {{ $invoice->room_for_rent->renter->phone }}
+            @include('partials.bill-head', ['doc' => $invoice])
             </div>
         </div>
     </div>
@@ -35,7 +32,7 @@
         <thead>
             <tr>
                 <th>รายการ</th>
-                <th>จำนวนเงิน (บาท)</th>
+                <th class="text-end">จำนวนเงิน (บาท)</th>
             </tr>
         </thead>
         <tbody>
@@ -46,10 +43,10 @@
 
                         {{ $payment_list_item->title }}
 
-                    @if ($payment_list_item->unit > 0)
+                    {{-- @if ($payment_list_item->unit > 0)
                         {{ number_format($payment_list_item->unit) }} = {{ $payment_list_item->unit-$meterPrevious->unit }} ยูนิต)
                             
-                    @endif
+                    @endif --}}
                     </td>
                     <td class="text-end {{$payment_list_item->discount == 1 ? "text-danger fw-bold" : ""}}">
                     @if ($key == 1)
@@ -97,6 +94,7 @@
         </button> --}}
     @endif
 @foreach ($invoice->receipt as $key => $item_receipt)
+<x-receipt-card :receipt="$item_receipt" title="ใบเสร็จรับเงิน" :open="false">
                         
     <table class="table table-detail table-bordered">
         <thead>
@@ -106,7 +104,7 @@
                     <div style="display: flex; align-items: center; gap: 4px;">
                         <i class="ti ti-checkbox text-success" style="font-size: 34px"></i>
                         <div>
-                            <span class="text-success">ชำระเงิน (ผ่านเคาน์เตอร์หอพัก)</span><br>
+                            <span class="text-success">ชำระเงิน ({{ $item_receipt->payment_channel == 1 ? 'ผ่านเคาน์เตอร์หอพัก' : (\App\Models\IncomeExpenses::PAYMENT_CHANNELS[$item_receipt->payment_channel] ?? 'ผ่านเคาน์เตอร์หอพัก') }})</span><br>
                             <span style="font-weight: 500; font-size: smaller;">
                                 เมื่อ {{ date('d/m/Y , H:i น.', strtotime($item_receipt->created_at)) }} โดย {{ $item_receipt->user->name }}
                             </span>
@@ -130,7 +128,7 @@
             </tr>
             <tr>
                 <td> ช่องทางการชำระเงิน </td>
-                <td>{{ $item_receipt->payment_channel == 1 ? "เงินสด": "โอนเงิน"; }}</td>
+                <td>{{ \App\Models\IncomeExpenses::PAYMENT_CHANNELS[$item_receipt->payment_channel] ?? '-' }}</td>
             </tr>
         </tbody>
     </table>
@@ -138,7 +136,7 @@
         <thead>
             <tr>
                 <th width="70%" style="vertical-align: middle;font-weight: 500;">รายการ</th>
-                <th style="vertical-align: middle;font-weight: 500;">
+                <th class="text-end" style="vertical-align: middle;font-weight: 500;">
                     จำนวนเงิน (บาท)
                 </th>
             </tr>
@@ -160,13 +158,13 @@
                             @php
                                 $amount -= $item_payment_list->price;
                             @endphp
-                            <td class="text-danger fw-bold">{{ number_format(0-$item_payment_list->price) }}</td>
+                            <td class="text-danger fw-bold text-end">{{ number_format(0-$item_payment_list->price) }}</td>
 
                         @else
-                            @php    
+                            @php
                             $amount += $item_payment_list->price;
                             @endphp
-                            <td>{{ number_format($item_payment_list->price) }}</td>
+                            <td class="text-end">{{ number_format($item_payment_list->price) }}</td>
 
                         @endif
                 </tr>
@@ -175,26 +173,30 @@
         <tfoot>
             <tr>
                 <th>รวม</th>
-                <th class=" mb-0 fw-bold" style="color: #28c76f !important;">
+                <th class=" mb-0 fw-bold text-end" style="color: #28c76f !important;">
                 {{ number_format($amount) }}
                 </th>
             </tr>
         </tfoot>
     </table>
+    @if (filled($item_receipt->remark))
+        <p class="mt-3 mb-0 text-black"><b>หมายเหตุ</b> : {{ $item_receipt->remark }}</p>
+    @endif
+    @include('partials.receipt-evidence', ['receipt' => $item_receipt])
     <div class="modal-footer rounded-0 justify-content-start mt-2 pb-0">
         <button type="button" class="btn btn-label-primary waves-effect" onclick="printPdfReceipt({{$item_receipt->id}})"><span
                 class="ti-sm ti ti-printer me-2"></span>พิมพ์ใบเสร็จรับเงิน</button>
     </div>
-    @if ($key+1 < count($invoice->receipt))
-        <hr class="mb-4">
-    @endif
     @if ($invoice->ref_status_id == 5)
+        @unless (\App\Support\Perm::deniedReceipt($item_receipt, 'cancel')) {{-- สิทธิ์ยกเลิกการชำระเงินตามประเภทใบเสร็จ --}}
         <button class="btn btn-danger me-2" onclick="changeDeleteReceipt({{ $item_receipt->id }},{{$invoice->id}})">
             <span>
                 <i class="ti-md ti ti-x"></i>
                 ยกเลิกใบเสร็จ
             </span>
         </button>
+        @endunless
     @endif
+</x-receipt-card>
 @endforeach
 </div>

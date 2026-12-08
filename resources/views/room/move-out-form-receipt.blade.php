@@ -1,12 +1,30 @@
 @php
     $permission_bill_edit = \App\Models\PermissionGroupHasUserBranch::where('ref_user_id', Auth::id())->where('ref_branch_id', session('branch_id'))->where('ref_permission_id', 32)->where('status', 0)->first();
+
+    // ผู้เช่าหลักของห้อง = รายการแรก เพราะ query เรียง room_for_rents.id DESC มาแล้ว
+    // ดึงข้อมูลลูกค้ามาใส่หัวบิลให้ตั้งแต่เปิดฟอร์ม ไม่ต้องรอให้ผู้ใช้เลือกจาก dropdown ก่อน
+    // (ค่าที่เติมตรงกับที่ get_room_rental_move_out เคยยิง AJAX มาเติมให้ทุกช่อง)
+    $default_renter = $renter->first();
+    $default_name = $default_renter ? trim($default_renter->prefix.' '.$default_renter->name.' '.$default_renter->surname) : '';
+    $default_address = $default_renter ? $default_renter->fullThaiAddress() : '';
+    $default_phone = $default_renter->phone ?? '';
+    $default_id_card = $default_renter->id_card_number ?? '';
+
+    // บิลที่บันทึกไว้แล้วต้องชนะค่า default เสมอ ไม่งั้นข้อมูลที่แก้ไว้จะโดนทับ
+    $selected_renter_id = null;
+    if (@$invoice) {
+        $selected_renter_id = $renter->firstWhere('room_for_rents_id', $invoice->ref_room_for_rent_id)->id ?? null;
+    }
+    if (!$selected_renter_id) {
+        $selected_renter_id = $default_renter->id ?? null;
+    }
 @endphp
             @csrf
             <input type="hidden" name="invoice_id" value="{{ @$invoice->id }}">
             <input name="ref_room_for_rent_id" type="hidden" value="{{ $invoice->ref_room_for_rent_id ?? $room->room_for_rent_main->id }}">
             <input name="ref_room_id" type="hidden" value="{{ $invoice->ref_room_id ?? $room->id }}">
-            <input name="ref_contract_id" type="hidden" value="{{ $invoice->ref_contract_id ?? $contract->id }}">
-            <input name="ref_occupancy_id" type="hidden" value="{{ $invoice->ref_occupancy_id ?? $contract->ref_occupancy_id }}">
+            <input name="ref_contract_id" type="hidden" value="{{ $invoice->ref_contract_id ?? optional($contract)->id }}">
+            <input name="ref_occupancy_id" type="hidden" value="{{ $invoice->ref_occupancy_id ?? ($room->ref_occupancy_id ?? optional($contract)->ref_occupancy_id) }}">
             <div class="row g-2 pt-1"
             @if($permission_bill_edit)
                 style="pointer-events: none;  /* ปิดคลิก */
@@ -16,29 +34,29 @@
                 <div class="p-2">
                     <label class="mb-1 text-black"><i class="ti ti-license text-main mb-1"></i> รายละเอียดหัวบิล</label>
                         <select name="ref_renter_id" id="select-renter" class="select-renter" onchange="get_room_rental_move_out(this.value)" required>
-                            {{-- @if (!@$invoice) --}}
+                            @if (!$selected_renter_id)
                                 <option selected disabled hidden value="no">เลือกข้อมูลจากผู้เช่า</option>
-                            {{-- @endif --}}
+                            @endif
                             @foreach ($renter as $rent)
-                                <option value="{{ $rent->id }}" @if (@$invoice->ref_room_for_rent_id == $rent->room_for_rents_id) selected @endif>{{ $rent->prefix.' '.$rent->name.' '.$rent->surname }}</option>
+                                <option value="{{ $rent->id }}" @if ($selected_renter_id == $rent->id) selected @endif>{{ $rent->prefix.' '.$rent->name.' '.$rent->surname }}</option>
                             @endforeach
                         </select>
                 </div>
                 <div class="col-sm-12">
                     <label for="renter_name" class="form-label">ชื่อผู้เข้าพัก</label>
-                    <input type="text" name="name" class="form-control" id="renter_name" placeholder="ชื่อผู้เข้าพัก" value="{{ @$invoice->name }}" />
+                    <input type="text" name="name" class="form-control" id="renter_name" placeholder="ชื่อผู้เข้าพัก" value="{{ @$invoice->name ?: $default_name }}" />
                 </div>
                 <div class="col-sm-12">
                     <label for="renter_address" class="form-label">ที่อยู่ผู้เข้าพัก</label>
-                    <input type="text" name="homeland" class="form-control" id="renter_address" placeholder="ที่อยู่ผู้เข้าพัก" value="{{ @$invoice->address }}" />
+                    <input type="text" name="homeland" class="form-control" id="renter_address" placeholder="ที่อยู่ผู้เข้าพัก" value="{{ @$invoice->address ?: $default_address }}" />
                 </div>
                 <div class="col-sm-12">
                     <label for="renter_phone" class="form-label">เบอร์โทรผู้เข้าพัก</label>
-                    <input type="text" name="phone" class="form-control" id="renter_phone" placeholder="เบอร์โทรผู้เข้าพัก" value="{{ @$invoice->phone }}" />
+                    <input type="text" name="phone" class="form-control" id="renter_phone" placeholder="เบอร์โทรผู้เข้าพัก" value="{{ @$invoice->phone ?: $default_phone }}" />
                 </div>
                 <div class="col-sm-12">
-                    <label for="renter_id_card_number" class="form-label">หมายเลขบัตรประชาชนผู้เข้าพัก</label>
-                    <input type="text" name="id_card_number" class="form-control" id="renter_id_card_number" placeholder="หมายเลขบัตรประชาชนผู้เข้าพัก" value="{{ @$invoice->id_card_number }}" />
+                    <label for="renter_id_card_number" class="form-label">หมายเลขบัตรประชาชน/Passport ผู้เข้าพัก</label>
+                    <input type="text" name="id_card_number" class="form-control" id="renter_id_card_number" placeholder="หมายเลขบัตรประชาชน/Passport ผู้เข้าพัก" value="{{ @$invoice->id_card_number ?: $default_id_card }}" />
                 </div>
             </div>
             <label class="mt-4 text-black" style="font-weight: 500;font-size: large;" for="">
@@ -54,7 +72,7 @@
                 <thead>
                     <tr>
                         <th>รายการ</th>
-                        <th width="35%">จำนวนเงิน (บาท)</th>
+                        <th width="35%" class="text-end">จำนวนเงิน (บาท)</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -227,13 +245,11 @@
                                             if (modalInstance) {
                                                 modalInstance.hide(); // <-- ซ่อน modal ที่เปิดอยู่จริง
                                             }
-                                            // เพิ่มรายการลงในตาราง
-                                            if (waterUsed > 0) {
-                                                addRow(`ค่าน้ำ (${waterNew} - ${waterOld} = ${waterUsed} ยูนิต)`, waterPrice.toFixed(2), 0);
-                                            }
-                                            if (electricUsed > 0) {
-                                                addRow(`ค่าไฟฟ้า (${electricNew} - ${electricOld} = ${electricUsed} ยูนิต)`, electricPrice.toFixed(2), 0);
-                                            }
+                                            // เพิ่มรายการลงในตาราง (ปลายทางขึ้นกับฟอร์มที่เปิด modal: ใบเสร็จย้ายออก หรือ หนี้สูญ)
+                                            const _meterAddRow = window.__meterAddRow || addRow;
+                                            // แสดงรายการค่าน้ำ/ค่าไฟฟ้าเสมอ แม้หน่วยที่ใช้จะเป็น 0 (ยอด 0 บาท)
+                                            _meterAddRow(`ค่าน้ำ (${waterNew} - ${waterOld} = ${waterUsed} ยูนิต)`, waterPrice.toFixed(2), 0);
+                                            _meterAddRow(`ค่าไฟฟ้า (${electricNew} - ${electricOld} = ${electricUsed} ยูนิต)`, electricPrice.toFixed(2), 0);
 
                                         },
                                         error: function (xhr) {

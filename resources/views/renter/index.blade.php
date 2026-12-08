@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -38,6 +38,13 @@
     border-top: 65px solid #54BAB9;
     border-right: 65px solid transparent;
 }
+/* แท็บ ผู้เช่าปัจจุบัน / ผู้เช่าเก่า — ไม่ active = สีอ่อน (เดิม), active = สีเข้ม ตัวหนังสือขาว */
+.renter-tab { color: black !important; transition: background-color .15s, color .15s, box-shadow .15s; }
+.renter-tab-current { background-color: #d6f4f7 !important; }
+.renter-tab-old { background-color: #ffe2e3 !important; }
+.renter-tab.active { color: #fff !important; font-weight: 600; }
+.renter-tab-current.active { background-color: #54BAB9 !important; box-shadow: 0 2px 6px rgba(84, 186, 185, .45) !important; }
+.renter-tab-old.active { background-color: #ff4c51 !important; box-shadow: 0 2px 6px rgba(255, 76, 81, .4) !important; }
 </style>
 
 <link rel="stylesheet" href="assets/vendor/libs/select2/select2.css" />
@@ -45,10 +52,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -61,6 +67,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -72,21 +79,19 @@
                                             <div class="col-sm-12">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-users text-main ti-md"></i>
-                                                    ข้อมูลผู้เช่า
+                                                    ผู้เช่า
                                                 </h4>
                                             </div>
                                             <div class="col-sm-12">
                                                 <ul class="nav nav-pills nav-fill " role="tablist">
                                                     <li class="nav-item me-4">
-                                                        <button type="button" class="nav-link active" role="tab"
-                                                        style="background-color: #d6f4f7;color: black;"
+                                                        <button type="button" class="nav-link active renter-tab renter-tab-current" role="tab"
                                                             data-bs-toggle="tab" data-bs-target="#navs-pills-top-home"
                                                             aria-controls="navs-pills-top-home"
                                                             aria-selected="true">ข้อมูลผู้เช่าปัจจุบัน</button>
                                                     </li>
                                                     <li class="nav-item">
-                                                        <button type="button" class="nav-link" role="tab"
-                                                        style="background-color: #ffe2e3;color: black;"
+                                                        <button type="button" class="nav-link renter-tab renter-tab-old" role="tab"
                                                             data-bs-toggle="tab"
                                                             data-bs-target="#navs-pills-top-profile"
                                                             aria-controls="navs-pills-top-profile"
@@ -622,7 +627,7 @@
                             <input type="text" class="form-control" id="exampleFormControlInput1" placeholder="" />
                         </div>
                         <div class="col-sm-6">
-                            <label for="exampleFormControlInput1" class="form-label">หมายเลขบัตรประชาชน</label>
+                            <label for="exampleFormControlInput1" class="form-label">หมายเลขบัตรประชาชน/Passport</label>
                             <input type="text" class="form-control" id="exampleFormControlInput1" placeholder="" />
                         </div>
                         <div class="col-sm-12">
@@ -1252,6 +1257,19 @@
             </div>
         </div>
     </div>
+    <!-- ดูรายละเอียดผู้เช่า Modal (เนื้อหาโหลดจาก renter/detail/{room_for_rent_id}) -->
+    {{-- ไม่มี modal-header: ส่วนหัว (hero + ปุ่มปิด) อยู่ใน renter/detail.blade.php --}}
+    <div class="modal fade" id="renterDetailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg" role="document">
+            <div class="modal-content border-0" style="border-radius: 14px; overflow: hidden;">
+                <div class="modal-body p-0" id="renterDetailBody"></div>
+                <div class="modal-footer justify-content-center py-2" style="background: #f8f9fb;">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">ปิด</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    @include('room.partials.id-card-image-modal')
     <!-- / Layout wrapper -->
     <iframe id="print-iframe" style="display: none;"></iframe>        
     @include('layout/inc_js')
@@ -1336,6 +1354,23 @@
         });
         // alert(page);
     }
+    // ดูรายละเอียดผู้เช่าใน modal (เดิม redirect ไปผังห้อง)
+    function showRenterDetail(room_for_rent_id){
+        $('#renterDetailBody').html('<div class="text-center py-5"><div class="spinner-border text-info" role="status"></div></div>');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('renterDetailModal')).show();
+
+        $.ajax({
+            type: "GET",
+            url: "{{$page_url}}/detail/" + room_for_rent_id,
+            success: function(html) {
+                $('#renterDetailBody').html(html);
+            },
+            error: function() {
+                $('#renterDetailBody').html('<div class="text-center text-danger py-5">โหลดข้อมูลไม่สำเร็จ</div>');
+            }
+        });
+    }
+
     function current_export_excel(){
         var searchCurrentData = {};
 

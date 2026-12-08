@@ -1,4 +1,5 @@
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+{{-- โหลด jQuery เฉพาะตอนหน้ายังไม่มี (เช่น include ก่อน inc_js) — ห้ามโหลดซ้ำตอนเข้า modal ผ่าน AJAX (ทับ $ ของหน้า → plugin/สคริปต์กลาง inc_js เช่นแก้ select2 เลื่อนไม่ได้ ไม่ทำงาน) --}}
+<script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></scr'+'ipt>');</script>
 <link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
 <link rel="stylesheet" href="assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.css" />
@@ -30,10 +31,28 @@
     ];
 @endphp
 <input type="hidden" name="room_id" value="{{ $room->id }}">
+{{-- ชื่อห้อง สำหรับให้ JS ตั้ง header ของ modal (เพิ่ม/แก้ไขผู้เช่าห้อง X) --}}
+<input type="hidden" id="add_renter_room_name" value="{{ $room->name }}">
 @if (@$renter_edit->renter->id)
     <input id="renter_edit" type="hidden" name="renter_id" value="{{ $renter_edit->renter->id }}">
     <input id="room_for_rent_id" type="hidden" name="room_for_rent_id" value="{{ $renter_edit->id }}">
 @endif
+
+{{-- แท็บ: ข้อมูลผู้เช่า / สัญญา --}}
+<ul class="nav nav-tabs nav-fill mb-3" role="tablist">
+    <li class="nav-item">
+        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-renter-info" type="button" role="tab">
+            <i class="ti ti-user me-1"></i> ข้อมูลผู้เช่า
+        </button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-contract" type="button" role="tab">
+            <i class="ti ti-vocabulary me-1"></i> สัญญา
+        </button>
+    </li>
+</ul>
+<div class="tab-content p-0">
+<div class="tab-pane fade show active" id="tab-renter-info" role="tabpanel">
 <div class="m-2" style="border: 1px solid #dbdbdb;border-radius: 5px;">
     <h5 class="border-bottom p-2" style="background-color: rgb(255, 248, 237);;">
         <i class="tf-icons ti ti-user text-main" style="font-size: 25px;vertical-align: baseline;"></i>
@@ -68,8 +87,14 @@
             <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ @$renter_edit->renter->phone }}" required/>
         </div>
         <div class="col-sm-6">
-            <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน</label><span class="text-danger">*</span>
-            <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="หมายเลขบัตรประชาชน" value="{{ @$renter_edit->renter->id_card_number }}" required/>
+            <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>
+            <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="หมายเลขบัตรประชาชน/Passport" value="{{ @$renter_edit->renter->id_card_number }}" required/>
+        </div>
+        <div class="col-sm-6">
+            @include('room.partials.id-card-image-field', [
+                'renter_image' => @$renter_edit->renter->id_card_image,
+                'uid' => 'renter',
+            ])
         </div>
         <div class="col-sm-12">
             <label for="exampleFormControlInput5" class="form-label">ที่อยู่ตามสำเนาทะเบียนบ้าน</label>
@@ -107,9 +132,11 @@
             <input type="text" name="zipcode" class="form-control" id="zipcodeAddRenter" placeholder="รหัสไปรษณีย์" value="{{ @$renter_edit->renter->zipcode }}" />
         </div>
         <div class="col-sm-12"></div>
-        <div class="col-sm-3">
-            <label for="birthdate" class="form-label">วันเดือนปีเกิดผู้จอง</label>
-            <input type="text" name="birthdate" class="form-control" id="add_birthdate" placeholder="วัน/เดือน/ปี" value="{{ @$renter_edit->renter->birthdate != null ? date('d/m/Y', strtotime($renter_edit->renter->birthdate)) : ''; }}" autocomplete="off"/>
+        <div class="col-sm-9">
+            @include('room.partials.birthdate-field', [
+                'birthdate' => @$renter_edit->renter->birthdate,
+                'uid' => 'add_renter',
+            ])
         </div>
         {{-- <div class="col-sm-6">
             <label for="bs-datepicker-format2" class="form-label">วันที่จอง</label>
@@ -195,7 +222,69 @@
         </button>
     </div>
 </div>
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+</div>{{-- /tab-renter-info --}}
+
+{{-- ===== แท็บสัญญา ===== --}}
+<div class="tab-pane fade" id="tab-contract" role="tabpanel">
+    <div class="m-2" style="border: 1px solid #dbdbdb;border-radius: 5px;">
+        <h5 class="border-bottom p-2" style="background-color: rgb(255, 248, 237);">
+            <i class="tf-icons ti ti-vocabulary text-main" style="font-size: 25px;vertical-align: baseline;"></i>
+            สัญญาเช่า / การชำระเงิน
+        </h5>
+        <div class="p-4">
+            @if(!@$occupancy)
+                <div class="text-muted">ยังไม่มีข้อมูลการเข้าพักสำหรับผู้เช่ารายนี้</div>
+            @elseif(@$occupancy->status == 1)
+                {{-- จองแล้ว ยังไม่เช็คอิน --}}
+                <div class="alert alert-info mb-3">
+                    <i class="ti ti-info-circle me-1"></i> ห้องนี้ยังไม่เช็คอิน กรุณาเช็คอินก่อนทำสัญญา
+                </div>
+                <a href="{{ url('room/check-in-detail/'.$occupancy->id) }}" class="btn btn-primary btn-lg">
+                    <i class="fa-solid fa-right-to-bracket me-1"></i> ไปหน้าเช็คอิน
+                </a>
+            @elseif(!@$contract)
+                {{-- เช็คอินแล้ว แต่ยังไม่ได้ทำสัญญา --}}
+                <div class="alert alert-warning mb-3">
+                    <i class="ti ti-alert-triangle me-1"></i> ห้องนี้เช็คอินแล้ว แต่ยังไม่ได้ทำสัญญา — กรุณาดำเนินการต่อ
+                </div>
+                <a href="{{ url('room/check-in-detail/'.$occupancy->id) }}" class="btn btn-success btn-lg">
+                    <i class="ti ti-vocabulary me-1"></i> ทำสัญญา → ชำระเงิน
+                </a>
+            @else
+                {{-- มีสัญญาแล้ว --}}
+                <div class="alert alert-success mb-3">
+                    <i class="ti ti-circle-check me-1"></i> ทำสัญญาแล้ว
+                </div>
+                <table class="table table-bordered mb-4">
+                    <tbody>
+                        <tr>
+                            <th style="width:40%">วันที่ทำสัญญา</th>
+                            <td>{{ @$contract->contract_date ? date('d/m/Y', strtotime($contract->contract_date)) : '-' }}</td>
+                        </tr>
+                        <tr>
+                            <th>วันที่สิ้นสุดสัญญา</th>
+                            <td>{{ @$contract->contract_end_date ? date('d/m/Y', strtotime($contract->contract_end_date)) : '-' }}</td>
+                        </tr>
+                        <tr>
+                            <th>ระยะเวลา (เดือน)</th>
+                            <td>{{ @$contract->period ?? '-' }}</td>
+                        </tr>
+                        <tr>
+                            <th>ค่าประกัน (บาท)</th>
+                            <td>{{ number_format(@$contract->security_deposit ?? 0) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <a href="{{ url('room/check-in-detail/'.$occupancy->id) }}" class="btn btn-info btn-lg px-4 mt-2 mb-1">
+                    <i class="ti ti-report-money me-2"></i> ดูสัญญา / ชำระเงิน
+                </a>
+            @endif
+        </div>
+    </div>
+</div>{{-- /tab-contract --}}
+</div>{{-- /tab-content --}}
+{{-- โหลด jQuery เฉพาะตอนหน้ายังไม่มี (เช่น include ก่อน inc_js) — ห้ามโหลดซ้ำตอนเข้า modal ผ่าน AJAX (ทับ $ ของหน้า → plugin/สคริปต์กลาง inc_js เช่นแก้ select2 เลื่อนไม่ได้ ไม่ทำงาน) --}}
+<script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></scr'+'ipt>');</script>
 
 <script>
     $(document).ready(function () {
@@ -263,7 +352,7 @@
                         tomDistrict2 = new TomSelect("#select2DistrictAddRenter", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';
@@ -302,7 +391,7 @@
                         tomSubdistrict2 = new TomSelect("#select2SubdistrictAddRenter", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';
@@ -329,12 +418,5 @@
             }
         });
         
-    });
-</script>
-<script>
-    $('#add_birthdate').datepicker({
-        format: 'dd/mm/yyyy', // กำหนดรูปแบบวันที่
-        autoclose: true,      // ปิด datepicker เมื่อเลือกวันที่
-        todayHighlight: true  // ไฮไลต์วันที่ปัจจุบัน
     });
 </script>

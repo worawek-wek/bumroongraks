@@ -159,6 +159,7 @@
                                         <select name="change_room" id="change_room" data-style="btn-default" onchange="change_room(this.val)">
                                                 <option value="all">ย้ายห้อง</option>
                                                 @foreach ($otherRooms as $or)
+
                                                     <option value="{{ $or->id }}">{{ $or->name }}</option>
                                                 @endforeach
                                         </select>
@@ -189,7 +190,7 @@
                                             <span>{{ $rorc->phone }}</span>
                                             <br>
                                             <b class="dam-l">
-                                                เลขบัตรประชาชน :
+                                                เลขบัตรประชาชน/Passport :
                                             </b>
                                             <span>{{ $rorc->id_card_number }}</span>
                                             
@@ -238,10 +239,12 @@
                                     </h5>
                                     <div class="row g-2 p-4 pt-1">
                                         <div class="col-sm-12">
-                                            <select name="ref_renter_id" id="select2RenterContract2" onchange="get_room_rental_contract(this.value)" required>
+                                            {{-- dropdown = ตัวช่วยโหลดข้อมูลผู้เช่าอื่น (default ไม่เลือก) ; ผู้เช่าที่บันทึกจริง = hidden ref_renter_id (sync จากฟอร์มสัญญา) --}}
+                                            <input type="hidden" name="ref_renter_id" id="contract_ref_renter_id" value="">
+                                            <select id="select2RenterContract2" onchange="get_room_form_contract_renter({{ $room->id }}, this.value)" required>
                                                 <option selected disabled hidden value="no">เลือกข้อมูลจากผู้เช่า</option>
                                                 @foreach ($renter as $rent)
-                                                    <option value="{{ $rent->id }}" selected>{{ $rent->prefix.' '.$rent->name.' '.$rent->surname }}</option>
+                                                    <option value="{{ $rent->id }}">{{ $rent->prefix.' '.$rent->name.' '.$rent->surname }}</option>
                                                 @endforeach
                                             </select>
                                         </div>
@@ -266,12 +269,37 @@
                         </div>
 <script>
     edit_contract();
+    // เลือกผู้เช่าจาก dropdown → โหลดฟอร์มสัญญาของ "ผู้เช่าคนที่เลือก" เข้า #room-form-contract
+    // เดิม onchange เรียก get_room_rental_contract() ซึ่งใส่ผลลัพธ์ลง #room-rental-contract
+    // แต่หน้านี้ไม่มี element นั้น (มีแค่ใน modal สัญญาหลายห้อง) → ฟอร์มจึงค้างเป็นข้อมูลผู้เช่าเดิมของห้อง
+    // ทำให้ dropdown "เลือกข้อมูลจากผู้เช่า" ตรงกับผู้เช่าที่ฟอร์มสัญญาแสดงอยู่จริง
+    // (dropdown นี้คือ name="ref_renter_id" ที่ส่งตอนบันทึกสัญญา ถ้าไม่ตรงจะบันทึกให้ผิดคน)
+    function sync_contract_renter_select(){
+        // ผู้เช่าที่ฟอร์มแสดงอยู่ → hidden ref_renter_id (ค่าที่บันทึกจริง) ; dropdown คงตามที่ผู้ใช้เลือก (default ว่าง)
+        var rid = $('#contract_form_renter_id').val();
+        var el  = document.getElementById('select2RenterContract2');
+        if(rid){ $('#contract_ref_renter_id').val(rid); }
+        if(el){ el.required = !$('#contract_ref_renter_id').val(); } // ยังไม่รู้ผู้เช่า → บังคับเลือกจาก dropdown
+    }
+    function get_room_form_contract_renter(room_id, renter_id){
+        if(!renter_id || renter_id === 'no'){ return; }
+        $.ajax({
+            type: "GET",
+            url: "{{ $page_url }}/get-room-form-contract/" + room_id + "/" + renter_id,
+            success: function(data){
+                $("#room-form-contract").html(data);
+                sync_contract_renter_select();
+                if (typeof initContractFormScript === 'function') { initContractFormScript(); }
+            }
+        });
+    }
     function edit_contract(){   // function ดึงข้อมูล แสดง form แก้ไขสัญญา
         $.ajax({
             type: "GET",
             url: "{{ $page_url }}/get-room-form-contract/{{$room->id}}",
             success: function(data) {
                 $("#room-form-contract").html(data);
+                sync_contract_renter_select();
 
                 initContractFormScript();
             }
@@ -434,14 +462,21 @@
                                         @foreach ($notificate as $key => $noti)
                                             
                                         <div class="d-flex mb-2">
-                                            <div class="col-sm-2">
-                                                <img src="/upload/notificate/notificate.png" width="100%" style="border-radius: 50%;">
+                                            {{-- วงกลมเต็มความกว้างคอลัมน์ เท่ารูป notificate.png เดิม (width 100%) — ไอคอนย่อ/ขยายตามวงด้วย cqw --}}
+                                            <div class="col-sm-2" style="container-type: inline-size;">
+                                                @php $nt_cur = \App\Models\Notificate::TYPES[(int) $noti->type] ?? null; @endphp
+                                                <span class="d-flex align-items-center justify-content-center rounded-circle text-white" style="width:100%;aspect-ratio:1/1;font-size:48cqw;background: {{ $nt_cur['color'] ?? '#6b7280' }};">
+                                                    @include('partials.notificate-icon', ['type' => $noti->type])
+                                                </span>
                                             </div>
                                             <div class="col-sm-9 px-4">
                                                 <b class="dam border-bottom border-light mb-2" style="display: block;">
-                                                    ห้อง {{ $noti->room->name.' '.$noti->title }} แจ้งซ่อม
+                                                    <span style="color: {{ $nt_cur['color'] ?? '#6b7280' }};">[{{ $noti->type_label }}]</span>
+                                                    ห้อง {{ $noti->room->name.' '.$noti->title }}
                                                 </b>
                                                     <span>{{ $noti->detail }}</span>
+                                                    @if (!empty($noti->tech_detail))<div class="small text-muted"><i class="fas fa-tools me-1"></i>ช่าง: {{ $noti->tech_detail }}</div>@endif
+                                                    <div class="mt-1">{!! $noti->status_badge !!}</div>
                                                 </div>
                                         </div>
                                         @endforeach
@@ -558,6 +593,7 @@
             url: "{{ $page_url }}/get-move-out/{{$room->id}}",
             success: function(data) {
                 $("#navs-pills-top-MoveOut").html(data.html);
+                if (data.empty) return; // ห้องว่าง/ยังไม่มีสัญญา → แสดงข้อความอย่างเดียว ไม่ต้องโหลดฟอร์มใบเสร็จต่อ
                 calculateTotal()
                 if(data.invoice_move_out == 0){
                     editFormReceipt();   
@@ -792,17 +828,33 @@
                 return console.log('ฟอร์มไม่ถูกต้อง');
             }
             var room_name = $("#change_room option:selected").text();
+            // หน้านี้ถูกโหลดอยู่ใน modal ของ bootstrap ซึ่ง enforceFocus จะแย่งโฟกัสกลับเข้า modal ตลอด
+            // ทำให้พิมพ์ในช่องของ Swal ไม่ได้ → สั่ง Swal ให้ render อยู่ "ใน" modal ที่เปิดอยู่ (ตัวบนสุด)
+            var open_modals = document.querySelectorAll('.modal.show');
+            var swal_target = open_modals.length ? open_modals[open_modals.length - 1] : document.body;
             Swal.fire({
+                target: swal_target,
                 title: 'ยืนยันการดำเนินการ?',
                 html: 'คุณต้องการย้ายไปห้อง &nbsp;<span class="text-success">'+room_name+'</span> &nbsp;หรือไม่?',
                 icon: 'warning',
+                // หมายเหตุการย้ายห้อง — บันทึกลงประวัติการย้ายห้อง (room_move_histories.remark)
+                input: 'textarea',
+                inputLabel: 'หมายเหตุการย้ายห้อง',
+                inputPlaceholder: 'ระบุเหตุผล/รายละเอียดการย้ายห้อง',
+                inputAttributes: { 'aria-label': 'หมายเหตุการย้ายห้อง' },
+                inputValidator: (value) => {
+                    if (!value || !value.trim()) {
+                        return 'กรุณากรอกหมายเหตุการย้ายห้อง';
+                    }
+                },
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
                 cancelButtonText: 'ยกเลิก',
                 showDenyButton: false,
                 didOpen: () => {
-                    // โฟกัสที่ปุ่ม confirm
-                    Swal.getConfirmButton().focus();
+                    // โฟกัสที่ช่องหมายเหตุ
+                    var input = Swal.getInput();
+                    if (input) { setTimeout(function(){ input.focus(); }, 0); }
                 }
             }).then((result) => {
                 if (result.isConfirmed) {
@@ -810,14 +862,23 @@
                         url: '/room/change_room/{{$room->id}}/'+$("#change_room").val(), // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                         type: 'POST',
                         data: {
-                            _token: '{{ csrf_token() }}'
+                            _token: '{{ csrf_token() }}',
+                            remark: (result.value || '').trim()
                         },
                         success: function(response) {
-                            if(response == true){
+                            if(response && response.status){
                                 loadData(page);
+                                if (typeof summary === 'function') { summary(); }
                                 Swal.fire('ย้ายห้องเรียบร้อยแล้ว', '', 'success')
-                                view($("#change_room").val())
+                                // เปิดห้องใหม่ (สถานะ "เช็คอินแล้ว รอทำสัญญา") เพื่อทำสัญญาต่อ
+                                view(response.new_room_id)
                                 // $('#room-rental-contract').html('');
+                            } else {
+                                Swal.fire({
+                                    title: 'ไม่สามารถย้ายห้องได้',
+                                    html: (response && response.message) ? response.message : 'เกิดข้อผิดพลาด',
+                                    icon: 'error',
+                                });
                             }
                         },
                         error: function (xhr) {
@@ -901,7 +962,9 @@
                     $.ajax({
                         url: url, // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                         type: 'POST',
-                        data: $(this).serialize(),
+                        data: new FormData(document.getElementById('form_contract')), // FormData เพื่อแนบรูปบัตรประชาชนได้
+                        processData: false,
+                        contentType: false,
                         success: function(response) {
                             if("{{$room->status}}" != 2 ){   // ถ้าทำสัญญาแล้ว ให้เรียกใช้ funtion get_contract()
                                 openDe(response.rent_bill_id,response.contract_id);
@@ -942,7 +1005,9 @@
             });
         });
         function change_room(){
-            $('#change_room_btn').prop('disabled', false);
+            // เลือกกลับเป็น "ย้ายห้อง" (value=all) → ปิดปุ่มยืนยัน
+            var v = $('#change_room').val();
+            $('#change_room_btn').prop('disabled', !v || v === 'all');
         }
         $(document).ready(function() {
             // $('#change_room').select2({

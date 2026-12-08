@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -34,10 +34,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -50,6 +49,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -68,6 +68,30 @@
                                                 <button type="button" class="btn btn-main waves-effect waves-light"
                                                     data-bs-toggle="modal" data-bs-target="#addModal"><i
                                                         class="ti-xs ti ti-plus me-2"></i>เพิ่มบัญชีดำ</button>
+                                            </div>
+                                        </div>
+                                        <div class="row g-3 mt-1 align-items-center">
+                                            <div class="col-sm-8">
+                                                <div class="input-group input-group-merge">
+                                                    <span class="input-group-text" id="basic-addon-search31"><i class="ti ti-search"></i></span>
+                                                    <input
+                                                        name="search"
+                                                        type="text"
+                                                        class="form-control p_search"
+                                                        placeholder="ค้นหา ชื่อ / นามสกุล / เบอร์ติดต่อ / เลขบัตรประชาชน/Passport"
+                                                        aria-label="ค้นหา ชื่อ / นามสกุล / เบอร์ติดต่อ / เลขบัตรประชาชน/Passport"
+                                                        oninput="loadData('{{ $page_url }}/datatable')"
+                                                        aria-describedby="basic-addon-search31" />
+                                                </div>
+                                            </div>
+                                            <div class="col-sm-4 text-end">
+                                                <label class="me-2">Show</label>
+                                                <select onchange="loadData('{{ $page_url }}/datatable')" name="limit" class="form-select d-inline-block p_search" style="width:100px">
+                                                    <option value="15">15</option>
+                                                    <option value="30">30</option>
+                                                    <option value="50">50</option>
+                                                    <option value="100">100</option>
+                                                </select>
                                             </div>
                                         </div>
                                     </div>
@@ -119,7 +143,7 @@
                 @csrf
                 <div class="modal-content rounded-0">
                     <div class="modal-header rounded-0">
-                        <h5 class="modal-title" id="exampleModalLabel1">แก้ไขข้อมูลธนาคาร</h5>
+                        <h5 class="modal-title" id="exampleModalLabel1">แก้ไขข้อมูลบัญชีดำ</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div id="view">
@@ -198,13 +222,16 @@
                 }
             }).then((result) => {
                 if (result.isConfirmed) {
+                    var selected_id = $('#insert_blacklist select[name="id"]').val();
                     $.ajax({
                         url: '{{$page_url}}/insert', // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                         type: 'POST',
                         data: $(this).serialize(),
                         success: function(response) {
                             if(response == true){
+                                removeRenterOption(selected_id);
                                 $('#insert_blacklist')[0].reset();
+                                $('#insert_blacklist select[name="id"]').val(null).trigger('change');
                                 Swal.fire('เพิ่มบัญชีดำเรียบร้อยแล้ว', '', 'success');
                                 $('#addModal').modal('hide');
                                 loadData(page);
@@ -242,15 +269,20 @@
                 }
             }).then((result) => {
                 if (result.isConfirmed) {
+                    var selected_id = $('#update_blacklist select[name="id"]').val();
                     $.ajax({
                         url: '{{$page_url}}/update', // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                         type: 'POST',
                         data: $(this).serialize(),
                         success: function(response) {
                             if(response == true){
-                                Swal.fire('แก้ไขบัญชีดำเรียบร้อยแล้ว', '', 'success');
+                                removeRenterOption(selected_id);
                                 $('#editModal').modal('hide');
                                 loadData(page);
+                                // คนเก่าที่ถูกปลดต้องกลับเข้า dropdown ของฟอร์มเพิ่ม → โหลดหน้าใหม่
+                                Swal.fire('แก้ไขบัญชีดำเรียบร้อยแล้ว', '', 'success').then(function(){
+                                    location.reload();
+                                });
                             }
                         },
                         error: function(error) {
@@ -264,6 +296,12 @@
             });
         });
         
+        // ตัวเลือกในฟอร์ม "เพิ่มบัญชีดำ" ถูก render ตั้งแต่ตอนโหลดหน้า จึงต้องเอาคนที่เพิ่งขึ้นบัญชีดำออกเอง
+        function removeRenterOption(id){
+            if(!id) return;
+            $('#insert_blacklist select[name="id"] option[value="'+id+'"]').remove();
+        }
+
         function deleteBlacklist(id){
                 Swal.fire({
                     title: 'ยืนยันการดำเนินการ?',
@@ -288,7 +326,10 @@
                             success: function(response) {
                                 if(response == true){
                                     loadData(page);
-                                    Swal.fire('ลบบัญชีดำเรียบร้อยแล้ว', '', 'success');
+                                    // คนที่ถูกปลดต้องกลับมาเลือกได้ในฟอร์มเพิ่ม → โหลดหน้าใหม่หลังปิดกล่องข้อความ
+                                    Swal.fire('ลบบัญชีดำเรียบร้อยแล้ว', '', 'success').then(function(){
+                                        location.reload();
+                                    });
                                 }else{
                                     Swal.fire('ไม่สามารถลบบัญชีได้', '', 'error');
                                 }

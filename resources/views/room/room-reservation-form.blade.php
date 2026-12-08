@@ -1,5 +1,6 @@
 {{-- Form ชำระ ค่า จองห้องเดียว --}}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+{{-- โหลด jQuery เฉพาะตอนหน้ายังไม่มี (เช่น include ก่อน inc_js) — ห้ามโหลดซ้ำตอนเข้า modal ผ่าน AJAX (ทับ $ ของหน้า → plugin/สคริปต์กลาง inc_js เช่นแก้ select2 เลื่อนไม่ได้ ไม่ทำงาน) --}}
+<script>window.jQuery || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></scr'+'ipt>');</script>
 <link href="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/css/select2.min.css" rel="stylesheet" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
 <link rel="stylesheet" href="assets/vendor/libs/bootstrap-datepicker/bootstrap-datepicker.css" />
@@ -31,10 +32,7 @@
                         <div class="mb-3" style="border: 1px solid #dbdade;padding: 15px 2px;">
                             <div class="d-flex">
                                 <div class="flex-grow-1 ms-3">
-                                <b class="text-black">รายละเอียดหัวบิล</b> <br>
-                                    {{ $rent_bill->full_name }} <br>
-                                    เลขประจำตัวผู้เสียภาษี &nbsp; {{ $rent_bill->id_card_number }} <br>
-                                    โทร &nbsp; {{ $rent_bill->phone }}
+                                @include('partials.bill-head', ['doc' => \App\Models\RentBill::find($rent_bill->rent_bill_id)]) {{-- select renters.* ทับ id → ใช้ rent_bill_id --}}
                                 </div>
                             </div>
                         </div>
@@ -42,7 +40,7 @@
                             <thead>
                                 <tr>
                                     <th>รายการ</th>
-                                    <th width="35%">จำนวนเงิน (บาท)</th>
+                                    <th width="35%" class="text-end">จำนวนเงิน (บาท)</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -107,15 +105,15 @@
                     </select>
                 </div>
                 <div class="col-sm-3 mb-2">
-                    <label for="transfer_time">เวลาโอนเงิน</label>
+                    {{-- <label for="transfer_time">เวลาโอนเงิน</label>
                     <input type="time" name="transfer_time" class="form-control" placeholder="" id="transfer_time" autocomplete="off"/>
-                </div>
+                </div> --}}
                 <div class="col-sm-6 mb-2">
                     <label for="payment_date2">วันที่โอนเงิน</label><span class="text-danger"> *</span>
                     <input type="text" name="payment_date2" class="form-control" placeholder="" id="payment_date2" autocomplete="off" value="{{date('d/m/Y')}}" required/>
                 </div>
-                <div class="col-sm-10 mt-3">
-                    <label for="evidence_of_money_transfer">แนบหลักฐานการโอน</label>
+                <div class="col-sm-10 mt-3" id="reservationSlipBox">
+                    <label for="evidence_of_money_transfer">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
                     <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="evidence_of_money_transfer" accept="image/*">
                     <div class="preview-container">
                         <img id="preview1" src="" alt="Preview 1" style="display: none; width:30%">
@@ -128,6 +126,8 @@
                 <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq3" value="3"> 
                 <label class="form-check-label" for="defaultRadioqq3"> บัตรเครดิต </label>
             </div>
+            {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+            <div id="reservationSlipCredit" style="display:none;"></div>
             <div class="col-sm-11">
                 <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq4" value="4"> 
                 <label class="form-check-label" for="defaultRadioqq4"> Agoda </label>
@@ -139,6 +139,11 @@
             <div class="col-sm-11">
                 <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq6" value="6"> 
                 <label class="form-check-label" for="defaultRadioqq6"> Airbnb </label>
+            </div>
+            {{-- หมายเหตุการชำระเงิน → บันทึกลงใบเสร็จ (receipts.remark) --}}
+            <div class="col-sm-11 mt-3">
+                <label class="form-label">หมายเหตุการชำระเงิน</label>
+                <textarea name="remark" class="form-control" rows="2" placeholder="หมายเหตุ"></textarea>
             </div>
 
             <div class="col-sm-11 mt-3">
@@ -203,6 +208,15 @@
         });
         $('.reservation_payment_channel').on('change', function() {
             const paymentChannel = $('.reservation_payment_channel:checked').val();
+
+            // ช่องแนบสลิปใช้ร่วมกัน: โอนเงิน = อยู่ในกล่องโอนเงิน, บัตรเครดิต = ย้ายไปไว้ใต้ตัวเลือกบัตรเครดิต
+            // บัตรเครดิต(3) / Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายกล่องแนบสลิปไปไว้ใต้ตัวเลือกที่เลือก
+            if (paymentChannel === '3' || paymentChannel === '4' || paymentChannel === '5' || paymentChannel === '6') {
+                $('#reservationSlipCredit').insertAfter($('.reservation_payment_channel:checked').closest('div')).append($('#reservationSlipBox')).show();
+            } else {
+                $('#paymentChanel_Res').append($('#reservationSlipBox'));
+                $('#reservationSlipCredit').hide();
+            }
 
             if (paymentChannel === '2') {
                 // แสดงช่องโอนเงิน

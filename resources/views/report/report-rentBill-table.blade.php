@@ -53,22 +53,27 @@
             <th class="text-center">
                 สถานะ
             </th>
+            <th class="text-center">
+                หมายเหตุ
+            </th>
             <!-- <th class="sorting_disabled" rowspan="1" colspan="1"
                 style="width: 87px;" aria-label="Actions">จัดการ</th> -->
         </tr>
     </thead>
     <tbody>
+        @php $fgKey = null; @endphp
         @forelse ($list_data as $row)
+            {{-- หัวกลุ่มชั้น (รวมทุกตึก) แบบผังห้อง --}}
+            @if ($fgKey !== trim((string) $row->fg_floor_name))
+                @php $fgKey = trim((string) $row->fg_floor_name); @endphp
+                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 17])
+            @endif
             <tr class="even table-success" align="center">
                 <td class="control" tabindex="0" style="display: none;">
                 </td>
-                <td class="sorting_1">{{ $row->room->name }}</td>
-                <td><span class="text-truncate">
-                    @if (@$row->room->room_for_rent_main->renter)
-                    {{ $row->room->room_for_rent_main->renter->fullName(); }}    
-                    @endif
-                    </span>
-                </td>
+                <td class="sorting_1">{{ optional($row->room)->name ?? $row->room_name }}</td>
+                {{-- ชื่อผู้จ่ายตามใบเสร็จ (receipts.ref_renter_id) — เดิมใช้ผู้เช่าปัจจุบันของห้อง ทำให้รายงานเดือนเก่าขึ้นชื่อคนใหม่ --}}
+                <td><span class="text-truncate">{{ optional($row->renter)->fullName() }}</span></td>
                 <td><span>{{ @$row->receipt_number ?? '-' }}</span></td>
                 <td style="padding: 0 22px;"><span>
                     @if ($row->payment_date)
@@ -78,11 +83,7 @@
                 <td>
                     @if (in_array($row->ref_status_id,[2,5]))
                         <span>
-                        @if ($row->payment_channel == 1)
-                            เงินสด
-                        @else
-                            โอนเงิน
-                        @endif    
+                        {{ \App\Models\IncomeExpenses::PAYMENT_CHANNELS[$row->payment_channel] ?? '-' }}    
                         </span>
                     @endif    
 
@@ -90,11 +91,11 @@
                 <td>
                     <span>
                         @if (in_array($row->ref_status_id,[2,5]))
-                            {{ $row->user->name }}
+                            {{ optional($row->user)->name }}
                         @endif    
                     </span>
                 </td>
-                <td><span>{{ number_format(@$row->payment_rent_room->price ?? 0) }}</span></td>
+                <td><span>{{ number_format($row->rent_room_amount) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_water->price ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_electricity->price ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_car_parking_fee->price ?? 0) }}</span></td>
@@ -102,8 +103,9 @@
                 <td><span>{{ number_format(@$row->payment_other_total_amount ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_discount_total_amount ?? 0) }}</span></td>
                 <td><span>{{ number_format($row->total_amount) }}</span></td>
-                <td><span class="badge bg-label-{{ $row->status->color }}"
-                        text-capitalized="">{{ $row->status->name }}</span></td>
+                <td><span class="badge bg-label-{{ @$row->status->color ?? 'secondary' }}"
+                        text-capitalized="">{{ @$row->status->name ?? '-' }}</span></td>
+                <td class="text-start"><span>{{ $row->remark }}</span></td>
             </tr>
             @empty
 
@@ -117,4 +119,4 @@
             @endforelse
     </tbody>
 </table>
-    @include('layout/pagination')
+    <div class="ps-4 py-3 text-muted">ทั้งหมด {{ number_format($list_data->count()) }} รายการ</div>

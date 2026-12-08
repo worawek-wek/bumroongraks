@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -22,7 +22,7 @@
 .modalHeadDecor .modal-title::after {
     position: absolute;
     top: 0;
-    right: -65px;
+    right: -64px; /* ซ้อน 1px กันรอยขาวระหว่างหัวกับสามเหลี่ยม (ปัดเศษ subpixel) */
     content: '';
     width: 0;
     height: 0;
@@ -62,10 +62,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -78,6 +77,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -89,7 +89,7 @@
                                             <div class="col-sm-12">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-plug text-main ti-md"></i>
-                                                    ค่าน้ำ / ค่าไฟ
+                                                    ค่าน้ำ-ค่าไฟ
                                                 </h4>
                                             </div>
                                         </div>

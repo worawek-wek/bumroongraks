@@ -25,9 +25,11 @@
         <div class="d-flex">
             <div class="flex-grow-1 ms-3">
             <b class="text-black">รายละเอียดหัวบิล</b> <br>
-                {{ $invoice[0]->room_for_rent->renter->prefix.' '.$invoice[0]->room_for_rent->renter->name.' '.$invoice[0]->room_for_rent->renter->surname }} <br>
-                เลขประจำตัวผู้เสียภาษี {{ $invoice[0]->room_for_rent->renter->id_card_number }} <br>
-                โทร {{ $invoice[0]->room_for_rent->renter->phone }}
+            {{-- ผูกกับผู้เช่าปัจจุบันของห้อง ($room) ไม่ใช่ $invoice[0] — บิลที่ค้างอาจไม่ได้เริ่มที่ index 0 --}}
+            @php $renter = $room?->room_for_rent?->renter; @endphp
+                {{ $renter?->fullName() ?? '-' }} <br>
+                เลขประจำตัวผู้เสียภาษี {{ $renter?->id_card_number ?? '-' }} <br>
+                โทร {{ $renter?->phone ?? '-' }}
             </div>
         </div>
     </div>
@@ -91,7 +93,7 @@
                     <div style="display: flex; align-items: center; gap: 4px;">
                         <i class="ti ti-checkbox text-success" style="font-size: 34px"></i>
                         <div>
-                            <span class="text-success">ชำระเงิน (ผ่านเคาน์เตอร์หอพัก)</span><br>
+                            <span class="text-success">ชำระเงิน ({{ $item_receipt->payment_channel == 1 ? 'ผ่านเคาน์เตอร์หอพัก' : (\App\Models\IncomeExpenses::PAYMENT_CHANNELS[$item_receipt->payment_channel] ?? 'ผ่านเคาน์เตอร์หอพัก') }})</span><br>
                             <span style="font-weight: 500; font-size: smaller;">
                                 เมื่อ {{ date('d/m/Y , H:i น.', strtotime($item_receipt->created_at)) }} โดย {{ $item_receipt->user->name }}
                             </span>
@@ -114,7 +116,7 @@
             </tr>
             <tr>
                 <td> ช่องทางการชำระเงิน </td>
-                <td>{{ $item_receipt->payment_channel == 1 ? "เงินสด": "โอนเงิน"; }}</td>
+                <td>{{ \App\Models\IncomeExpenses::PAYMENT_CHANNELS[$item_receipt->payment_channel] ?? '-' }}</td>
             </tr>
         </tbody>
     </table>
@@ -173,12 +175,14 @@
         <hr class="mb-4">
     @endif
     @if ($invoice->ref_status_id == 5)
+        @unless (\App\Support\Perm::deniedReceipt($item_receipt, 'cancel'))
         <button class="btn btn-danger me-2" onclick="changeDeleteReceipt({{ $item_receipt->id }},{{$invoice->id}})">
             <span>
                 <i class="ti-md ti ti-x"></i>
                 ยกเลิกใบเสร็จ
             </span>
         </button>
+        @endunless
     @endif
 @endforeach --}}
 </div>

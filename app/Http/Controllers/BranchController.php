@@ -29,6 +29,10 @@ class BranchController extends Controller
     }
     public function add(Request $request)
     {
+        // เพิ่มสาขาใหม่ได้เฉพาะผู้ที่เป็นเจ้าของอย่างน้อย 1 สาขา (ปุ่มในหน้าเลือกสาขาก็ใช้เกณฑ์นี้)
+        if (!Auth::user()->isOwnerAnyBranch()) {
+            abort(403, 'คุณไม่มีสิทธิ์เพิ่มสาขา');
+        }
         $data['province'] = Province::get();
         $data['district'] = District::get();
         $data['subdistrict'] = Subdistrict::get();
@@ -37,6 +41,9 @@ class BranchController extends Controller
 ///////////
     public function store(Request $request)
     {
+        if (!Auth::user()->isOwnerAnyBranch()) {
+            return response()->json([ "title"=> "เกิดข้อผิดพลาด", "text"=> "คุณไม่มีสิทธิ์เพิ่มสาขา"], 403);
+        }
         try{
             $insert = new Branch;
             $insert->name  =  $request->name;
@@ -45,7 +52,7 @@ class BranchController extends Controller
             $insert->ref_district_id  =  $request->ref_district_id;
             $insert->ref_subdistrict_id  =  $request->ref_subdistrict_id;
             $insert->zipcode  =  $request->zipcode;
-            $insert->phone  =  $request->phone;
+            $insert->phone  =  Branch::joinPhones($request->input('phones', $request->phone)); // หลายเบอร์ คั่น ", "
             $insert->email  =  $request->email;
             $insert->billing_date  =  $request->billing_date;
             $insert->payment_end_date  =  $request->payment_end_date;
@@ -65,6 +72,8 @@ class BranchController extends Controller
                 $uhb->ref_branch_id  =  $insert->id;
                 $uhb->ref_position_id  =  1;
                 $uhb->save();
+                // ผู้สร้างสาขา = เจ้าของ → สร้างแถวสิทธิ์ครบทุกตัวให้เลย
+                \App\Models\PermissionGroupHasUserBranch::ensureRows(Auth::id(), $insert->id);
             // }
 
             DB::commit();

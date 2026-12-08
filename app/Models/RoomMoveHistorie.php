@@ -18,11 +18,11 @@ class RoomMoveHistorie extends Model
 
     public function old_room()
     {
-        return $this->hasOne('App\Models\Room', 'id', 'old_room_id');
+        return $this->hasOne('App\Models\Room', 'id', 'old_room_id')->withTrashed(); // รวมห้องที่ถูกลบ (soft delete) เพื่อให้ประวัติยังแสดงชื่อห้อง
     }
     public function new_room()
     {
-        return $this->hasOne('App\Models\Room', 'id', 'new_room_id');
+        return $this->hasOne('App\Models\Room', 'id', 'new_room_id')->withTrashed(); // รวมห้องที่ถูกลบ (soft delete) เพื่อให้ประวัติยังแสดงชื่อห้อง
     }
     public function user()
     {

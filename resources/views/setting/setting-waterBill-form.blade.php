@@ -9,22 +9,22 @@
 <div class="row g-3">
     <div class="col-sm-6">
         <div class="form-check custom-option custom-option-basic">
-            <label class="form-check-label custom-option-content" for="paywater4">
-                <input name="how_to_cal_water" class="form-check-input" type="radio" value="4" {{ @$how['4'] }}
-                    id="paywater4">
+            <label class="form-check-label custom-option-content" for="paywater3">
+                <input name="how_to_cal_water" class="form-check-input" type="radio" value="3" {{ @$how['3'] }}
+                    id="paywater3">
                 <span class="custom-option-header">
-                    <span class="h6 mb-0">คิดตามจริง(คิดขั้นต่ำเป็นจำนวนเงิน)</span>
+                    <span class="h6 mb-0">คิดตามจริง</span>
                 </span>
             </label>
         </div>
     </div>
     <div class="col-sm-6">
         <div class="form-check custom-option custom-option-basic">
-            <label class="form-check-label custom-option-content" for="paywater3">
-                <input name="how_to_cal_water" class="form-check-input" type="radio" value="3" {{ @$how['3'] }}
-                    id="paywater3">
+            <label class="form-check-label custom-option-content" for="paywater4">
+                <input name="how_to_cal_water" class="form-check-input" type="radio" value="4" {{ @$how['4'] }}
+                    id="paywater4">
                 <span class="custom-option-header">
-                    <span class="h6 mb-0">คิดตามจริง</span>
+                    <span class="h6 mb-0">คิดตามจริง(คิดขั้นต่ำเป็นจำนวนเงิน)</span>
                 </span>
             </label>
         </div>

@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -76,10 +76,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -92,6 +91,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -115,7 +115,7 @@
                                         </div>
 
                                         <div class="row">
-                                            <div class="col-md-8">
+                                            <div class="col-md-6">
                                                 <div class="input-group input-group-merge">
                                                     <span class="input-group-text" id="basic-addon-search31"><i class="ti ti-search"></i></span>
                                                     <input
@@ -127,6 +127,16 @@
                                                         oninput="loadData('{{$page_url}}/datatable')"
                                                         aria-describedby="basic-addon-search31" />
                                                 </div>
+                                            </div>
+                                            {{-- ค้นหาตามเลขห้อง --}}
+                                            <div class="col-md-2">
+                                                <select onchange='loadData("{{$page_url}}/datatable")' name="ref_room_id" id="select2IERoom" class="select2 form-select form-select-lg p_search" data-allow-clear="true">
+                                                    <option value="all">ทุกห้อง</option>
+                                                    <option value="office">รายจ่ายของ Office</option>
+                                                    @foreach ($filter_rooms as $r_room)
+                                                        <option value="{{ $r_room->id }}">{{ $r_room->name }}</option>
+                                                    @endforeach
+                                                </select>
                                             </div>
                                             <div class="col-md-2">
                                                 <select onchange='loadData("{{$page_url}}/datatable")' name="ref_category_id" id="select2IEC2" class="select2 form-select form-select-lg p_search" data-allow-clear="true">
@@ -144,85 +154,72 @@
                                                 </select>
                                             </div>
                                         </div>
-                                    <div class="row mt-3 p-3">
-                                        <div class="col-md-5" style="padding-right: unset !important;">
-                                        </div>
-                                        <div class="col-md-7" style="padding-right: unset !important;">
-                                            <button
-                                                    style="padding-right: 14px;padding-left: 14px;"
-                                                    class="btn btn-success buttons-collection btn-warning waves-effect waves-light me-2"
-                                                    tabindex="0" aria-controls="DataTables_Table_0"
-                                                    type="button" aria-haspopup="dialog"
-                                                    aria-expanded="false"
-                                                    onclick="export_excel()"
-                                                    >
-                                                <span>
-                                                <i class="ti ti-upload"></i> ดาวน์โหลด Excel</span>
+                                    {{-- แถวปุ่ม: ซ้าย = ตั้งค่า (จัดการหมวดหมู่) / ขวา = ส่งออก + เพิ่มรายการ — flex-wrap กันปุ่มล้นตกบรรทัดแบบเละ --}}
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 p-3">
+                                        <button class="btn btn-outline-primary waves-effect" type="button" data-bs-toggle="modal" data-bs-target="#categoryModal">
+                                            <i class="ti ti-category me-1"></i> จัดการหมวดหมู่
+                                        </button>
+                                        <div class="d-flex flex-wrap justify-content-end gap-2">
+                                            <button class="btn btn-warning waves-effect waves-light" type="button" onclick="export_excel()">
+                                                <i class="ti ti-upload me-1"></i> ดาวน์โหลด Excel
                                             </button>
-                                            <button
-                                                    style="padding-right: 14px;padding-left: 14px;"
-                                                    class="btn btn-success buttons-collection btn-primary waves-effect waves-light me-2"
-                                                    tabindex="0" aria-controls="DataTables_Table_0"
-                                                    type="button" aria-haspopup="dialog"
-                                                    aria-expanded="false"
-                                                    onclick="printPdfBill()"
-                                                    >
-                                                <span>
-                                                <i class="ti ti-file-upload"></i> พิมพ์ใบสรุปรายรับรายจ่าย</span>
+                                            <button class="btn btn-primary waves-effect waves-light" type="button" onclick="printPdfBill()">
+                                                <i class="ti ti-file-upload me-1"></i> พิมพ์ใบสรุปรายรับรายจ่าย
                                             </button>
-                                            <button style="padding-right: 14px;padding-left: 14px;"
-                                                    class="btn btn-success buttons-collection btn-danger waves-effect waves-light me-2"
-                                                    tabindex="0" aria-controls="DataTables_Table_0"
-                                                    type="button" aria-haspopup="dialog" data-bs-toggle="modal" data-bs-target="#expenses"
-                                                    aria-expanded="false">
-                                                <span>
-                                                <i class="ti ti-plus"></i> เพิ่มรายจ่าย</span>
+                                            @if (\App\Support\Perm::allowed(\App\Support\Perm::EXPENSE_EDIT)) {{-- สิทธิ์แก้ไขข้อมูลรายจ่าย (56) --}}
+                                            <button class="btn btn-danger waves-effect waves-light" type="button" data-bs-toggle="modal" data-bs-target="#expenses">
+                                                <i class="ti ti-plus me-1"></i> เพิ่มรายจ่าย
                                             </button>
-                                            <button
-                                                    style="padding-right: 14px;padding-left: 14px;margin-right: 0px;"
-                                                    class="btn btn-success buttons-collection  btn-info waves-effect waves-light"
-                                                    tabindex="0" aria-controls="DataTables_Table_0"
-                                                    type="button" aria-haspopup="dialog"
-                                                    aria-expanded="false" data-bs-toggle="modal" data-bs-target="#income">
-                                                <span><i class="ti ti-plus"></i> เพิ่มรายรับ</span>
+                                            @endif
+                                            @if (\App\Support\Perm::allowed(\App\Support\Perm::INCOME_EDIT)) {{-- สิทธิ์แก้ไขข้อมูลรายรับ (54) --}}
+                                            <button class="btn btn-info waves-effect waves-light" type="button" data-bs-toggle="modal" data-bs-target="#income">
+                                                <i class="ti ti-plus me-1"></i> เพิ่มรายรับ
                                             </button>
+                                            @endif
                                         </div>
                                     </div>
                                     <div class="row mt-3">
-                                        <div class="col-lg-4">
+                                        <div class="col-lg-3" style="display: none;">
                                             <div class="d-flex align-items-center mb-2 mb-md-0">
                                                 <label class="">Show</label>
                                                 <select onchange='loadData("{{$page_url}}/datatable")' name="limit" class="form-select ms-2 me-2 p_search" style="width:100px">
-                                                    <option value="25">25</option>
-                                                    <option value="50">50</option>
-                                                    <option value="100">100</option>
-                                                    <option value="200">200</option>
+                                                    <option value="999999999">25</option>
+                                                    <option value="999999999">50</option>
+                                                    <option value="999999999">100</option>
+                                                    <option value="999999999">200</option>
                                                 </select>
                                             </div>
                                         </div>
-                                        <div class="col-md-3 mt-1" style="padding-right: unset !important;font-weight: 500;" align="right">
-                                            <span style="font-size: 22px" class="me-2">
-                                            {{-- @php
-                                                $months = [
-                                                    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
-                                                    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
-                                                ];
-
-                                                $month_index = (int)date('m') - 1; // ดึงเดือนจากวันที่ปัจจุบัน
-                                                $year = date('Y');  // ปีปัจจุบัน
-
-                                                echo $months[$month_index] . " " . $year;
-                                            @endphp     --}}
-                                            </span><span style="font-size: 16px"> ตั้งแต่</span>
+                                        {{-- ช่วงเวลา: เลือก "เดือน" ก่อน แล้วจึงเลือกช่วง "วันที่" ได้เฉพาะภายในเดือนนั้น --}}
+                                        <div class="col-md-1 mt-1" style="padding-right: unset !important;font-weight: 500;" align="right">
+                                            <span style="font-size: 16px">เดือน</span>
                                         </div>
                                         <div class="col-md-2" style="padding-right: unset !important;">
-                                            <input name="from_month" type="month" onchange='loadData("{{$page_url}}/datatable")' class="form-control p_search" id="exampleFormControlInput1" placeholder=""/>
+                                            <input name="month" type="month" class="form-control p_search" id="ie_filter_month" value="{{ date('Y-m') }}"/>
                                         </div>
-                                        <div class="col-md-1" style="padding-right: unset !important;font-weight: 500;" align="center">
-                                            <span style="font-size: 22px"></span><span style="font-size: 16px">ถึง</span>
+                                        <div class="col-md-1 mt-1" style="padding-right: unset !important;font-weight: 500;" align="center">
+                                            <span style="font-size: 16px">ตั้งแต่</span>
                                         </div>
                                         <div class="col-md-2" style="padding-right: unset !important;">
-                                            <input name="to_month" type="month" onchange='loadData("{{$page_url}}/datatable")' class="form-control p_search" id="exampleFormControlInput1" placeholder=""  value="{{ date('Y-m') }}" />
+                                            {{-- แสดง วว/ดด/ปปปป ด้วย datepicker — input type="date" แสดงรูปแบบตาม locale ของเบราว์เซอร์ (มักเป็น ดด/วว/ปปปป)
+                                                 ค่าที่ส่งไป server เก็บใน hidden เป็น YYYY-MM-DD เหมือนเดิม --}}
+                                            <input type="text" class="form-control ie-date-view" id="ie_filter_from_date_view" placeholder="วว/ดด/ปปปป" autocomplete="off" readonly style="background-color: #fff;"/>
+                                            <input name="from_date" type="hidden" class="p_search" id="ie_filter_from_date"/>
+                                        </div>
+                                        <div class="col-md-1 mt-1" style="padding-right: unset !important;font-weight: 500;" align="center">
+                                            <span style="font-size: 16px">ถึง</span>
+                                        </div>
+                                        <div class="col-md-2" style="padding-right: unset !important;">
+                                            <input type="text" class="form-control ie-date-view" id="ie_filter_to_date_view" placeholder="วว/ดด/ปปปป" autocomplete="off" readonly style="background-color: #fff;"/>
+                                            <input name="to_date" type="hidden" class="p_search" id="ie_filter_to_date"/>
+                                        </div>
+                                        {{-- แบบ Horga: ตามวันที่ได้รับเงิน (ค่าเริ่มต้น) / ตามเลขที่บิล = รายการที่ผูกบิลค่าเช่านับตามเดือนของบิล
+                                             (IncomeExpensesController::applyRoomAndDateFilter) ใช้ร่วมกับตาราง สรุป Excel และใบสรุป PDF --}}
+                                        <div class="col-md-3 ps-3">
+                                            <select name="date_mode" id="ie_filter_date_mode" class="form-select p_search" onchange='loadData("{{$page_url}}/datatable")'>
+                                                <option value="paid" selected>แสดงข้อมูลตามวันที่ได้รับเงิน</option>
+                                                <option value="bill">แสดงข้อมูลตามเลขที่บิล</option>
+                                            </select>
                                         </div>
                                     </div>
                                     </div>
@@ -281,14 +278,107 @@
                             <label for="exampleFormControlInput2" class="form-label">จำนวนเงิน (บาท) <span class="text-danger">*</span></label>
                             <input name="amount" type="number" class="form-control" id="exampleFormControlInput2" placeholder="จำนวนเงิน (บาท)" />
                         </div>
-                        <b class="text-black">ช่องทางการชำระเงิน</b> <br>
+                        <b class="text-black">ช่องทางการชำระเงิน</b>
+                        {{-- จ่ายใบเดียว / แยกจ่าย 2 ใบ (จ่ายพร้อมกัน) — แยกจ่าย = กล่องใบที่ 1 (#expPayCard1 ช่องทางเดิม) / ใบที่ 2 (#expPay2)
+                             IncomeExpensesController::storeSplitExpense → รายจ่าย 2 แถว + ใบเสร็จ 2 ใบ --}}
+                        <input type="hidden" name="split_pay" id="exp_split_pay" value="0">
+                        <div class="col-12 mt-2">
+                            <div class="ie-split-mode">
+                                <span class="ie-split-mode-label">รูปแบบการจ่าย</span>
+                                <span class="d-inline-flex align-items-center me-4">
+                                    <input class="form-check-input me-2 mt-0 exp-split-mode" type="radio" name="exp_split_mode" id="expSplitOne" value="single" checked>
+                                    <label class="form-check-label" for="expSplitOne">จ่ายใบเดียว</label>
+                                </span>
+                                <span class="d-inline-flex align-items-center">
+                                    <input class="form-check-input me-2 mt-0 exp-split-mode" type="radio" name="exp_split_mode" id="expSplitTwo" value="split">
+                                    <label class="form-check-label" for="expSplitTwo">แยกจ่าย 2 ใบ (จ่ายพร้อมกัน)</label>
+                                </span>
+                            </div>
+                            <div class="small text-muted mt-2 ms-1 exp-split-only" style="display:none;"><i class="ti ti-info-circle me-1"></i>กรอกยอดในใบที่ 1 — ใบที่ 2 = จำนวนเงินที่เหลือ</div>
+                        </div>
+                        <div class="col-12">
+                        <div class="row g-3">
+                        <div class="col-12" id="expPayCol1">
+                        <div class="ie-pay-card" id="expPayCard1">
+                        <div class="ie-pay-card-head c1 exp-split-only" style="display:none;"><i class="ti ti-receipt me-1"></i>ใบที่ 1</div>
+                        <div class="exp-split-only mb-2" style="display:none;">
+                            <label for="exp_split_amount_1" class="form-label">ยอดจ่าย (บาท) <span class="text-danger">*</span></label>
+                            <input type="number" name="split_amount_1" id="exp_split_amount_1" class="form-control text-end" min="0.01" step="0.01" placeholder="0" disabled>
+                            <div class="small text-muted mt-1">จำนวนเงินทั้งหมด <span class="exp-split-total">0</span> บาท</div>
+                        </div>
                         <div class="col-sm-11">
-                            <input name="payment_channel" class="form-check-input" type="radio" id="defaultRadio1" value="1" checked onclick="togglePaymentFields()">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="defaultRadio1" value="1" checked>
                             <label class="form-check-label" for="defaultRadio1"> เงินสด </label>
                         </div>
                         <div class="col-sm-11">
-                            <input name="payment_channel" class="form-check-input" type="radio" id="defaultRadio2" value="2" onclick="togglePaymentFields()"> 
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="defaultRadio2" value="2">
                             <label class="form-check-label" for="defaultRadio2"> โอนเงิน </label>
+                        </div>
+                        <!-- แสดงเมื่อเลือก โอนเงิน -->
+                        <div id="expenseTransferBox" class="px-4" style="display:none;">
+                            <div class="col-sm-6 mb-2">
+                                <label for="expense_ref_bank_id">โอนจากบัญชีธนาคาร</label>
+                                <select class="form-select" name="ref_bank_id" id="expense_ref_bank_id">
+                                    @foreach ($bank as $r_bank)
+                                        <option value="{{ $r_bank->id }}">{{ $r_bank->bank.' '.$r_bank->bank_account_name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-sm-10 mt-3" id="expenseSlipBox">
+                                <label for="expense_evidence">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
+                                <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="expense_evidence" accept="image/*">
+                                <img id="preview_expense_evidence" src="" style="display:none; max-width:30%;">
+                            </div>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="defaultRadio3" value="3">
+                            <label class="form-check-label" for="defaultRadio3"> บัตรเครดิต </label>
+                        </div>
+                        {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+                        <div id="expenseSlipCredit" class="px-4" style="display:none;"></div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="defaultRadio4" value="4">
+                            <label class="form-check-label" for="defaultRadio4"> Agoda </label>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="defaultRadio5" value="5">
+                            <label class="form-check-label" for="defaultRadio5"> Expedia </label>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="defaultRadio6" value="6">
+                            <label class="form-check-label" for="defaultRadio6"> Airbnb </label>
+                        </div>
+                        </div>{{-- /#expPayCard1 --}}
+                        </div>{{-- /#expPayCol1 --}}
+                        <div class="col-md-6" id="expPay2" style="display:none;">
+                            <div class="ie-pay-card is-split">
+                                <div class="ie-pay-card-head c2"><i class="ti ti-receipt me-1"></i>ใบที่ 2</div>
+                                <label class="form-label">ยอดจ่าย (บาท)</label>
+                                <div class="form-control text-end fw-bold bg-light" id="exp_split_amount_2">-</div>
+                                <div class="small text-muted mt-1">= จำนวนเงิน − ใบที่ 1</div>
+                                @foreach ([1 => 'เงินสด', 2 => 'โอนเงิน', 3 => 'บัตรเครดิต', 4 => 'Agoda', 5 => 'Expedia', 6 => 'Airbnb'] as $ch_val => $ch_name)
+                                    <div class="col-sm-11">
+                                        <input name="payment_channel_2" class="form-check-input me-1 exp_payment_channel_2" type="radio" id="expSplitCh2_{{ $ch_val }}" value="{{ $ch_val }}" {{ $ch_val == 1 ? 'checked' : '' }} disabled>
+                                        <label class="form-check-label" for="expSplitCh2_{{ $ch_val }}"> {{ $ch_name }} </label>
+                                    </div>
+                                @endforeach
+                                <div class="px-4 mt-3" id="expPay2Detail" style="display:none;">
+                                    <div class="mb-2" id="expPay2BankBox">
+                                        <label for="expense_ref_bank_id_2">โอนจากบัญชีธนาคาร</label>
+                                        <select class="form-select" name="ref_bank_id_2" id="expense_ref_bank_id_2" disabled>
+                                            @foreach ($bank as $r_bank)
+                                                <option value="{{ $r_bank->id }}">{{ $r_bank->bank.' '.$r_bank->bank_account_name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label for="expense_evidence_2">แนบหลักฐานการโอน / สลิป</label>
+                                        <input type="file" name="evidence_of_money_transfer_2" class="form-control mb-2" id="expense_evidence_2" accept="image/*" disabled>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>{{-- /#expPay2 --}}
+                        </div>
                         </div>
                         <div class="col-sm-12">
                             <label for="bs-datepicker-format" class="form-label">เวลา <span class="text-danger">*</span></label>
@@ -304,16 +394,15 @@
                             @endphp
                             <input name="date" type="text" class="form-control" id="bs-datepicker-format" placeholder="วันที่" value="{{ date('d/m/Y') }}" />
                         </div>
-                        {{-- <div class="col-sm-12">
+                        {{-- หมวดหมู่ — แสดงทุกหมวด (ตาราง categorys) ไม่แยก type เพราะหมวดรายจ่ายมีน้อย --}}
+                        <div class="col-sm-12">
                             <label for="select2IE1" class="form-label">หมวดหมู่ <span class="text-danger">*</span></label>
-                            <select name="ref_category_id" id="select2IE1" class="select2 form-select form-select-lg" data-allow-clear="true">
+                            <select name="ref_category_id" id="select2IE1" class="select2 form-select form-select-lg" required>
                                 @foreach ($category as $cate)
-                                    @if ($cate->type == 2)
-                                        <option value="{{$cate->id}}">{{$cate->name}}</option>
-                                    @endif
+                                    <option value="{{$cate->id}}" @selected($cate->name == 'ค่าบริการพิเศษ')>{{$cate->name}}</option>
                                 @endforeach
                             </select>
-                        </div> --}}
+                        </div>
                         <div class="col-sm-12">
                             <label for="selectRoom" class="form-label">รายจ่ายของห้อง <span class="text-danger">*</span></label>
                             <select name="ref_room_id" id="selectRoom" class="select2 form-select form-select-lg" data-allow-clear="true">
@@ -401,22 +490,21 @@
                         </div> --}}
                         <div class="col-sm-2">
                             <label for="time" class="form-label">เวลา <span class="text-danger">*</span></label>
-                            <input name="time" type="time" class="form-control" id="time" placeholder="เวลา" autocomplete="off" required/>
+                            <input name="time" type="time" class="form-control" id="time" placeholder="เวลา" autocomplete="off" value="{{ date('H:i') }}" required/>
                         </div>
                         <div class="col-sm-6">
                             <label for="bs-datepicker-format-2" class="form-label">วันที่ <span class="text-danger">*</span></label>
-                            <input name="date" type="text" class="form-control" id="bs-datepicker-format-2" placeholder="วันที่" autocomplete="off" required/>
+                            <input name="date" type="text" class="form-control" id="bs-datepicker-format-2" placeholder="วันที่" autocomplete="off" value="{{ date('d/m/Y') }}" required/>
                         </div>
-                        {{-- <div class="col-sm-6">
-                            <label for="C" class="form-label">หมวดหมู่ <span class="text-danger">*</span></label>
-                            <select name="ref_category_id" id="C" class="select2 form-select form-select-lg" data-allow-clear="true">
+                        {{-- หมวดหมู่ — แสดงทุกหมวด (ตาราง categorys) --}}
+                        <div class="col-sm-4">
+                            <label for="selectCategoryIncome" class="form-label">หมวดหมู่ <span class="text-danger">*</span></label>
+                            <select name="ref_category_id" id="selectCategoryIncome" class="select2 form-select form-select-lg" required>
                                 @foreach ($category as $cate)
-                                    @if ($cate->type == 1)
-                                        <option value="{{$cate->id}}">{{$cate->name}}</option>
-                                    @endif
+                                    <option value="{{$cate->id}}" @selected($cate->name == 'ค่าบริการพิเศษ')>{{$cate->name}}</option>
                                 @endforeach
                             </select>
-                        </div> --}}
+                        </div>
                         <div class="col-sm-12">
                             <label for="selectRoomIncome" class="form-label">รายรับของห้อง <span class="text-danger">*</span></label>
                             <select name="ref_room_id" id="selectRoomIncome" class="select2 form-select form-select-lg" onchange="get_room_rental(this.value)" data-allow-clear="true" required>
@@ -453,13 +541,13 @@
                                 <thead>
                                     <tr>
                                         <th>รายการ</th>
-                                        <th>จำนวนเงิน (บาท)</th>
+                                        <th class="text-end">จำนวนเงิน (บาท)</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <tr style="background-color: rgb(255, 240, 225);">
                                         <td><input class="form-control" name="payment_sd_list[title][]" type="text" placeholder="หัวข้อรายการ" required /></td>
-                                        <td>
+                                        <td class="text-end">
                                             <input class="form-control insert_calculate" name="payment_sd_list[price][]"  oninput="calculatePrice()" type="number" placeholder="จำนวนเงิน"/>
                                             <input type="hidden" name="payment_sd_list[discount][]" value='0'>
                                         </td>
@@ -498,6 +586,131 @@
                                 <i class="ti ti-plus"></i> เพิ่มรายการ</span>
                             </button>
                         </div>
+                        <b class="mt-4"><i class="tf-icons ti ti-currency-dollar text-main ti-xl" style="margin-right: 10px;"></i>ช่องทางการชำระเงิน</b>
+                        {{-- ชำระใบเดียว / แยกชำระ 2 ใบ (จ่ายพร้อมกัน) — แยกชำระ = กล่องใบเสร็จที่ 1 (#incPayCard1 ช่องทางเดิม) / ใบเสร็จที่ 2 (#incPay2)
+                             IncomeExpensesController::storeSplitIncome → รายรับ 2 แถว + ใบเสร็จ 2 ใบ --}}
+                        <input type="hidden" name="split_pay" id="inc_split_pay" value="0">
+                        <div class="col-12">
+                            <div class="ie-split-mode">
+                                <span class="ie-split-mode-label">รูปแบบการชำระ</span>
+                                <span class="d-inline-flex align-items-center me-4">
+                                    <input class="form-check-input me-2 mt-0 inc-split-mode" type="radio" name="inc_split_mode" id="incSplitOne" value="single" checked>
+                                    <label class="form-check-label" for="incSplitOne">ชำระใบเดียว</label>
+                                </span>
+                                <span class="d-inline-flex align-items-center">
+                                    <input class="form-check-input me-2 mt-0 inc-split-mode" type="radio" name="inc_split_mode" id="incSplitTwo" value="split">
+                                    <label class="form-check-label" for="incSplitTwo">แยกชำระ 2 ใบ (จ่ายพร้อมกัน)</label>
+                                </span>
+                            </div>
+                            <div class="small text-muted mt-2 ms-1 inc-split-only" style="display:none;"><i class="ti ti-info-circle me-1"></i>กรอกยอดในใบเสร็จที่ 1 — ใบเสร็จที่ 2 = ยอดรวมที่เหลือ</div>
+                        </div>
+                        <style>
+                            /* ฟอร์มเพิ่มรายรับ / เพิ่มรายจ่าย — เว้นขอบให้โปร่งขึ้น */
+                            #income .modal-body, #expenses .modal-body { padding: 1.75rem 2.5rem; }
+                            #income .modal-footer, #expenses .modal-footer { padding: 1rem 2.5rem 1.5rem; }
+                            @media (max-width: 575.98px) {
+                                #income .modal-body, #expenses .modal-body { padding: 1.25rem 1rem; }
+                                #income .modal-footer, #expenses .modal-footer { padding: .75rem 1rem 1rem; }
+                            }
+                            /* แถบเลือกรูปแบบการชำระ */
+                            .ie-split-mode { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 0; padding: .75rem 1.25rem; background: #f8f7fa; border: 1px solid #ebeaf0; border-radius: 10px; }
+                            .ie-split-mode-label { font-weight: 500; color: #5d596c; margin-right: 1.5rem; }
+                            /* กล่องช่องทางชำระ (ใบเดียว = กล่องเดียว / แยกชำระ = 2 กล่องมีหัวสี) — มี padding ไม่ให้ตัวเลือกติดขอบ */
+                            .ie-pay-card { border: 1px solid #ebeaf0; border-radius: 10px; padding: 1rem 1.5rem 1.25rem; height: 100%; background: #fff; }
+                            .ie-pay-card.is-split { padding-top: 0; }
+                            .ie-pay-card-head { margin: 0 -1.5rem 1rem; padding: .7rem 1.5rem; border-bottom: 1px solid #ebeaf0; border-radius: 10px 10px 0 0; font-weight: 600; }
+                            .ie-pay-card-head.c1 { background: #eef6ff; color: #2f6fb5; }
+                            .ie-pay-card-head.c2 { background: #f1fbf4; color: #23864a; }
+                            .ie-pay-card .col-sm-11 { display: flex; align-items: center; margin-top: .75rem; padding-left: 0; }
+                            .ie-pay-card .col-sm-11 .form-check-input { margin-top: 0; margin-right: .6rem !important; }
+                            .ie-pay-card .col-sm-11 .form-check-label { cursor: pointer; }
+                            .ie-pay-card #incomeTransferBox, .ie-pay-card #incomeSlipCredit, .ie-pay-card #incPay2Detail,
+                            .ie-pay-card #expenseTransferBox, .ie-pay-card #expenseSlipCredit, .ie-pay-card #expPay2Detail { margin-top: .75rem; padding: .75rem 1rem !important; background: #fafafb; border-radius: 8px; }
+                        </style>
+                        <div class="col-12">
+                        <div class="row g-3">
+                        <div class="col-12" id="incPayCol1">
+                        <div class="ie-pay-card" id="incPayCard1">
+                        <div class="ie-pay-card-head c1 inc-split-only" style="display:none;"><i class="ti ti-receipt me-1"></i>ใบเสร็จที่ 1</div>
+                        <div class="inc-split-only mb-2" style="display:none;">
+                            <label for="inc_split_amount_1" class="form-label">ยอดชำระ (บาท) <span class="text-danger">*</span></label>
+                            <input type="number" name="split_amount_1" id="inc_split_amount_1" class="form-control text-end" min="0.01" step="0.01" placeholder="0" disabled>
+                            <div class="small text-muted mt-1">ยอดรวมทั้งหมด <span class="inc-split-total">0</span> บาท</div>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="incomeRadio1" value="1" checked>
+                            <label class="form-check-label" for="incomeRadio1"> เงินสด </label>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="incomeRadio2" value="2">
+                            <label class="form-check-label" for="incomeRadio2"> โอนเงิน </label>
+                        </div>
+                        <!-- แสดงเมื่อเลือก โอนเงิน -->
+                        <div id="incomeTransferBox" class="px-4" style="display:none;">
+                            <div class="col-sm-6 mb-2">
+                                <label for="income_ref_bank_id">เลือกบัญชีธนาคาร</label>
+                                <select class="form-select" name="ref_bank_id" id="income_ref_bank_id">
+                                    @foreach ($bank as $r_bank)
+                                        <option value="{{ $r_bank->id }}">{{ $r_bank->bank.' '.$r_bank->bank_account_name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-sm-10 mt-3" id="incomeSlipBox">
+                                <label for="income_evidence">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
+                                <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="income_evidence" accept="image/*">
+                                <img id="preview_income_evidence" src="" style="display:none; max-width:30%;">
+                            </div>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="incomeRadio3" value="3">
+                            <label class="form-check-label" for="incomeRadio3"> บัตรเครดิต </label>
+                        </div>
+                        {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+                        <div id="incomeSlipCredit" class="px-4" style="display:none;"></div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="incomeRadio4" value="4">
+                            <label class="form-check-label" for="incomeRadio4"> Agoda </label>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="incomeRadio5" value="5">
+                            <label class="form-check-label" for="incomeRadio5"> Expedia </label>
+                        </div>
+                        <div class="col-sm-11">
+                            <input name="payment_channel" class="form-check-input me-1" type="radio" id="incomeRadio6" value="6">
+                            <label class="form-check-label" for="incomeRadio6"> Airbnb </label>
+                        </div>
+                        </div>{{-- /#incPayCard1 --}}
+                        </div>{{-- /#incPayCol1 --}}
+                        <div class="col-md-6" id="incPay2" style="display:none;">
+                            <div class="ie-pay-card is-split">
+                                <div class="ie-pay-card-head c2"><i class="ti ti-receipt me-1"></i>ใบเสร็จที่ 2</div>
+                                <label class="form-label">ยอดชำระ (บาท)</label>
+                                <div class="form-control text-end fw-bold bg-light" id="inc_split_amount_2">-</div>
+                                <div class="small text-muted mt-1">= ยอดรวม − ใบเสร็จที่ 1</div>
+                                @foreach ([1 => 'เงินสด', 2 => 'โอนเงิน', 3 => 'บัตรเครดิต', 4 => 'Agoda', 5 => 'Expedia', 6 => 'Airbnb'] as $ch_val => $ch_name)
+                                    <div class="col-sm-11">
+                                        <input name="payment_channel_2" class="form-check-input me-1 inc_payment_channel_2" type="radio" id="incSplitCh2_{{ $ch_val }}" value="{{ $ch_val }}" {{ $ch_val == 1 ? 'checked' : '' }} disabled>
+                                        <label class="form-check-label" for="incSplitCh2_{{ $ch_val }}"> {{ $ch_name }} </label>
+                                    </div>
+                                @endforeach
+                                <div class="px-4 mt-3" id="incPay2Detail" style="display:none;">
+                                    <div class="mb-2" id="incPay2BankBox">
+                                        <label for="income_ref_bank_id_2">เลือกบัญชีธนาคาร</label>
+                                        <select class="form-select" name="ref_bank_id_2" id="income_ref_bank_id_2" disabled>
+                                            @foreach ($bank as $r_bank)
+                                                <option value="{{ $r_bank->id }}">{{ $r_bank->bank.' '.$r_bank->bank_account_name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label for="income_evidence_2">แนบหลักฐานการโอน / สลิป</label>
+                                        <input type="file" name="evidence_of_money_transfer_2" class="form-control mb-2" id="income_evidence_2" accept="image/*" disabled>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>{{-- /#incPay2 --}}
+                        </div>
+                        </div>
                         <div class="col-sm-12">
                             <label for="exampleFormControlInput1" class="form-label">หมายเหตุ</label>
                             <textarea class="form-control" name="remark" type="text" placeholder="หมายเหตุ"></textarea>
@@ -514,6 +727,81 @@
     </div>
 
 
+    {{-- จัดการหมวดหมู่ (ตาราง categorys) — data-bs-focus="false" กัน focus trap ตอน Swal เปิดทับ modal
+         Flow: แท็บ รายรับ/รายจ่าย → รายการหมวดของแท็บนั้น → แก้ไขในแถว (inline) / เพิ่มที่แถวล่างสุด (ประเภท = แท็บที่อยู่) --}}
+    <style>
+        /* แท็บที่ไม่ได้เลือก = พื้นจางสีประจำประเภท (ให้ดูออกว่าเป็นปุ่ม) / แท็บที่เลือก = พื้นทึบ */
+        #categoryModal .cat-tabs .nav-link { border-radius: 8px; font-weight: 500; transition: background .15s, color .15s; }
+        #categoryModal .cat-tabs .nav-link[data-type="1"] { background: rgba(40,199,111,.14); color: #28c76f; }
+        #categoryModal .cat-tabs .nav-link[data-type="2"] { background: rgba(234,84,85,.14); color: #ea5455; }
+        #categoryModal .cat-tabs .nav-link[data-type="1"]:hover { background: rgba(40,199,111,.24); }
+        #categoryModal .cat-tabs .nav-link[data-type="2"]:hover { background: rgba(234,84,85,.24); }
+        #categoryModal .cat-tabs .nav-link.active[data-type="1"] { background: #28c76f; color: #fff; }
+        #categoryModal .cat-tabs .nav-link.active[data-type="2"] { background: #ea5455; color: #fff; }
+        #categoryModal .cat-tabs .nav-link .badge { background: rgba(255,255,255,.85) !important; color: #4b465c !important; }
+        #categoryModal .cat-tabs .nav-link[data-type="1"]:not(.active) .badge { background: #28c76f !important; color: #fff !important; }
+        #categoryModal .cat-tabs .nav-link[data-type="2"]:not(.active) .badge { background: #ea5455 !important; color: #fff !important; }
+        #categoryModal .cat-list { border: 1px solid #ebe9f1; border-radius: 10px; overflow: hidden; }
+        #categoryModal .cat-item { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid #ebe9f1; min-height: 62px; }
+        #categoryModal .cat-item:last-child { border-bottom: 0; }
+        #categoryModal .cat-item:hover { background: #fafafb; }
+        #categoryModal .cat-item.editing { background: #fff8ec; }
+        #categoryModal .cat-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+        #categoryModal .cat-icon.t1 { background: rgba(40,199,111,.12); color: #28c76f; }
+        #categoryModal .cat-icon.t2 { background: rgba(234,84,85,.12); color: #ea5455; }
+        #categoryModal .cat-name { font-weight: 600; color: #4b465c; }
+        #categoryModal .cat-meta { font-size: 12.5px; color: #8b8a93; }
+        #categoryModal .cat-lock { font-size: 12px; color: #a8aaae; white-space: nowrap; }
+        #categoryModal .cat-add { background: #f8f8f9; }
+    </style>
+    <div class="modal fade modalHeadDecor" id="categoryModal" tabindex="-1" aria-hidden="true" data-bs-focus="false">
+        <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+            <div class="modal-content rounded-0">
+                <div class="modal-header rounded-0">
+                    <span class="modal-title">
+                        <span class="h5" style="color: white;">จัดการหมวดหมู่</span>
+                    </span>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted mb-3" style="font-size: 13.5px;">
+                        <i class="ti ti-info-circle"></i>
+                        หมวดหมู่ใช้จัดกลุ่มรายการรายรับ-รายจ่าย (ใช้ร่วมกันทุกสาขา) ·
+                        ตอนเพิ่มรายการ จะเห็นหมวดของประเภทนั้นอยู่ด้านบนของตัวเลือก
+                    </p>
+
+                    <ul class="nav nav-pills cat-tabs mb-3 gap-2" role="tablist">
+                        <li class="nav-item">
+                            <button type="button" class="nav-link active" data-type="1" onclick="switchCategoryTab(1)">
+                                <i class="ti ti-arrow-down-left me-1"></i> หมวดรายรับ <span class="badge rounded-pill bg-white text-dark ms-1" id="cat_count_1">0</span>
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button type="button" class="nav-link" data-type="2" onclick="switchCategoryTab(2)">
+                                <i class="ti ti-arrow-up-right me-1"></i> หมวดรายจ่าย <span class="badge rounded-pill bg-white text-dark ms-1" id="cat_count_2">0</span>
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="cat-list">
+                        <div id="category_rows">
+                            <div class="cat-item text-muted justify-content-center">กำลังโหลด...</div>
+                        </div>
+                        {{-- แถวเพิ่มหมวดใหม่ — ประเภทตามแท็บที่เลือกอยู่ --}}
+                        <form id="categoryAddForm" class="cat-item cat-add" autocomplete="off">
+                            <div class="cat-icon t1" id="cat_add_icon"><i class="ti ti-plus"></i></div>
+                            <input type="text" id="cat_add_name" class="form-control" maxlength="225" placeholder="ชื่อหมวดรายรับใหม่ เช่น ค่าเช่าที่จอดรถ" required>
+                            <button type="submit" class="btn btn-main text-nowrap"><i class="ti ti-plus me-1"></i> เพิ่มหมวด</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="modal-footer rounded-0 justify-content-center">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">ปิด</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!--set rent Modal -->
     <div class="modal fade modalHeadDecor" id="insurance" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
@@ -529,8 +817,62 @@
     <script>
         var page = "{{$page_url}}/datatable";
         var searchData = {};
+
+        // ช่วงเวลา: เลือก "เดือน" ก่อน แล้วจึงกำหนด "วันที่" ได้เฉพาะภายในเดือนนั้น
+        function ieSyncDateRange(resetDays) {
+            var m = $('#ie_filter_month').val();   // YYYY-MM
+            var $from = $('#ie_filter_from_date'), $to = $('#ie_filter_to_date');
+            if (!m) {
+                $from.val('');
+                $to.val('');
+                $('#ie_filter_from_date_view, #ie_filter_to_date_view').val('')
+                    .datepicker('setStartDate', null).datepicker('setEndDate', null);
+                return;
+            }
+            var parts = m.split('-');
+            var lastDayNum = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10), 0).getDate();
+            var first = m + '-01';
+            var last  = m + '-' + (lastDayNum < 10 ? '0' : '') + lastDayNum;
+
+            if (resetDays || !$from.val() || $from.val() < first || $from.val() > last) $from.val(first);
+            if (resetDays || !$to.val()   || $to.val()   < first || $to.val()   > last) $to.val(last);
+            if ($to.val() < $from.val()) $to.val($from.val());
+
+            // ช่องที่ผู้ใช้เห็น (datepicker วว/ดด/ปปปป) — เลือกได้เฉพาะวันในเดือนที่เลือก
+            var firstDate = ieYmdToDate(first), lastDate = ieYmdToDate(last);
+            $('#ie_filter_from_date_view, #ie_filter_to_date_view').each(function () {
+                $(this).datepicker('setStartDate', firstDate).datepicker('setEndDate', lastDate);
+            });
+            $('#ie_filter_from_date_view').datepicker('update', ieYmdToDate($from.val()));
+            $('#ie_filter_to_date_view').datepicker('update', ieYmdToDate($to.val()));
+        }
+        function ieYmdToDate(ymd) { // 'YYYY-MM-DD' → Date (เวลาท้องถิ่น ไม่เลื่อนวันจาก timezone)
+            var p = ymd.split('-');
+            return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+        }
+        function ieDateToYmd(d) {
+            return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+        }
+        $('#ie_filter_from_date_view, #ie_filter_to_date_view').datepicker({
+            format: 'dd/mm/yyyy',
+            autoclose: true,
+            todayHighlight: true,
+            maxViewMode: 0 // เลือกได้แค่วันในเดือนที่กำหนด (เปลี่ยนเดือนที่ช่อง "เดือน")
+        }).on('changeDate', function (e) {
+            if (!e.date) return;
+            var target = this.id === 'ie_filter_from_date_view' ? '#ie_filter_from_date' : '#ie_filter_to_date';
+            $(target).val(ieDateToYmd(e.date));
+            ieSyncDateRange(false);
+            loadData("{{$page_url}}/datatable");
+        });
+        ieSyncDateRange(true);
+        $('#ie_filter_month').on('change', function () {
+            ieSyncDateRange(true);
+            loadData("{{$page_url}}/datatable");
+        });
+
         loadData(page);
-        
+
         function loadData(pages){
             
             $('.p_search').each(function() {
@@ -563,17 +905,19 @@
                 }
             });
         }
-        get_room_rental("0")
+        // เลือกห้องในฟอร์ม "เพิ่มรายรับ" → เติมข้อมูลผู้เช่าปัจจุบันของห้องลงหัวใบเสร็จ (0 = Office / ห้องว่าง → ล้างช่อง)
         function get_room_rental(id){
+            var fill = function (r, addr) {
+                $("#renter_name").val(r ? r.name : '');
+                $("#renter_address").val(addr || '');
+                $("#renter_phone").val(r ? (r.phone || '') : '');
+                $("#renter_id_card_number").val(r ? (r.id_card_number || '') : '');
+            };
+            if (!id || id === '0') return fill(null);
             $.ajax({
                 type: "GET",
-                url: "room/get-room-rental-move-out/"+id,
-                success: function(data) {
-                    $("#renter_name").val(data.renter.prefix+' '+data.renter.name+' '+data.renter.surname)
-                    $("#renter_address").val(data.renter_address)
-                    $("#renter_phone").val(data.renter.phone)
-                    $("#renter_id_card_number").val(data.renter.id_card_number)
-                }
+                url: "room/get-room-current-renter/"+id,
+                success: function(data) { fill(data.renter, data.renter_address); }
             });
         }
 
@@ -581,6 +925,7 @@
             $.ajax({
                 type: "GET",
                 url: "{{ $page_url }}/summary",
+                data: searchData, // ฟิลเตอร์ชุดเดียวกับตาราง (loadData เก็บไว้ก่อนเรียก summary)
                 success: function(data) {
                     $("#summary").html(data);
                 }
@@ -594,11 +939,37 @@
                 this.reportValidity();
                 return console.log('ฟอร์มไม่ถูกต้อง');
             }
+            if (!expSplitValidate()) return; // แยกจ่าย 2 ใบ → ตรวจยอดใบที่ 1
             var formData = new FormData(this);
-            // return alert(123);
+            // กล่องสรุป: ยอด + ช่องทางการชำระเงิน (แบบเดียวกับรายรับ)
+            var expRow = function (label, val, extra, sub) {
+                return '<tr' + (extra || '') + '><td style="padding:4px 0;vertical-align:top;">' + label
+                     + (sub ? '<div style="font-size:0.9em;color:#343a40;font-weight:500;">ช่องทาง: ' + sub + '</div>' : '') + '</td>'
+                     + '<td style="padding:4px 0 4px 12px;text-align:right;white-space:nowrap;vertical-align:top;">' + val + ' บาท</td></tr>';
+            };
+            var expChName = function ($radio, $bank) {
+                var name = $.trim($('label[for="' + $radio.attr('id') + '"]').text()) || '-';
+                if ($radio.val() === '2' && $bank.length) name += ' (' + $.trim($bank.find('option:selected').text()) + ')';
+                return $('<div>').text(name).html();
+            };
+            var expCh1 = expChName($('#insert_expenses input[name="payment_channel"]:checked'), $('#expense_ref_bank_id'));
+            var expTot = expSplitTotal();
+            var expRows;
+            if (expSplitActive()) {
+                var expA1 = parseFloat($('#exp_split_amount_1').val()) || 0;
+                var expCh2 = expChName($('#insert_expenses .exp_payment_channel_2:checked'), $('#expense_ref_bank_id_2'));
+                expRows = '<div style="font-weight:600;margin-bottom:6px;">แยกจ่าย 2 ใบ</div><table style="width:100%;font-size:0.95em;">'
+                    + expRow('ใบที่ 1', incSplitFmt(expA1), '', expCh1) + expRow('ใบที่ 2', incSplitFmt(expTot - expA1), '', expCh2)
+                    + expRow('<b>รวม</b>', '<b>' + incSplitFmt(expTot) + '</b>', ' style="border-top:1px solid #dee2e6;"');
+            } else {
+                expRows = '<table style="width:100%;font-size:0.95em;">'
+                    + expRow('<b>จำนวนเงิน</b>', '<b>' + incSplitFmt(expTot) + '</b>', '', expCh1);
+            }
+            var expSummary = '<div style="margin:14px auto 0;max-width:340px;border:1px solid #e3e6ea;border-radius:8px;padding:10px 16px;text-align:left;background:#f8f9fa;">'
+                + expRows + '</table></div>';
             Swal.fire({
                 title: 'ยืนยันการดำเนินการ?',
-                text: 'คุณต้องการเพิ่มรายจ่ายหรือไม่?',
+                html: 'คุณต้องการเพิ่มรายจ่ายหรือไม่?' + expSummary,
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
@@ -619,9 +990,13 @@
                         success: function(response) {
                             if(response == true){
                                 $('#insert_expenses')[0].reset();
+                                togglePaymentChannel('expense', '#insert_expenses'); // reset() ไม่ยิง change → คืนช่องโอนเงิน/สลิปให้ตรงกับ เงินสด
+                                expSplitSyncMode(); // reset() คืนเป็น "จ่ายใบเดียว" → ซ่อนกล่องใบที่ 2
+                                $('#preview_expense_evidence').hide();
                                 Swal.fire('เพิ่มรายจ่ายเรียบร้อยแล้ว', '', 'success');
                                 $('#expenses').modal('hide');
                                 loadData(page);
+                                loadCategories(); // หมวดที่พิมพ์เพิ่มใหม่ → เข้า dropdown ทุกตัว (ฟิลเตอร์/ฟอร์ม)
                             }
                         },
                         error: function (xhr) {
@@ -654,11 +1029,36 @@
                 this.reportValidity();
                 return console.log('ฟอร์มไม่ถูกต้อง');
             }
+            if (!incSplitValidate()) return; // แยกชำระ 2 ใบ → ตรวจยอดใบที่ 1
             var formData = new FormData(this);
+            var incSplitText = '';
+            if (incSplitActive()) {
+                var incA1 = parseFloat($('#inc_split_amount_1').val()) || 0;
+                var incTot = incSplitTotal();
+                var incRow = function (label, val, extra, sub) {
+                    return '<tr' + (extra || '') + '><td style="padding:4px 0;vertical-align:top;">' + label
+                         + (sub ? '<div style="font-size:0.9em;color:#343a40;font-weight:500;">ช่องทาง: ' + sub + '</div>' : '') + '</td>'
+                         + '<td style="padding:4px 0 4px 12px;text-align:right;white-space:nowrap;vertical-align:top;">' + val + ' บาท</td></tr>';
+                };
+                // ชื่อช่องทาง (+ บัญชีธนาคาร ถ้าโอนเงิน) จาก radio ที่เลือก
+                var incChName = function ($radio, $bank) {
+                    var name = $.trim($('label[for="' + $radio.attr('id') + '"]').text()) || '-';
+                    if ($radio.val() === '2' && $bank.length) name += ' (' + $.trim($bank.find('option:selected').text()) + ')';
+                    return $('<div>').text(name).html();
+                };
+                var incCh1 = incChName($('#insert_income input[name="payment_channel"]:checked'), $('#income_ref_bank_id'));
+                var incCh2 = incChName($('#insert_income .inc_payment_channel_2:checked'), $('#income_ref_bank_id_2'));
+                incSplitText = '<div style="margin:14px auto 0;max-width:340px;border:1px solid #e3e6ea;border-radius:8px;padding:10px 16px;text-align:left;background:#f8f9fa;">'
+                    + '<div style="font-weight:600;margin-bottom:6px;">แยกชำระ 2 ใบ</div>'
+                    + '<table style="width:100%;font-size:0.95em;">'
+                    + incRow('ใบที่ 1', incSplitFmt(incA1), '', incCh1) + incRow('ใบที่ 2', incSplitFmt(incTot - incA1), '', incCh2)
+                    + incRow('<b>รวม</b>', '<b>' + incSplitFmt(incTot) + '</b>', ' style="border-top:1px solid #dee2e6;"')
+                    + '</table></div>';
+            }
             // return alert(123);
             Swal.fire({
                 title: 'ยืนยันการดำเนินการ?',
-                text: 'คุณต้องการเพิ่มรายจ่ายหรือไม่?',
+                html: 'คุณต้องการเพิ่มรายรับหรือไม่?' + incSplitText,
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
@@ -679,9 +1079,13 @@
                         success: function(response) {
                             if(response == true){
                                 $('#insert_income')[0].reset();
+                                togglePaymentChannel('income', '#insert_income'); // reset() ไม่ยิง change → คืนช่องโอนเงิน/สลิปให้ตรงกับ เงินสด
+                                incSplitSyncMode(); // reset() คืนเป็น "ชำระใบเดียว" → ซ่อนกล่องใบเสร็จที่ 2
+                                $('#preview_income_evidence').hide();
                                 Swal.fire('เพิ่มรายรับเรียบร้อยแล้ว', '', 'success');
                                 $('#income').modal('hide');
                                 loadData(page);
+                                loadCategories(); // หมวดที่พิมพ์เพิ่มใหม่ → เข้า dropdown ทุกตัว (ฟิลเตอร์/ฟอร์ม)
                             }
                         },
                         error: function (xhr) {
@@ -728,6 +1132,142 @@
         });
         $('#selectRoom').select2();
         $('#selectRoomIncome').select2();
+        // หมวดหมู่ในฟอร์มเพิ่มรายจ่าย/รายรับ — พิมพ์ชื่อที่ยังไม่มี → "+ เพิ่มหมวดใหม่" (แบบ Horga)
+        //   ค่าที่ส่งไป = "new:<ชื่อ>" → IncomeExpensesController::store สร้างหมวดตามประเภทของฟอร์ม แล้วใช้ id นั้น
+        function initCategoryTagSelect(sel) {
+            var $sel = $(sel);
+            $sel.select2({
+                tags: true,
+                dropdownParent: $sel.parent(),
+                placeholder: 'เลือก หรือพิมพ์ชื่อหมวดใหม่',
+                language: { noResults: function () { return 'พิมพ์ชื่อหมวดใหม่ได้เลย'; } },
+                createTag: function (params) {
+                    var term = $.trim(params.term);
+                    if (!term) return null;
+                    var exists = $sel.find('option').filter(function () {
+                        return $.trim($(this).text()).toLowerCase() === term.toLowerCase();
+                    }).length;
+                    if (exists) return null; // มีชื่อนี้แล้ว → ให้เลือกตัวเดิม ไม่สร้างซ้ำ
+                    return { id: 'new:' + term, text: term, newTag: true };
+                },
+                templateResult: function (d) {
+                    if (!d.newTag) return d.text;
+                    return $('<span>').append($('<i class="ti ti-plus me-1"></i>'), document.createTextNode('เพิ่มหมวดใหม่ "' + d.text + '"'));
+                },
+                insertTag: function (data, tag) { data.unshift(tag); } // ตัวเลือก "เพิ่มหมวดใหม่" ขึ้นบนสุด
+            });
+        }
+        initCategoryTagSelect('#select2IE1');           // หมวดหมู่ (เพิ่มรายจ่าย)
+        initCategoryTagSelect('#selectCategoryIncome'); // หมวดหมู่ (เพิ่มรายรับ)
+        $('#select2IERoom').select2(); // ฟิลเตอร์ค้นหาตามเลขห้อง (ห้องเยอะ ต้องพิมพ์ค้นได้)
+
+        // ช่องทางการชำระเงิน (รายรับ / รายจ่าย): โอนเงิน = แสดงบัญชี + สลิป, บัตรเครดิต = ย้ายช่องสลิปไปไว้ใต้ตัวเลือกบัตรเครดิต
+        function togglePaymentChannel(prefix, form) {
+            var ch = $(form).find('input[name="payment_channel"]:checked').val();
+            $('#' + prefix + 'TransferBox').toggle(ch === '2');
+            // บัตรเครดิต(3) / Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายกล่องแนบสลิปไปไว้ใต้ตัวเลือกที่เลือก
+            if (ch === '3' || ch === '4' || ch === '5' || ch === '6') {
+                $('#' + prefix + 'SlipCredit').insertAfter($(form).find('input[name="payment_channel"]:checked').closest('div')).append($('#' + prefix + 'SlipBox')).show();
+            } else {
+                $('#' + prefix + 'TransferBox').append($('#' + prefix + 'SlipBox'));
+                $('#' + prefix + 'SlipCredit').hide();
+            }
+        }
+        $('#insert_expenses').on('change', 'input[name="payment_channel"]', function () { togglePaymentChannel('expense', '#insert_expenses'); });
+        $('#insert_income').on('change', 'input[name="payment_channel"]', function () { togglePaymentChannel('income', '#insert_income'); });
+
+        // ===== รายรับ: แยกชำระ 2 ใบ (จ่ายพร้อมกัน) =====
+        function incSplitActive() { return $('.inc-split-mode:checked').val() === 'split'; }
+        function incSplitFmt(n) { return Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }); }
+        // ยอดรวมของตารางรายการชำระเงิน (รายการ − ส่วนลด) — สูตรเดียวกับ calculatePrice / server
+        function incSplitTotal() {
+            var total = 0;
+            $('#insert_income .insert_calculate').each(function () {
+                var v = parseFloat(String(this.value).replace(/,/g, ''));
+                if (isNaN(v)) return;
+                total += $(this).hasClass('discount_price') ? -v : v;
+            });
+            return Math.round(total * 100) / 100;
+        }
+        function incSplitSync() {
+            var total = incSplitTotal(), a1 = $('#inc_split_amount_1').val();
+            $('.inc-split-total').text(incSplitFmt(total));
+            $('#inc_split_amount_2').text(a1 === '' ? '-' : incSplitFmt(total - (parseFloat(a1) || 0)));
+        }
+        function incSplitSyncChannel2() {
+            var on = incSplitActive(), ch = $('.inc_payment_channel_2:checked').val();
+            $('#incPay2Detail').toggle(on && ['2', '3', '4', '5', '6'].indexOf(ch) !== -1);
+            $('#incPay2BankBox').toggle(ch === '2');
+            $('#income_ref_bank_id_2').prop('disabled', !(on && ch === '2'));
+            $('#income_evidence_2').prop('disabled', !(on && ch !== '1'));
+        }
+        function incSplitSyncMode() {
+            var on = incSplitActive();
+            $('#inc_split_pay').val(on ? 1 : 0);
+            $('#incPay2, .inc-split-only').toggle(on);
+            // แยกชำระ → กล่องใบเสร็จที่ 1 / 2 วางข้างกัน ; ชำระใบเดียว → หน้าตาเดิม
+            $('#incPayCol1').toggleClass('col-12', !on).toggleClass('col-md-6', on);
+            $('#incPayCard1').toggleClass('is-split', on);
+            $('#inc_split_amount_1').prop('disabled', !on).prop('required', on);
+            $('.inc_payment_channel_2').prop('disabled', !on);
+            incSplitSync();
+            incSplitSyncChannel2();
+        }
+        $('#insert_income').on('change', '.inc-split-mode', incSplitSyncMode);
+        $('#insert_income').on('change', '.inc_payment_channel_2', incSplitSyncChannel2);
+        $('#insert_income').on('input', '#inc_split_amount_1, .insert_calculate', incSplitSync);
+        $('#insert_income').on('click', '.remove-row', function () { setTimeout(incSplitSync, 0); });
+        function incSplitValidate() {
+            if (!incSplitActive()) return true;
+            var total = incSplitTotal(), a1 = parseFloat($('#inc_split_amount_1').val());
+            if (total <= 0) { Swal.fire('ยอดรวมต้องมากกว่า 0', 'กรุณากรอกรายการชำระเงินก่อนแยกชำระ', 'warning'); return false; }
+            if (isNaN(a1) || a1 <= 0 || a1 >= total) { Swal.fire('ยอดแยกชำระไม่ถูกต้อง', 'ยอดใบเสร็จที่ 1 ต้องมากกว่า 0 และน้อยกว่ายอดรวม ' + incSplitFmt(total) + ' บาท', 'warning'); return false; }
+            return true;
+        }
+        incSplitSyncMode();
+
+        // ===== รายจ่าย: แยกจ่าย 2 ใบ (จ่ายพร้อมกัน) — ยอดรวม = ช่อง "จำนวนเงิน" =====
+        function expSplitActive() { return $('.exp-split-mode:checked').val() === 'split'; }
+        function expSplitTotal() {
+            var v = parseFloat(String($('#insert_expenses input[name="amount"]').val() || '').replace(/,/g, ''));
+            return isNaN(v) ? 0 : Math.round(v * 100) / 100;
+        }
+        function expSplitSync() {
+            var total = expSplitTotal(), a1 = $('#exp_split_amount_1').val();
+            $('.exp-split-total').text(incSplitFmt(total));
+            $('#exp_split_amount_2').text(a1 === '' ? '-' : incSplitFmt(total - (parseFloat(a1) || 0)));
+        }
+        function expSplitSyncChannel2() {
+            var on = expSplitActive(), ch = $('.exp_payment_channel_2:checked').val();
+            $('#expPay2Detail').toggle(on && ['2', '3', '4', '5', '6'].indexOf(ch) !== -1);
+            $('#expPay2BankBox').toggle(ch === '2');
+            $('#expense_ref_bank_id_2').prop('disabled', !(on && ch === '2'));
+            $('#expense_evidence_2').prop('disabled', !(on && ch !== '1'));
+        }
+        function expSplitSyncMode() {
+            var on = expSplitActive();
+            $('#exp_split_pay').val(on ? 1 : 0);
+            $('#expPay2, .exp-split-only').toggle(on);
+            $('#expPayCol1').toggleClass('col-12', !on).toggleClass('col-md-6', on);
+            $('#expPayCard1').toggleClass('is-split', on);
+            $('#exp_split_amount_1').prop('disabled', !on).prop('required', on);
+            $('.exp_payment_channel_2').prop('disabled', !on);
+            expSplitSync();
+            expSplitSyncChannel2();
+        }
+        $('#insert_expenses').on('change', '.exp-split-mode', expSplitSyncMode);
+        $('#insert_expenses').on('change', '.exp_payment_channel_2', expSplitSyncChannel2);
+        $('#insert_expenses').on('input', '#exp_split_amount_1, input[name="amount"]', expSplitSync);
+        function expSplitValidate() {
+            if (!expSplitActive()) return true;
+            var total = expSplitTotal(), a1 = parseFloat($('#exp_split_amount_1').val());
+            if (total <= 0) { Swal.fire('จำนวนเงินต้องมากกว่า 0', 'กรุณากรอกจำนวนเงินก่อนแยกจ่าย', 'warning'); return false; }
+            if (isNaN(a1) || a1 <= 0 || a1 >= total) { Swal.fire('ยอดแยกจ่ายไม่ถูกต้อง', 'ยอดใบที่ 1 ต้องมากกว่า 0 และน้อยกว่าจำนวนเงิน ' + incSplitFmt(total) + ' บาท', 'warning'); return false; }
+            return true;
+        }
+        expSplitSyncMode();
+        document.getElementById('expense_evidence').addEventListener('change', function () { previewImage(this, 'preview_expense_evidence'); });
+        document.getElementById('income_evidence').addEventListener('change', function () { previewImage(this, 'preview_income_evidence'); });
         
         document.getElementById('add_discount').addEventListener('click', function() {
             const tableBody = document.querySelector('#discount-table tbody');
@@ -823,6 +1363,276 @@
             // เปิดลิงก์พร้อม query string ในแท็บใหม่
             window.open('{{$page_url}}/export/excel?' + queryString, '_blank');
         }
+        // พิมพ์ใบเสร็จของรายการเดียว (id = id ของแถวรายรับ-รายจ่าย ไม่ใช่ id ใบเสร็จ)
+        function printPdfReceipt(id) {
+            $.ajax({
+                url: '/pdf/income-expenses/receipt/' + id,
+                type: 'GET',
+                success: function(html) {
+                    const iframe = document.getElementById('print-iframe');
+                    const doc = iframe.contentWindow.document;
+                    doc.open();
+                    doc.write(html);
+                    doc.close();
+                    iframe.onload = function () {
+                        iframe.contentWindow.focus();
+                        iframe.contentWindow.print();
+                    };
+                },
+                error: function(xhr) {
+                    Swal.fire('ไม่สามารถพิมพ์ใบเสร็จได้', '', 'error');
+                    console.error(xhr.responseText);
+                }
+            });
+        }
+
+        function cancelReceipt(id) {
+            Swal.fire({
+                title: 'ยืนยันการดำเนินการ?',
+                text: 'คุณต้องการ ยกเลิก ใบเสร็จ หรือไม่?',
+                icon: 'warning',
+                input: 'textarea',
+                inputLabel: 'เหตุผลการยกเลิก',
+                inputPlaceholder: 'กรอกเหตุผลการยกเลิก...',
+                showCancelButton: true,
+                confirmButtonText: 'ตกลง',
+                cancelButtonText: 'ยกเลิก',
+                focusConfirm: false
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    $.ajax({
+                        type: "POST",
+                        url: "{{ $page_url }}/cancel-receipt/" + id,
+                        data: {
+                            _token: "{{ csrf_token() }}",
+                            remark: result.value
+                        },
+                        success: function(response) {
+                            if(response == true){
+                                Swal.fire('ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', '', 'success');
+                                loadData(page);
+                                summary();
+                            }else{
+                                Swal.fire('ไม่สามารถยกเลิกใบเสร็จได้', '', 'error');
+                            }
+                        },
+                        error: function (xhr) {
+                            const message = xhr.responseJSON && xhr.responseJSON.message
+                                ? xhr.responseJSON.message
+                                : 'เกิดข้อผิดพลาด';
+                            Swal.fire(message, '', 'error');
+                            console.error('เกิดข้อผิดพลาด:', xhr);
+                        }
+                    });
+                }
+            });
+        }
+
+        // ===================== จัดการหมวดหมู่ =====================
+        // Flow: เลือกแท็บ รายรับ/รายจ่าย → แก้ไขชื่อในแถว (กดดินสอ → ช่องกรอก + บันทึก/ยกเลิก) / เพิ่มที่แถวล่าง (ประเภท = แท็บ)
+        var categoryCache = [];
+        var categoryTab = 1;
+        var categoryEditingId = null;
+        var CAT_TYPE_NAME = { 1: 'รายรับ', 2: 'รายจ่าย' };
+
+        function escHtml(s) { return $('<div>').text(s == null ? '' : s).html(); }
+        function catToast(title, icon) {
+            Swal.fire({ toast: true, position: 'top-end', icon: icon || 'success', title: title, timer: 1600, showConfirmButton: false });
+        }
+
+        function loadCategories(cb) {
+            $.get('{{ $page_url }}/category', function (rows) {
+                categoryCache = rows;
+                renderCategoryList();
+                refreshCategorySelects(rows);
+                if (cb) cb();
+            });
+        }
+
+        function switchCategoryTab(type) {
+            categoryTab = type;
+            categoryEditingId = null;
+            $('#categoryModal .cat-tabs .nav-link').removeClass('active')
+                .filter('[data-type="' + type + '"]').addClass('active');
+            $('#cat_add_icon').removeClass('t1 t2').addClass('t' + type);
+            $('#cat_add_name').val('').attr('placeholder', type == 2
+                ? 'ชื่อหมวดรายจ่ายใหม่ เช่น ค่าซ่อมบำรุง'
+                : 'ชื่อหมวดรายรับใหม่ เช่น ค่าเช่าที่จอดรถ');
+            renderCategoryList();
+        }
+
+        // เหตุผลที่ลบไม่ได้ (แสดงเป็นข้อความแทนปุ่มลบ)
+        function categoryLockReason(c) {
+            if (c.is_system) return 'หมวดของระบบ';
+            if (c.used > 0) return 'มีรายการใช้อยู่';
+            return '';
+        }
+
+        function renderCategoryList() {
+            $('#cat_count_1').text(categoryCache.filter(function (c) { return c.type != 2; }).length);
+            $('#cat_count_2').text(categoryCache.filter(function (c) { return c.type == 2; }).length);
+
+            var rows = categoryCache.filter(function (c) { return (c.type == 2 ? 2 : 1) == categoryTab; });
+            if (!rows.length) {
+                $('#category_rows').html('<div class="cat-item text-muted justify-content-center">ยังไม่มีหมวด' + CAT_TYPE_NAME[categoryTab] + ' — เพิ่มได้ที่ช่องด้านล่าง</div>');
+                return;
+            }
+
+            var html = '';
+            $.each(rows, function (i, c) {
+                var icon = '<div class="cat-icon t' + categoryTab + '"><i class="ti ti-tag"></i></div>';
+                var meta = c.used > 0 ? 'ใช้ใน ' + Number(c.used).toLocaleString() + ' รายการ' : 'ยังไม่มีรายการใช้';
+
+                if (categoryEditingId == c.id) {
+                    // โหมดแก้ไขในแถว
+                    html += '<form class="cat-item editing" onsubmit="saveCategoryEdit(event, ' + c.id + ')">'
+                        + icon
+                        + '<div class="flex-grow-1">'
+                        +   '<input type="text" class="form-control" id="cat_edit_name" maxlength="225" value="' + escHtml(c.name) + '" required>'
+                        +   '<div class="mt-2 d-flex align-items-center gap-2 cat-meta">'
+                        +     '<span>ประเภท:</span>'
+                        +     '<select class="form-select form-select-sm" id="cat_edit_type" style="width:auto;">'
+                        +       '<option value="1"' + (categoryTab == 1 ? ' selected' : '') + '>รายรับ</option>'
+                        +       '<option value="2"' + (categoryTab == 2 ? ' selected' : '') + '>รายจ่าย</option>'
+                        +     '</select>'
+                        +   '</div>'
+                        + '</div>'
+                        + '<button type="submit" class="btn btn-sm btn-main text-nowrap"><i class="ti ti-check me-1"></i>บันทึก</button>'
+                        + '<button type="button" class="btn btn-sm btn-label-secondary text-nowrap" onclick="cancelCategoryEdit()">ยกเลิก</button>'
+                        + '</form>';
+                    return;
+                }
+
+                var lock = categoryLockReason(c);
+                html += '<div class="cat-item">'
+                    + icon
+                    + '<div class="flex-grow-1">'
+                    +   '<div class="cat-name">' + escHtml(c.name)
+                    +     (c.is_system ? ' <span class="badge bg-label-secondary ms-1" style="font-size:11px;">ระบบ</span>' : '')
+                    +   '</div>'
+                    +   '<div class="cat-meta">' + meta + '</div>'
+                    + '</div>'
+                    + '<button type="button" class="btn btn-sm btn-label-warning text-nowrap" onclick="editCategory(' + c.id + ')"><i class="ti ti-pencil me-1"></i>แก้ไข</button>'
+                    + (lock
+                        ? '<span class="cat-lock" title="ลบไม่ได้"><i class="ti ti-lock"></i> ลบไม่ได้ · ' + lock + '</span>'
+                        : '<button type="button" class="btn btn-sm btn-label-danger text-nowrap" onclick="deleteCategory(' + c.id + ')"><i class="ti ti-trash me-1"></i>ลบ</button>')
+                    + '</div>';
+            });
+            $('#category_rows').html(html);
+            if (categoryEditingId) $('#cat_edit_name').trigger('focus').select();
+        }
+
+        function editCategory(id) { categoryEditingId = id; renderCategoryList(); }
+        function cancelCategoryEdit() { categoryEditingId = null; renderCategoryList(); }
+
+        // อัปเดต dropdown หมวดหมู่บนหน้า (ฟิลเตอร์ + ฟอร์มเพิ่มรายรับ/รายจ่าย) โดยคงค่าที่เลือกไว้
+        //   จัดกลุ่มเป็น optgroup ตามประเภท — ฟอร์มรายรับเอาหมวดรายรับขึ้นก่อน, ฟอร์มรายจ่ายเอาหมวดรายจ่ายขึ้นก่อน
+        function refreshCategorySelects(rows) {
+            function group(type) {
+                var list = rows.filter(function (c) { return (c.type == 2 ? 2 : 1) == type; });
+                if (!list.length) return '';
+                return '<optgroup label="หมวด' + CAT_TYPE_NAME[type] + '">'
+                    + list.map(function (c) { return '<option value="' + c.id + '">' + escHtml(c.name) + '</option>'; }).join('')
+                    + '</optgroup>';
+            }
+            [
+                ['#select2IEC2', true, [1, 2]],           // ฟิลเตอร์
+                ['#selectCategoryIncome', false, [1, 2]], // ฟอร์มเพิ่มรายรับ
+                ['#select2IE1', false, [2, 1]]            // ฟอร์มเพิ่มรายจ่าย
+            ].forEach(function (cfg) {
+                var $sel = $(cfg[0]);
+                if (!$sel.length) return;
+                var current = $sel.val();
+                var opts = cfg[1] ? '<option value="all">หมวดหมู่ทั้งหมด</option>' : '';
+                cfg[2].forEach(function (t) { opts += group(t); });
+                $sel.html(opts);
+                if (current && $sel.find('option[value="' + current + '"]').length) {
+                    $sel.val(current);
+                } else if (!cfg[1]) {
+                    var def = rows.find(function (c) { return c.name == 'ค่าบริการพิเศษ'; });
+                    if (def) $sel.val(def.id);
+                }
+                $sel.trigger('change.select2'); // อัปเดตการแสดงผล select2 โดยไม่ยิง onchange (ไม่ reload ตาราง)
+            });
+        }
+
+        function categoryError(xhr) {
+            var msg = 'เกิดข้อผิดพลาด';
+            if (xhr.responseJSON) {
+                if (xhr.responseJSON.errors) {
+                    msg = Object.values(xhr.responseJSON.errors).map(function (v) { return v[0]; }).join('<br>');
+                } else if (xhr.responseJSON.message) {
+                    msg = xhr.responseJSON.message;
+                }
+            }
+            Swal.fire({ title: 'ไม่สำเร็จ', html: msg, icon: 'error' });
+        }
+
+        function postCategory(data, done) {
+            data._token = '{{ csrf_token() }}';
+            $.ajax({ type: 'POST', url: '{{ $page_url }}/category', data: data, success: done, error: categoryError });
+        }
+
+        $('#categoryAddForm').on('submit', function (e) {
+            e.preventDefault();
+            var name = $.trim($('#cat_add_name').val());
+            if (!name) { $('#cat_add_name').trigger('focus'); return; }
+            postCategory({ name: name, type: categoryTab }, function () {
+                $('#cat_add_name').val('');
+                loadCategories();
+                catToast('เพิ่มหมวด' + CAT_TYPE_NAME[categoryTab] + ' "' + name + '" แล้ว');
+            });
+        });
+
+        function saveCategoryEdit(e, id) {
+            e.preventDefault();
+            var name = $.trim($('#cat_edit_name').val());
+            var type = parseInt($('#cat_edit_type').val(), 10);
+            if (!name) { $('#cat_edit_name').trigger('focus'); return; }
+            postCategory({ id: id, name: name, type: type }, function () {
+                categoryEditingId = null;
+                loadCategories(function () {
+                    if (type != categoryTab) {
+                        switchCategoryTab(type); // ย้ายประเภท → พาไปแท็บใหม่ให้เห็นว่าย้ายไปแล้ว
+                        catToast('ย้าย "' + name + '" ไปหมวด' + CAT_TYPE_NAME[type] + 'แล้ว');
+                    } else {
+                        catToast('บันทึกแล้ว');
+                    }
+                });
+                loadData(page); // ชื่อหมวดในตารางรายรับ-รายจ่ายเปลี่ยนตาม
+            });
+        }
+
+        function deleteCategory(id) {
+            var c = categoryCache.find(function (x) { return x.id == id; });
+            Swal.fire({
+                title: 'ลบหมวดหมู่?',
+                html: 'ต้องการลบหมวด <b>' + escHtml(c ? c.name : '') + '</b> หรือไม่?',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'ลบ',
+                cancelButtonText: 'ยกเลิก'
+            }).then(function (result) {
+                if (!result.isConfirmed) return;
+                $.ajax({
+                    type: 'POST',
+                    url: '{{ $page_url }}/category/delete/' + id,
+                    data: { _token: '{{ csrf_token() }}' },
+                    success: function () {
+                        loadCategories();
+                        catToast('ลบหมวดหมู่แล้ว');
+                    },
+                    error: categoryError
+                });
+            });
+        }
+
+        $('#categoryModal').on('show.bs.modal', function () {
+            switchCategoryTab(1);
+            loadCategories();
+        });
+        loadCategories(); // จัดกลุ่ม dropdown หมวดหมู่ตามประเภทตั้งแต่โหลดหน้า
+
         function printPdfBill() {
 
             $('.p_search').each(function () {

@@ -19,9 +19,7 @@
         </span>
         <span class="ms-2" style="border: 1px solid #69c2c1;padding: 7px 12px;border-radius: 5px;font-size: smaller;">{{ $invoice->invoice_number }}</span>
     </span>
-    <span class="badge bg-label-{{ $invoice->status->color }} m-auto" text-capitalized="" style="font-size: unset;" >
-        <span class="ti-md ti {{ $invoice->status->icon }} me-2"></span>{{ $invoice->status->name }}
-    </span>
+    {{-- สถานะบิลย้ายไปแสดงในกล่องหัวบิล --}}
     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 </div>
 
@@ -36,6 +34,10 @@
     <input name="amount" class="total-price" type="hidden">
 
     <input type="hidden" name="id" value="{{$invoice->id}}">
+    @if (!$permission_bill_edit)
+        {{-- ธงบอกว่าฟอร์มอยู่ในโหมดจัดการรายการได้ (เพิ่ม/แก้ไข/ลบ) ใช้กันการลบรายการพลาดฝั่งเซิร์ฟเวอร์ --}}
+        <input type="hidden" name="manage_items" value="1">
+    @endif
     <div class="modal-body pb-1">
         {{-- ////////////////////////////////////////////////// --}}
         
@@ -70,11 +72,9 @@
               
                 <div class="mb-3" style="border: 1px solid #dbdade;padding: 15px 2px;">
                     <div class="d-flex">
-                        <div class="flex-grow-1 ms-3">
-                        <b class="text-black">รายละเอียดหัวบิล</b> <br>
-                            {{ $invoice->room_for_rent->renter->prefix.' '.$invoice->room_for_rent->renter->name.' '.$invoice->room_for_rent->renter->surname }} <br>
-                            เลขประจำตัวผู้เสียภาษี {{ $invoice->room_for_rent->renter->id_card_number }} <br>
-                            โทร {{ $invoice->room_for_rent->renter->phone }}
+                        <div class="flex-grow-1 ms-3 me-3">
+                        {{-- สถานะบิลอยู่เหนือปุ่มแก้ไขหัวบิล --}}
+                        @include('partials.bill-head', ['doc' => $invoice, 'statusInvoice' => $invoice])
                         </div>
                     </div>
                 </div>
@@ -82,31 +82,47 @@
                     <thead>
                         <tr>
                             <th>รายการ</th>
-                            <th>จำนวนเงิน (บาท)</th>
+                            <th class="text-end">จำนวนเงิน (บาท)</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach ($invoice->payment_list as $key => $payment_list_item)
+                            @if ($payment_list_item->new_list_from_incomplate == 1 && !$permission_bill_edit)
+                                {{-- รายการที่เพิ่มจากบิลไม่สมบูรณ์ — แก้ไข / ลบ ได้ ก่อนคอนเฟิร์มบิล --}}
+                                <tr style="background-color: {{ $payment_list_item->discount == 1 ? 'rgb(252 228 228)' : 'rgb(255 240 225)' }};">
+                                    <td>
+                                        <input type="hidden" name="existing_list[id][]" value="{{ $payment_list_item->id }}">
+                                        <input name="existing_list[title][]" type="text" class="form-control" value="{{ $payment_list_item->title }}" placeholder="{{ $payment_list_item->discount == 1 ? 'หัวข้อส่วนลด' : 'หัวข้อรายการ' }}" required />
+                                    </td>
+                                    <td class="text-end">
+                                        <div style="display: flex; align-items: center; gap: 10px;">
+                                            <input name="existing_list[price][]" type="number" class="form-control calculate {{ $payment_list_item->discount == 1 ? 'discount_price' : '' }}" value="{{ (int)$payment_list_item->price }}" oninput="calculatePrice()" placeholder="จำนวนเงิน" required style="flex: 1;" autocomplete="off" />
+                                            <input type="hidden" name="existing_list[discount][]" value="{{ $payment_list_item->discount }}">
+                                            <button type="button" class="btn btn-danger btn-sm remove-row">ลบ</button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @else
                             <tr>
                                 <td class="{{$payment_list_item->discount == 1 ? "text-danger fw-bold" : ""}}" style="display: flex; align-items: center;">
 
                                     {{ $payment_list_item->title }}
 
-                            @if (strpos($payment_list_item->title, 'Water rate') !== false) 
+                            {{-- @if (strpos($payment_list_item->title, 'Water rate') !== false)
                                     <input type="hidden" name="payment_list_id" value="{{ $payment_list_item->id }}">
                                     <input name="water_unit" style="width: 14%;background-color: #d6f7fb;border-color: #00bad1;" @if($permission_bill_edit) readonly @endif
                                         type="number" class="form-control" id="water_unit" oninput="calculatePrice()" placeholder="จำนวนเงิน" value="{{ (int)$payment_list_item->unit }}" required />
                                         &nbsp;- &nbsp;{{ $invoice->previous_water_unit ?? 0 }}
                                         = &nbsp;<span id="calculate_unit">{{ $payment_list_item->unit-$invoice->previous_water_unit }}</span>&nbsp; ยูนิต)
-                                @endif
+                                @endif --}}
                                 </td>
                                 <td class="text-end {{$payment_list_item->discount == 1 ? "text-danger fw-bold" : ""}}">
-                                @if (strpos($payment_list_item->title, 'Water rate') !== false)
+                                {{-- @if (strpos($payment_list_item->title, 'Water rate') !== false)
                                     <input type="hidden" class="calculate" name="water_amount" id="water_amount" value="{{ $payment_list_item->price }}">
                                         <span id="text_water_amount">
-                                            {{ number_format($payment_list_item->price) }} 
+                                            {{ number_format($payment_list_item->price) }}
                                         </span>
-                                @else
+                                @else --}}
                                     @if ($payment_list_item->discount == 1)
                                         {{ number_format(0-$payment_list_item->price) }}
                                         <input type="hidden" class="calculate" value="{{0-$payment_list_item->price}}">
@@ -114,11 +130,11 @@
                                         {{ number_format($payment_list_item->price) }}
                                         <input type="hidden" class="calculate" value="{{$payment_list_item->price}}">
                                     @endif
-                                @endif
+                                {{-- @endif --}}
                                 </td>
                             </tr>
+                            @endif
                         @endforeach
-
                         {{-- <tr>
                             <td style="display: flex; align-items: center;">ค่าน้ำ (Water rate) เดือน {{ $invoice->month.'/'.$invoice->year }} ( 0 - 
                                 <input name="water_unit" style="width: 18%;background-color: #d6f7fb;border-color: #00bad1;" type="number" class="form-control" id="water_unit" oninput="calculatePrice()" placeholder="จำนวนเงิน" value="{{ $invoice->water_unit }}" required />
@@ -142,12 +158,12 @@
                         <tr>
                             <th>รวม</th>
                             <th class="text-end mb-0 fw-bold total-price">
-                                {{ number_format($invoice->room_for_rent->room->rent + $invoice->water_amount+$invoice->electricity_amount) }}
+                                {{ number_format($invoice->room_for_rent->room->monthly_rent + $invoice->water_amount+$invoice->electricity_amount) }}
                             </th>
                         </tr>
                     </tfoot>
                 </table>
-    @if (Auth::user()->user_has_branch->position->id != 1 && $invoice->ref_status_id == 1)
+    @if (!Auth::user()->isOwner() && $invoice->ref_status_id == 1)
     @else
         {{-- ////////////////////////////////////////////////// --}}
         <div class="mt-4 text-end col-12" @if ($permission_bill_edit) style="display: none;" @endif>
@@ -172,10 +188,20 @@
                 <i class="ti ti-plus"></i> เพิ่มรายการ</span>
             </button>
         </div>
+        <div class="mt-4 pe-2 text-end col-12" @if ($permission_bill_edit) style="display: none;" @endif>
+            <button
+                    id="btn_incomplete_save"
+                    style="padding-right: 14px;padding-left: 14px;"
+                    class="btn btn-sm buttons-collection btn-warning waves-effect waves-light"
+                    type="button">
+                <span>
+                <i class="ti ti-device-floppy"></i> บันทึกรายการ</span>
+            </button>
+        </div>
         
         <div class="col-sm-11 mt-3">
             <label>หมายเหตุ</label>
-            <input type="text" class="form-control" placeholder="หมายเหตุ" />
+            <input type="text" name="remark" class="form-control" placeholder="หมายเหตุ" value="{{ @$invoice->remark }}" />
         </div>
     @endif
           </div>
@@ -192,7 +218,7 @@
                 <span class="fas fa-paper-plane me-2" style="font-size: x-large;"></span>ส่งบิล</button>
         </div>
     @endif
-    @if (Auth::user()->user_has_branch->position->id == 1)
+    @if (Auth::user()->isOwner())
         @if ($invoice->ref_status_id == 1)
             <div class="modal-footer rounded-0 justify-content-start" @if($permission_bill_confirm) style="display: none;" @endif>
                 <button type="submit" class="btn btn-info waves-effect">
@@ -266,6 +292,59 @@
                 calculatePrice();
             });
         }
+
+        // ผูกปุ่มลบให้รายการเดิม (ที่เพิ่มจากบิลไม่สมบูรณ์) ที่ถูก render มาจากเซิร์ฟเวอร์
+        document.querySelectorAll('#discount-table tbody tr').forEach(function(row) {
+            if (row.querySelector('.remove-row')) {
+                addRemoveEvent(row);
+            }
+        });
+
+        // ปุ่ม "บันทึกรายการ" — บันทึกการแก้ไขโดยยังไม่คอนเฟิร์มบิล
+        $('#btn_incomplete_save').on('click', function() {
+            // อ้างอิงฟอร์มจากปุ่มโดยตรง (กันกรณีมีฟอร์ม id ซ้ำใน DOM จาก modal เก่า)
+            const form = this.closest('form');
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+            const formData = $(form).serialize();
+            Swal.fire({
+                title: 'บันทึกรายการ?',
+                text: 'ระบบจะบันทึกการแก้ไขรายการ โดยยังไม่คอนเฟิร์มบิล',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'บันทึก',
+                cancelButtonText: 'ยกเลิก',
+                showDenyButton: false,
+                didOpen: () => {
+                    Swal.getConfirmButton().focus();
+                }
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    $.ajax({
+                        url: '{{ $page_url }}/incomplete_save',
+                        type: 'POST',
+                        data: formData,
+                        success: function(response) {
+                            if (response == true) {
+                                summary();
+                                loadData(page);
+                                Swal.fire('บันทึกรายการเรียบร้อยแล้ว', '', 'success').then(() => {
+                                    view({{ $invoice->id }}, 'table'); // โหลดรายละเอียดบิลใหม่ในโมดัล
+                                });
+                            } else {
+                                Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                            }
+                        },
+                        error: function(error) {
+                            Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                            console.error('เกิดข้อผิดพลาด:', error);
+                        }
+                    });
+                }
+            });
+        });
 
 
         

@@ -10,6 +10,7 @@ use App\Models\Meter;
 use App\Models\User;
 use App\Models\Electricity;
 use App\Models\Water;
+use App\Models\PaymentList;
 use App\Models\Receipt;
 use App\Models\IncomeExpenses;
 use App\Models\Position;
@@ -49,51 +50,104 @@ class AnalysisController extends Controller
         //     return redirect('dashboard');
         // }
 
-        $data['page_url'] = 'dashboard';
-        $summary = $this->summary(session("branch_id"));
-        $summary_month = $this->summary(session("branch_id"), date('m'), date('Y'));
-        // return $summary['all_receipt_late'];
-        $total = $summary_month['all_receipt_on_time'] + $summary_month['all_receipt_late_with_appointment'] + $summary_month['all_receipt_late'];
-
-        if ($total > 0) {
-            $data['persen_overview'] = "100";
-            $percent_on_time = ($summary_month['all_receipt_on_time'] / $total) * 100;
-            $percent_late_with_appointment = ($summary_month['all_receipt_late_with_appointment'] / $total) * 100;
-            $percent_late = ($summary_month['all_receipt_late'] / $total) * 100;
-        } else {
-            $data['persen_overview'] = "0";
-            $percent_on_time = $percent_late_with_appointment = $percent_late = 0;
-        }
-        $data['percent_on_time'] = number_format($percent_on_time);
-        $data['percent_late_with_appointment'] = number_format($percent_late_with_appointment);
-        $data['percent_late'] = number_format($percent_late);
-        $data['summary'] = $summary;
-        $data['summary_month'] = $summary_month;
+        // หน้าตา/ข้อมูลเหมือน Dashboard ทุกอย่าง (view เดียวกัน) — filter เดือนจะพากลับมาที่ URL ของหน้านี้
+        $data = $this->rentSummaryData($request);
+        $data['page_url'] = 'analysis/monthly-rent';
 
         return view('dashboard/index', $data);
-        
-        return view('analysis/analysis-monthlyRent', $data);
     }
     public function income_expense(Request $request)
     {
-        $summary = $this->summary(session("branch_id"));
-        // return $summary['all_receipt_late'];
-        $total = $summary['all_receipt_on_time'] + $summary['all_receipt_late_with_appointment'] + $summary['all_receipt_late'];
-
-        if ($total > 0) {
-            $percent_on_time = ($summary['all_receipt_on_time'] / $total) * 100;
-            $percent_late_with_appointment = ($summary['all_receipt_late_with_appointment'] / $total) * 100;
-            $percent_late = ($summary['all_receipt_late'] / $total) * 100;
-        } else {
-            $percent_on_time = $percent_late_with_appointment = $percent_late = 0;
+        // ตัวเลือกเดือนของ dropdown ทุกการ์ด: เดือนปัจจุบันย้อนหลัง 24 เดือน (value = YYYY-MM)
+        $thaiMonths = [1 => 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+                       'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+        $options = [];
+        $cursor = Carbon::now()->startOfMonth();
+        for ($i = 0; $i < 24; $i++) {
+            $label = $i === 0 ? 'เดือนปัจจุบัน' : ($i === 1 ? 'เดือนที่แล้ว' : $thaiMonths[$cursor->month].' '.($cursor->year + 543));
+            $options[$cursor->format('Y-m')] = $label;
+            $cursor->subMonth();
         }
-        $data['percent_on_time'] = number_format($percent_on_time);
-        $data['percent_late_with_appointment'] = number_format($percent_late_with_appointment);
-        $data['percent_late'] = number_format($percent_late);
-        $data['summary'] = $summary;
+        $data['month_options'] = $options;
         $data['page_url'] = "analysis/income-expense";
 
         return view('analysis/analysis-incomeExpense', $data);
+    }
+
+    // สรุปรายรับ-รายจ่ายของเดือนที่เลือก (month=YYYY-MM) จาก income_expenses (แหล่งเดียวกับหน้ารายรับ-รายจ่าย)
+    //   ยอดต่อแถวเหมือน IncomeExpensesController::totalsOf — รายจ่าย = amount, รายรับ = ยอดใบเสร็จ; ไม่นับใบเสร็จยกเลิก
+    //   จัดวันด้วย income_expenses.date
+    //   รายรับแยกตาม occupancys.booking_type ของใบเสร็จ (2=รายเดือน 1=รายวัน) ที่เหลือ (บันทึกรายรับเอง) = อื่นๆ
+    //   รายจ่าย: ใบเสร็จ type 6 = คืนเงินประกัน, ผูกกับ waters/electricitys.ref_income_expense_id = ค่าน้ำ/ค่าไฟ, ที่เหลือ = อื่นๆ
+    public function income_expense_summary(Request $request)
+    {
+        $month = $this->selectedMonth($request);
+        $days = $month->daysInMonth;
+
+        $rows = IncomeExpenses::with(['receipt.payment_list', 'receipt.occupancy', 'payment_list'])
+                    ->where('ref_branch_id', session("branch_id"))
+                    ->whereBetween('date', [$month->format('Y-m-01'), $month->copy()->endOfMonth()->format('Y-m-d')])
+                    ->get();
+
+        $ids = $rows->pluck('id')->all();
+        $waterIds = array_flip(Water::whereIn('ref_income_expense_id', $ids)->pluck('ref_income_expense_id')->all());
+        $eleIds = array_flip(Electricity::whereIn('ref_income_expense_id', $ids)->pluck('ref_income_expense_id')->all());
+
+        $incomeDaily = array_fill(0, $days, 0);
+        $expenseDaily = array_fill(0, $days, 0);
+        $incomeTypes = ['monthly' => 0, 'daily' => 0, 'other' => 0];
+        $expenseTypes = ['deposit' => 0, 'water' => 0, 'electricity' => 0, 'other' => 0];
+
+        foreach ($rows as $row) {
+            if ($row->receipt && (string) $row->receipt->ref_status_id === '0') {
+                continue; // ใบเสร็จถูกยกเลิก
+            }
+            $dayIndex = (int) Carbon::parse($row->date)->format('j') - 1;
+
+            if ($row->type == 2) {
+                $amount = abs($row->amount);
+                $expenseDaily[$dayIndex] += $amount;
+                if ($row->receipt && (int) $row->receipt->ref_type_id === 6) {
+                    $expenseTypes['deposit'] += $amount;
+                } elseif (isset($waterIds[$row->id])) {
+                    $expenseTypes['water'] += $amount;
+                } elseif (isset($eleIds[$row->id])) {
+                    $expenseTypes['electricity'] += $amount;
+                } else {
+                    $expenseTypes['other'] += $amount;
+                }
+            } else {
+                $amount = abs($row->receipt->total_amount ?? $row->total_amount);
+                $incomeDaily[$dayIndex] += $amount;
+                $bookingType = (int) optional(optional($row->receipt)->occupancy)->booking_type;
+                if ($bookingType === 2) {
+                    $incomeTypes['monthly'] += $amount;
+                } elseif ($bookingType === 1) {
+                    $incomeTypes['daily'] += $amount;
+                } else {
+                    $incomeTypes['other'] += $amount;
+                }
+            }
+        }
+
+        return response()->json([
+            'days' => range(1, $days),
+            'income_daily' => array_map(fn ($v) => round($v, 2), $incomeDaily),
+            'expense_daily' => array_map(fn ($v) => round($v, 2), $expenseDaily),
+            'income_types' => [
+                ['label' => 'ค่าเช่าค่าบริการรายเดือน', 'amount' => round($incomeTypes['monthly'], 2)],
+                ['label' => 'ค่าเช่าค่าบริการรายวัน', 'amount' => round($incomeTypes['daily'], 2)],
+                ['label' => 'อื่นๆ', 'amount' => round($incomeTypes['other'], 2)],
+            ],
+            'expense_types' => [
+                ['label' => 'คืนเงินประกัน', 'amount' => round($expenseTypes['deposit'], 2)],
+                ['label' => 'ค่าน้ำประปา', 'amount' => round($expenseTypes['water'], 2)],
+                ['label' => 'ค่าไฟฟ้า', 'amount' => round($expenseTypes['electricity'], 2)],
+                ['label' => 'อื่นๆ', 'amount' => round($expenseTypes['other'], 2)],
+            ],
+            'income_total' => round(array_sum($incomeDaily), 2),
+            'expense_total' => round(array_sum($expenseDaily), 2),
+        ]);
     }
     public function get_income(Request $request)
     {
@@ -151,210 +205,239 @@ class AnalysisController extends Controller
         ]);
     }
 
+    // ---------------------------------------------------------------
+    // ฟิลเตอร์หน้าวิเคราะห์ค่าน้ำ/ค่าไฟ = "เลือกเดือน" (YYYY-MM)
+    //   การ์ดสรุป (รายรับ/รายจ่าย/กำไรขาดทุน/โดนัท) = เฉพาะเดือนที่เลือก
+    //   กราฟ 12 เดือน                              = ทั้งปีของเดือนที่เลือก
+    // ---------------------------------------------------------------
+    private function selectedMonth(Request $request)
+    {
+        $month = $request->input('month');
+        if($month){
+            try {
+                return Carbon::createFromFormat('Y-m', $month)->startOfMonth();
+            } catch (\Exception $e) {
+                // รูปแบบไม่ถูกต้อง → ใช้เดือนปัจจุบัน
+            }
+        }
+        return Carbon::now()->startOfMonth();
+    }
+
+    // ยอดจ่ายค่าน้ำ/ค่าไฟ (ตาราง waters / electricitys) ของสาขา ตามปี (+เดือน ถ้าระบุ)
+    private function utilityExpenseQuery($model, $year, $month = null)
+    {
+        $q = $model::where("ref_branch_id", session("branch_id"))->whereYear('payment_date', $year);
+        if($month){
+            $q = $q->whereMonth('payment_date', $month);
+        }
+        return $q;
+    }
+
+    // บิลค่าเช่าของสาขา ตามปี (+เดือน ถ้าระบุ) — rent_bills เก็บเดือน/ปีเป็นคอลัมน์ month/year
+    private function rentBillQuery($year, $status, $month = null)
+    {
+        $q = RentBill::with('payment_list')
+                    ->whereHas('room.floor.building', function ($query) {
+                        $query->where('ref_branch_id', session("branch_id"));
+                    })
+                    ->where('ref_status_id', $status)
+                    ->where('year', $year);
+        if($month){
+            $q = $q->where('month', $month);
+        }
+        return $q;
+    }
+
+    // บิลค่าเช่าที่เก็บค่าน้ำ/ค่าไฟ "ของเดือนที่ใช้" — บิลเดือน X+1 เก็บค่าน้ำไฟที่ใช้ในเดือน X
+    //   ระบุ $month → บิลเดือนถัดไปของเดือนนั้น (ธ.ค. → ม.ค. ปีหน้า)
+    //   ไม่ระบุ   → บิล ก.พ.–ธ.ค. ของปีนี้ + ม.ค. ปีหน้า (= ค่าน้ำไฟที่ใช้ ม.ค.–ธ.ค. ของปีนี้)
+    //   แต่ละบิลติด usage_month (1–12) ไว้ใช้ group กราฟ 12 เดือน
+    private function utilityBills($year, $status, $month = null)
+    {
+        if ($month) {
+            $billMonth = Carbon::create($year, $month, 1)->addMonth();
+            $bills = $this->rentBillQuery($billMonth->year, $status, $billMonth->month)->get();
+        } else {
+            $bills = RentBill::with('payment_list')
+                        ->whereHas('room.floor.building', function ($query) {
+                            $query->where('ref_branch_id', session("branch_id"));
+                        })
+                        ->where('ref_status_id', $status)
+                        ->where(function ($q) use ($year) {
+                            $q->where(function ($q2) use ($year) {
+                                $q2->where('year', $year)->where('month', '>=', 2);
+                            })->orWhere(function ($q2) use ($year) {
+                                $q2->where('year', $year + 1)->where('month', 1);
+                            });
+                        })
+                        ->get();
+        }
+        return $bills->each(function ($bill) {
+            $bill->usage_month = (int) $bill->month === 1 ? 12 : (int) $bill->month - 1;
+        });
+    }
+
+    // แตกค่าเป็น array 12 ช่อง (ม.ค.–ธ.ค.) จาก collection ที่ group ด้วยเลขเดือน
+    private function toMonthlySeries($grouped)
+    {
+        return collect(range(1, 12))->map(function ($month) use ($grouped) {
+            return $grouped->get($month, 0);
+        })->values();
+    }
+
+    // รายการชำระค่าน้ำ/ไฟล่าสุด "ของเดือนที่เลือก" ของสาขา — ใช้เติมค่าเริ่มต้นในฟอร์มบันทึก (เดือนนั้นไม่มี = null → ฟอร์มว่าง)
+    private function latestUtilityPayment($model, Request $request)
+    {
+        $sel = $this->selectedMonth($request);
+        return $this->utilityExpenseQuery($model, $sel->year, $sel->month)
+                    ->orderBy('payment_date', 'DESC')->orderBy('id', 'DESC')->first();
+    }
+    // JSON ให้หน้าเว็บเติมฟอร์มใหม่ตอนเปลี่ยนเดือน (partials.latest-utility-hint → loadLatestUtility)
+    private function latestUtilityJson($model, Request $request)
+    {
+        $row = $this->latestUtilityPayment($model, $request);
+        return response()->json($row ? [
+            'payment_date' => Carbon::parse($row->payment_date)->format('d/m/Y'),
+            'use_unit' => (float) $row->use_unit,
+            'amount' => (float) $row->amount,
+        ] : null);
+    }
+    public function water_latest_payment(Request $request)
+    {
+        return $this->latestUtilityJson(Water::class, $request);
+    }
+    public function electricity_latest_payment(Request $request)
+    {
+        return $this->latestUtilityJson(Electricity::class, $request);
+    }
+
     public function water(Request $request)
     {
-        $data['total_expense'] = Water::where("ref_branch_id", session("branch_id"))->sum('amount');
-        $data['total_income'] = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 5)->get()->sum->total_water_amount;
+        $data['latest'] = $this->latestUtilityPayment(Water::class, $request);
+        // เดิมคำนวณ total_expense / total_income ตรงนี้ (โหลดบิลชำระแล้วทุกปี + รายการทั้งหมด) แต่ view ไม่ได้ใช้
+        // → หน้าเปิดช้า ; ตัวเลขจริงโหลดผ่าน AJAX calculate-income-expense อยู่แล้ว
         $data['page_url'] = "analysis/water";
         return view('analysis/analysis-water', $data);
     }
     public function calculate_water_income_expense(Request $request)
     {
-        $year = $request->input('year', now()->year);
-        $total_expense = Water::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->sum('amount');
-        $total_income = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('year', $year)
-                                            ->where('ref_status_id', 5)
-                                            ->get()
-                                            ->sum->total_e_l_e_amount;
+        $sel = $this->selectedMonth($request);
+        $total_expense = $this->utilityExpenseQuery(Water::class, $sel->year, $sel->month)->sum('amount');
+        $total_income  = $this->utilityBills($sel->year, 5, $sel->month)->sum->total_water_amount;
+        $profit = $total_income - $total_expense;
 
-        return ['total_expense' => number_format($total_expense), 'total_income' => number_format($total_income), 'total_income_total_expense' => number_format($total_income-$total_expense)];
+        // ทศนิยม 2 ตำแหน่ง + ค่ากำไร/ขาดทุนแบบตัวเลข (profit_value) ให้หน้าเว็บเลือกสีแดง/เขียว
+        return [
+            'total_expense' => number_format($total_expense, 2),
+            'total_income' => number_format($total_income, 2),
+            'total_income_total_expense' => number_format($profit, 2),
+            'profit_value' => round($profit, 2),
+        ];
     }
+    // ข้อมูลการใช้น้ำ (หน่วย) ของเดือนที่เลือก — เหมือน calculate_ele_usage
+    //   ทั้งหมด = หน่วยที่จ่ายการประปา (waters.use_unit) / ผู้เช่า = หน่วยค่าน้ำในบิลค่าเช่า / ส่วนกลาง = ทั้งหมด − ผู้เช่า
     public function calculate_water_usage(Request $request)
     {
-        $year = $request->input('year', now()->year);
-        $total_expense = Water::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->sum('amount');
-        $total_income = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('year', $year)
-                                            ->where('ref_status_id', 5)->get()->sum->total_water_amount;
-        $total = $total_income + $total_expense;
+        $sel = $this->selectedMonth($request);
+        $total  = (float) $this->utilityExpenseQuery(Water::class, $sel->year, $sel->month)->sum('use_unit');
+        $tenant = $this->tenantUtilityUnits('ค่าน้ำ', $sel);
+        $common = max($total - $tenant, 0);
 
-        $percent_income = 0;
-        $percent_expense = 0;
-
-        if ($total > 0) {
-            $percent_income = round(($total_income / $total) * 100, 2);
-            $percent_expense = round(($total_expense / $total) * 100, 2);
-        }
-        return [$percent_expense, $percent_income];
+        return ['tenant' => $tenant, 'common' => $common, 'total' => $total];
     }
     public function calculate_water_profit_loss(Request $request)
     {
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $water_get = Water::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->get()
-                                        ->groupBy(function ($item) {
-                                            return (int) Carbon::parse($item->date)->format('m');
-                                        })
-                                        ->map(function ($group) {
-                                            return $group->sum('amount');
-                                        });
-        $water = collect(range(1, 12))->map(function ($month) use ($water_get) {
-            return $water_get->get($month, 0);
-        })->values();
+        $water = $this->toMonthlySeries(
+            $this->utilityExpenseQuery(Water::class, $year)->get()
+                ->groupBy(function ($item) {
+                    return (int) Carbon::parse($item->payment_date)->format('m');
+                })
+                ->map(function ($group) { return $group->sum('amount'); })
+        );
 
-        $invoiceByMonth = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 5)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('water_amount');
-                                            });
-        $total_income = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        })->values();
+        $total_income = $this->toMonthlySeries(
+            $this->utilityBills($year, 5)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('water_amount'); })
+        );
 
-        $cepl = [
-                    $water[0] - $total_income[0],
-                    $water[1] - $total_income[1],
-                    $water[2] - $total_income[2],
-                    $water[3] - $total_income[3],
-                    $water[4] - $total_income[4],
-                    $water[5] - $total_income[5],
-                    $water[6] - $total_income[6],
-                    $water[7] - $total_income[7],
-                    $water[8] - $total_income[8],
-                    $water[9] - $total_income[9],
-                    $water[10] - $total_income[10],
-                    $water[11] - $total_income[11]
-                ];
+        $cepl = [];
+        for($i = 0; $i < 12; $i++){
+            $cepl[] = $water[$i] - $total_income[$i];
+        }
 
         return $cepl;
     }
     public function water_expenses(Request $request)
     {
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $invoiceByMonth = Water::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->get()
-                                        ->groupBy(function ($item) {
-                                            return (int) Carbon::parse($item->date)->format('m');
-                                        })
-                                        ->map(function ($group) {
-                                            return $group->sum('amount');
-                                        });
-        $monthlyTotals = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        });
-
-        return $monthlyTotals->values();
+        return $this->toMonthlySeries(
+            $this->utilityExpenseQuery(Water::class, $year)->get()
+                ->groupBy(function ($item) {
+                    return (int) Carbon::parse($item->payment_date)->format('m');
+                })
+                ->map(function ($group) { return $group->sum('amount'); })
+        );
     }
     public function water_renter_income_baht(Request $request)
     {
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $invoiceByMonth = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 5)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('water_amount');
-                                            });
-        $total_income = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        })->values();
+        $total_income = $this->toMonthlySeries(
+            $this->utilityBills($year, 5)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('water_amount'); })
+        );
 
-        $overdue = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 7)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('water_amount');
-                                            });
-        $total_overdue = collect(range(1, 12))->map(function ($month) use ($overdue) {
-            return $overdue->get($month, 0);
-        })->values();
-        
-        return $cepl = [
+        $total_overdue = $this->toMonthlySeries(
+            $this->utilityBills($year, 7)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('water_amount'); })
+        );
+
+        return [
             'total_income' => $total_income,
             'total_overdue' => $total_overdue
         ];
-        
     }
     public function water_usage_unit(Request $request)
     {
-        
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $invoiceByMonth = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 9)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('water_unit');
-                                            });
-        $total_by_renter = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        })->values();
+        $total_by_renter = $this->toMonthlySeries(
+            $this->utilityBills($year, 9)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('water_unit'); })
+        );
 
-        $water = Water::where("ref_branch_id", session("branch_id"))
-                                            ->whereYear('payment_date', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('use_unit');
-                                            });
-        $total_water = collect(range(1, 12))->map(function ($month) use ($water) {
-            return $water->get($month, 0);
-        })->values();
-        
-        return $cepl = [
+        $total_water = $this->toMonthlySeries(
+            $this->utilityExpenseQuery(Water::class, $year)->get()
+                ->groupBy(function ($item) {
+                    return (int) Carbon::parse($item->payment_date)->format('m');
+                })
+                ->map(function ($group) { return $group->sum('use_unit'); })
+        );
+
+        return [
             'total_by_renter' => $total_by_renter,
             'total_water' => $total_water
         ];
+    }
+    // รายการชำระเงินค่าน้ำที่บันทึกไว้ (ของเดือนที่เลือก)
+    public function water_payments(Request $request)
+    {
+        $sel = $this->selectedMonth($request);
+        $data['title'] = 'รายการชำระเงินค่าน้ำประปา';
+        $data['unit_label'] = 'หน่วยน้ำที่ใช้';
+        $data['slip_path'] = 'upload/slip/';
+        $data['cancel_url'] = 'analysis/water/cancel-payment/';
+        $data['list_data'] = $this->utilityExpenseQuery(Water::class, $sel->year, $sel->month)
+                                    ->orderBy('payment_date', 'DESC')->orderBy('id', 'DESC')->get();
+        $data['month_text'] = $sel->format('m/Y');
+        return view('analysis/analysis-utility-payments', $data);
     }
     // ----------------------------------------------
     // ----------------------------------------------
@@ -363,202 +446,154 @@ class AnalysisController extends Controller
     // ----------------------------------------------
     public function elect(Request $request)
     {
+        $data['latest'] = $this->latestUtilityPayment(Electricity::class, $request);
         $data['page_url'] = "analysis/elect";
         return view('analysis/analysis-elect', $data);
     }
     public function calculate_ele_income_expense(Request $request)
     {
-        $year = $request->input('year', now()->year);
-        $total_expense = Electricity::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->sum('amount');
-        $total_income = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('year', $year)
-                                            ->where('ref_status_id', 5)
-                                            ->get()
-                                            ->sum->total_e_l_e_amount;
+        $sel = $this->selectedMonth($request);
+        $total_expense = $this->utilityExpenseQuery(Electricity::class, $sel->year, $sel->month)->sum('amount');
+        $total_income  = $this->utilityBills($sel->year, 5, $sel->month)->sum->total_e_l_e_amount;
+        $profit = $total_income - $total_expense;
 
-        return ['total_expense' => number_format($total_expense), 'total_income' => number_format($total_income), 'total_income_total_expense' => number_format($total_income-$total_expense)];
+        // ทศนิยม 2 ตำแหน่ง + ค่ากำไร/ขาดทุนแบบตัวเลข (profit_value) ให้หน้าเว็บเลือกสีแดง/เขียว
+        return [
+            'total_expense' => number_format($total_expense, 2),
+            'total_income' => number_format($total_income, 2),
+            'total_income_total_expense' => number_format($profit, 2),
+            'profit_value' => round($profit, 2),
+        ];
     }
+    // ข้อมูลการใช้ไฟฟ้า (หน่วย) ของเดือนที่เลือก — กราฟวงกลม + รายการใต้กราฟ หน้าวิเคราะห์ค่าไฟ
+    //   ทั้งหมด  = หน่วยที่จ่ายการไฟฟ้า (electricitys.use_unit) ของเดือนนั้น
+    //   ผู้เช่า   = หน่วยค่าไฟที่เรียกเก็บในบิลค่าเช่าของเดือนที่ใช้ (บิลเดือนถัดไป — เหมือน utilityBills)
+    //   ส่วนกลาง = ทั้งหมด − ผู้เช่า (ไม่ต่ำกว่า 0)
     public function calculate_ele_usage(Request $request)
     {
-        $year = $request->input('year', now()->year);
-        $total_expense = Electricity::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->sum('amount');
-        $total_income = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('year', $year)
-                                            ->where('ref_status_id', 5)->get()->sum->total_e_l_e_amount;
-        $total = $total_income + $total_expense;
+        $sel = $this->selectedMonth($request);
+        $total  = (float) $this->utilityExpenseQuery(Electricity::class, $sel->year, $sel->month)->sum('use_unit');
+        $tenant = $this->tenantUtilityUnits('ค่าไฟ', $sel);
+        $common = max($total - $tenant, 0);
 
-        $percent_income = 0;
-        $percent_expense = 0;
+        return ['tenant' => $tenant, 'common' => $common, 'total' => $total];
+    }
+    // หน่วยน้ำ/ไฟที่เรียกเก็บผู้เช่า ของเดือนที่ใช้ $sel — อ่านจากชื่อรายการในบิล "... (81 - 54 = 27 ยูนิต)"
+    //   (คอลัมน์ rent_bills.electricity_unit / payment_lists.unit ไม่ได้บันทึกค่า จึงใช้ตัวเลขหลัง "=" ในชื่อรายการ)
+    //   บิลค่าเช่าที่ออกแล้ว: ชำระ(2,5) / หนี้สูญ(4) / ค้างชำระ(7) — ไม่นับรอออกบิล(1) / ไม่สมบูรณ์(3)
+    private function tenantUtilityUnits($keyword, Carbon $sel)
+    {
+        $billMonth = $sel->copy()->addMonth();
+        $titles = PaymentList::where('document_type', 1)
+                    ->where('discount', 0)
+                    ->where('title', 'like', '%'.$keyword.'%')
+                    ->whereIn('ref_payment_id', RentBill::select('id')
+                        ->where('ref_type_id', 1)
+                        ->whereIn('ref_status_id', [2, 4, 5, 7])
+                        ->where('year', $billMonth->year)
+                        ->where('month', $billMonth->month)
+                        ->whereHas('room.floor.building', function ($query) {
+                            $query->where('ref_branch_id', session("branch_id"));
+                        }))
+                    ->pluck('title');
 
-        if ($total > 0) {
-            $percent_income = round(($total_income / $total) * 100, 2);
-            $percent_expense = round(($total_expense / $total) * 100, 2);
-        }
-        return [$percent_expense, $percent_income];
+        return (float) $titles->sum(function ($title) {
+            return preg_match('/=\s*(-?\d+(?:\.\d+)?)\s*ยูนิต/u', $title, $m) ? max((float) $m[1], 0) : 0;
+        });
     }
     public function calculate_ele_profit_loss(Request $request)
     {
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $elect_get = Electricity::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->get()
-                                        ->groupBy(function ($item) {
-                                            return (int) Carbon::parse($item->date)->format('m');
-                                        })
-                                        ->map(function ($group) {
-                                            return $group->sum('amount');
-                                        });
-        $electricity = collect(range(1, 12))->map(function ($month) use ($elect_get) {
-            return $elect_get->get($month, 0);
-        })->values();
+        $electricity = $this->toMonthlySeries(
+            $this->utilityExpenseQuery(Electricity::class, $year)->get()
+                ->groupBy(function ($item) {
+                    return (int) Carbon::parse($item->payment_date)->format('m');
+                })
+                ->map(function ($group) { return $group->sum('amount'); })
+        );
 
-        $invoiceByMonth = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 5)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('electricity_amount');
-                                            });
-        $total_income = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        })->values();
+        $total_income = $this->toMonthlySeries(
+            $this->utilityBills($year, 5)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('electricity_amount'); })
+        );
 
-        $cepl = [
-                    $electricity[0] - $total_income[0],
-                    $electricity[1] - $total_income[1],
-                    $electricity[2] - $total_income[2],
-                    $electricity[3] - $total_income[3],
-                    $electricity[4] - $total_income[4],
-                    $electricity[5] - $total_income[5],
-                    $electricity[6] - $total_income[6],
-                    $electricity[7] - $total_income[7],
-                    $electricity[8] - $total_income[8],
-                    $electricity[9] - $total_income[9],
-                    $electricity[10] - $total_income[10],
-                    $electricity[11] - $total_income[11]
-                ];
+        $cepl = [];
+        for($i = 0; $i < 12; $i++){
+            $cepl[] = $electricity[$i] - $total_income[$i];
+        }
 
         return $cepl;
     }
     public function electricity_expenses(Request $request)
     {
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $invoiceByMonth = Electricity::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                        ->get()
-                                        ->groupBy(function ($item) {
-                                            return (int) Carbon::parse($item->date)->format('m');
-                                        })
-                                        ->map(function ($group) {
-                                            return $group->sum('amount');
-                                        });
-        $monthlyTotals = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        });
-
-        return $monthlyTotals->values();
+        return $this->toMonthlySeries(
+            $this->utilityExpenseQuery(Electricity::class, $year)->get()
+                ->groupBy(function ($item) {
+                    return (int) Carbon::parse($item->payment_date)->format('m');
+                })
+                ->map(function ($group) { return $group->sum('amount'); })
+        );
     }
     public function renter_income_baht(Request $request)
     {
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $invoiceByMonth = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 5)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('electricity_amount');
-                                            });
-        $total_income = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        })->values();
+        $total_income = $this->toMonthlySeries(
+            $this->utilityBills($year, 5)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('electricity_amount'); })
+        );
 
-        $overdue = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 7)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('electricity_amount');
-                                            });
-        $total_overdue = collect(range(1, 12))->map(function ($month) use ($overdue) {
-            return $overdue->get($month, 0);
-        })->values();
-        
-        return $cepl = [
+        $total_overdue = $this->toMonthlySeries(
+            $this->utilityBills($year, 7)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('electricity_amount'); })
+        );
+
+        return [
             'total_income' => $total_income,
             'total_overdue' => $total_overdue
         ];
-        
     }
     public function electricity_usage_unit(Request $request)
     {
-        
-        $year = $request->input('year', now()->year);
+        $year = $this->selectedMonth($request)->year;
 
-        $invoiceByMonth = RentBill::with('payment_list')
-                                            ->whereHas('room.floor.building', function ($query) {
-                                                $query->where('ref_branch_id', session("branch_id"));
-                                            })
-                                            ->where('ref_status_id', 9)
-                                            ->where('year', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('electricity_unit');
-                                            });
-        $total_by_renter = collect(range(1, 12))->map(function ($month) use ($invoiceByMonth) {
-            return $invoiceByMonth->get($month, 0);
-        })->values();
+        $total_by_renter = $this->toMonthlySeries(
+            $this->utilityBills($year, 9)
+                ->groupBy(function ($item) { return (int) $item->usage_month; })
+                ->map(function ($group) { return $group->sum('electricity_unit'); })
+        );
 
-        $elect = Electricity::where("ref_branch_id", session("branch_id"))
-                                        ->whereYear('payment_date', $year)
-                                            ->get()
-                                            ->groupBy(function ($item) {
-                                                return (int) Carbon::parse($item->date)->format('m');
-                                            })
-                                            ->map(function ($group) {
-                                                return $group->sum('use_unit');
-                                            });
-        $total_elect = collect(range(1, 12))->map(function ($month) use ($elect) {
-            return $elect->get($month, 0);
-        })->values();
-        
-        return $cepl = [
+        $total_elect = $this->toMonthlySeries(
+            $this->utilityExpenseQuery(Electricity::class, $year)->get()
+                ->groupBy(function ($item) {
+                    return (int) Carbon::parse($item->payment_date)->format('m');
+                })
+                ->map(function ($group) { return $group->sum('use_unit'); })
+        );
+
+        return [
             'total_by_renter' => $total_by_renter,
             'total_elect' => $total_elect
         ];
+    }
+    // รายการชำระเงินค่าไฟฟ้าที่บันทึกไว้ (ของเดือนที่เลือก)
+    public function electricity_payments(Request $request)
+    {
+        $sel = $this->selectedMonth($request);
+        $data['title'] = 'รายการชำระเงินค่าไฟฟ้า';
+        $data['unit_label'] = 'หน่วยไฟที่ใช้';
+        $data['slip_path'] = 'upload/slip/';
+        $data['cancel_url'] = 'analysis/elect/cancel-payment/';
+        $data['list_data'] = $this->utilityExpenseQuery(Electricity::class, $sel->year, $sel->month)
+                                    ->orderBy('payment_date', 'DESC')->orderBy('id', 'DESC')->get();
+        $data['month_text'] = $sel->format('m/Y');
+        return view('analysis/analysis-utility-payments', $data);
     }
     public function meter(Request $request)
     {
@@ -691,21 +726,34 @@ class AnalysisController extends Controller
 
         $months_water = $months;
 
-        foreach($results as $ro){
-            // $meter = Meter::orderBy('year')->orderBy('month')->where('year', date('Y'))->where('ref_room_id', $ro->id)->get();
-            $start = now()->subMonths(5); // 11 เดือนก่อนหน้า + เดือนปัจจุบัน = 12 เดือน
-            $end   = now();
-            
-            $meters = Meter::where('ref_room_id', $ro->id)
+        // ดึงมิเตอร์ทุกห้องของชั้นครั้งเดียว กัน N+1 (เดิม query ทีละห้อง + ทีละมิเตอร์เพื่อหาแถวก่อนหน้า)
+        $start = now()->subMonths(5); // 11 เดือนก่อนหน้า + เดือนปัจจุบัน = 12 เดือน
+        $end   = now();
+        $room_ids = $results->pluck('id')->all();
+        $metersByRoom = Meter::whereIn('ref_room_id', $room_ids)
                             ->whereBetween(DB::raw("STR_TO_DATE(CONCAT(year,'-',LPAD(month,2,'0'),'-01'), '%Y-%m-%d')"), [
                                 $start->startOfMonth(),
                                 $end->endOfMonth()
                             ])
                             ->orderBy('year')
                             ->orderBy('month')
-                            ->get();
+                            ->get()
+                            ->groupBy('ref_room_id');
+        // มิเตอร์ทั้งหมดของห้อง (เรียง id) ไว้หา "แถวก่อนหน้า" = id ที่น้อยกว่าที่ใกล้สุด (เหมือน where id < x ->latest('id')->first())
+        $allMetersByRoom = $room_ids
+                            ? Meter::whereIn('ref_room_id', $room_ids)
+                                ->select('id', 'ref_room_id', 'electricity_unit', 'water_unit')
+                                ->orderBy('id')
+                                ->get()
+                                ->groupBy('ref_room_id')
+                            : collect();
+
+        foreach($results as $ro){
+            // $meter = Meter::orderBy('year')->orderBy('month')->where('year', date('Y'))->where('ref_room_id', $ro->id)->get();
+            $meters = $metersByRoom->get($ro->id, collect());
+            $roomAllMeters = $allMetersByRoom->get($ro->id, collect());
             foreach($meters as $key => $meter){
-                    $last_unit = Meter::where('ref_room_id', $ro->id)->where('id', '<' , $meter->id)->latest('id')->first();
+                    $last_unit = $roomAllMeters->filter(fn ($m) => $m->id < $meter->id)->last();
                     $months[$meter->month.'/'.$meter->year] = intval($meter->electricity_unit) - intval($last_unit->electricity_unit ?? 0);
                     $months_water[$meter->month.'/'.$meter->year] = intval($meter->water_unit) - intval($last_unit->water_unit ?? 0);
                 // $months[$meter->month]
@@ -727,7 +775,8 @@ class AnalysisController extends Controller
 
     public function tenants(Request $request)
     {
-        $all_receipt_men = Receipt::whereHas('room.floor.building', function ($query) {
+        $all_receipt_men = Receipt::with('payment_list') // eager load กัน N+1 (accessor total_amount อ่าน payment_list ทีละใบเสร็จ)
+                                        ->whereHas('room.floor.building', function ($query) {
                                             $query->where('ref_branch_id',  session("branch_id"));
                                         })
                                         ->whereHas('renter', function ($q) {
@@ -738,7 +787,8 @@ class AnalysisController extends Controller
                                             return $receipt->total_amount; // ใช้ accessor ที่คุณเขียนไว้
                                         });
 
-        $all_receipt_women = Receipt::whereHas('room.floor.building', function ($query) {
+        $all_receipt_women = Receipt::with('payment_list') // eager load กัน N+1 (accessor total_amount อ่าน payment_list ทีละใบเสร็จ)
+                                        ->whereHas('room.floor.building', function ($query) {
                                             $query->where('ref_branch_id',  session("branch_id"));
                                         })
                                         ->whereHas('renter', function ($q) {
@@ -749,7 +799,8 @@ class AnalysisController extends Controller
                                             return $receipt->total_amount; // ใช้ accessor ที่คุณเขียนไว้
                                         });
 
-        $all_receipt_not_specified = Receipt::whereHas('room.floor.building', function ($query) {
+        $all_receipt_not_specified = Receipt::with('payment_list') // eager load กัน N+1 (accessor total_amount อ่าน payment_list ทีละใบเสร็จ)
+                                        ->whereHas('room.floor.building', function ($query) {
                                             $query->where('ref_branch_id',  session("branch_id"));
                                         })
                                         ->whereHas('renter', function ($q) {

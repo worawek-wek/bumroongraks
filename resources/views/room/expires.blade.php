@@ -4,6 +4,13 @@
         color:black !important;
         font-weight:500;
     }
+    /* แถวคลิกได้ → ไปที่แท็บสัญญาเช่าของห้องนั้น */
+    .expires-row{
+        cursor:pointer;
+    }
+    .expires-row:hover td{
+        background-color:rgba(0,0,0,0.06);
+    }
 </style>
 <table class="expires-table datatables-basic table dataTable no-footer dtr-column"
     id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
@@ -39,6 +46,10 @@
         @endphp
         @foreach ($list_data as $key => $row2)
         @php
+            // ข้ามห้องที่ยังไม่มีสัญญา (ไม่มี contract ผูกกับ occupancy)
+            if(!$row2->contract || !$row2->contract->contract_end_date){
+                continue;
+            }
             $today = Carbon\Carbon::today();
             $endDate = Carbon\Carbon::parse($row2->contract->contract_end_date); // สมมุติว่า field = contract_end_date
             $daysLeft = $today->diffInDays($endDate, false); // false = ให้ได้ค่าติดลบถ้าเลยแล้ว
@@ -47,7 +58,9 @@
                 continue;
             }
         @endphp
-        <tr class="odd @if($row2->status > 1) @if($daysLeft <= 60 && $daysLeft >= 0) bg-warning-subtle  {{-- ห้องใกล้ครบกำหนด --}}@elseif($daysLeft < 0) bg-secondary-subtle {{-- ห้องที่หมดสัญญาแล้ว --}}@endif @endif">
+        {{-- คลิกแถว → เปิดรายละเอียดห้องที่แท็บ "สัญญาเช่า" (openRoomContract อยู่ใน room/index.blade.php) --}}
+        <tr class="odd expires-row @if($row2->status > 1) @if($daysLeft <= 60 && $daysLeft >= 0) bg-warning-subtle  {{-- ห้องใกล้ครบกำหนด --}}@elseif($daysLeft < 0) bg-secondary-subtle {{-- ห้องที่หมดสัญญาแล้ว --}}@endif @endif"
+            title="ดูสัญญาเช่าห้อง {{ $row2->name }}" onclick="openRoomContract({{ $row2->id }})">
             <td class="text-center">
                 {{ $num++ }}
             </td>
@@ -56,14 +69,14 @@
             </td>
             <td class="text-center">
                 @if ($row2->status != 0)
-                    <span class="text-truncate">{{ @$row2->room_for_rent_main->renter->fullName() ?? '' }}</span>
+                    <span class="text-truncate">{{ $row2->room_for_rent_main?->renter?->fullName() ?? $row2->contract?->renter?->fullName() ?? $row2->contract?->name ?? '' }}</span>
                 @endif
             </td>
             <td class="text-center" >
-                @if($row2->occupancy->booking_type == 1)
-                    <span class="badge bg-info" style="font-size: unset;" text-capitalized="">รายวัน</span>
+                @if($row2->occupancy?->booking_type == 1)
+                    <span class="text-info fw-bold">รายวัน</span>
                 @else
-                    <span class="badge bg-success" style="font-size: unset;" text-capitalized="">รายเดือน</span>
+                    <span class="text-success fw-bold">รายเดือน</span>
                 @endif
             </td>
             <td class="text-center">

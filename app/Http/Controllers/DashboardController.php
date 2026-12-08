@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx as WriterXlsx;
 DB::beginTransaction();
 
 class DashboardController extends Controller
@@ -48,110 +50,115 @@ class DashboardController extends Controller
         // return $lastMonth = Carbon::now()->subMonth()->year;
         // return session("branch_id");
         if(!is_null($id)){
-            session(["branch_id" => $id]);
+            $this->switchBranch($id);
             return redirect('dashboard');
         }
 
 
+        // แถบสถิติ + การ์ดสรุปการชำระค่าเช่า + กราฟย้อนหลัง (ใช้ร่วมกับหน้าวิเคราะห์รายรับค่าเช่ารายเดือน)
+        $data = $this->rentSummaryData($request);
         $data['page_url'] = 'dashboard';
-        $summary = $this->summary(session("branch_id"));
-        $summary_month = $this->summary(session("branch_id"), date('m'), date('Y'));
-        // return $summary['all_receipt_late'];
-        $total = $summary_month['all_receipt_on_time'] + $summary_month['all_receipt_late_with_appointment'] + $summary_month['all_receipt_late'];
-
-        if ($total > 0) {
-            $data['persen_overview'] = "100";
-            $percent_on_time = ($summary_month['all_receipt_on_time'] / $total) * 100;
-            $percent_late_with_appointment = ($summary_month['all_receipt_late_with_appointment'] / $total) * 100;
-            $percent_late = ($summary_month['all_receipt_late'] / $total) * 100;
-        } else {
-            $data['persen_overview'] = "0";
-            $percent_on_time = $percent_late_with_appointment = $percent_late = 0;
-        }
-        $data['percent_on_time'] = number_format($percent_on_time);
-        $data['percent_late_with_appointment'] = number_format($percent_late_with_appointment);
-        $data['percent_late'] = number_format($percent_late);
-        $data['summary'] = $summary;
-        $data['summary_month'] = $summary_month;
 
         return view('dashboard/index', $data);
     }
+
     public function overdue(Request $request)
     {
-        $all_overdue_payment = RentBill::with('payment_list')
-                                        ->whereHas('room_for_rent.room.floor.building', function ($query) {
-                                            $query->where('ref_branch_id', session("branch_id"));
-                                        })
-                                        ->whereIn('ref_status_id', [2, 7])
-                                        ->get()
-                                        ->sum('total_amount'); // ใช้ accessor ในการ sum
-
         $data['page_url'] = 'dashboard';
-        $data['summary'] = $this->summary(session("branch_id"));
-        $data['all_overdue_payment'] = $all_overdue_payment;
+        // หน้านี้ใช้แค่ overdueRoomCount / overdueTotalAmount → คิดจาก overdue_rooms() ตัวเดียวกับใน summary()
+        // (เดิมเรียก summary() ทั้งก้อน โหลดใบเสร็จ/บิลทั้งสาขาหลายรอบ + N+1 total_amount)
+        $overdue_rooms = $this->overdue_rooms(session("branch_id"));
+        $data['summary'] = [
+            'overdueRoomCount' => $overdue_rooms->count(),
+            'overdueTotalAmount' => $overdue_rooms->sum('total_overdue'),
+        ];
         return view('dashboard/overdue', $data);
     }
     public function datatable(Request $request)
     {
-            // 1️⃣ ดึง Room + RentBill + Receipt
-            $rooms = Room::with([
-                    'rent_bill' => function ($q) {
-                        $q->whereIn('ref_status_id', [2, 4, 5, 7])
-                        ->where('ref_type_id', 1)
-                        ->with('receipt');
-                    }
-                ])
-                ->whereHas('floor.building', function ($q) {
-                    $q->where('ref_branch_id', session('branch_id'));
-                })
-                ->get(); // ต้อง get ก่อน เพราะใช้ accessor
+        // 1️⃣ ห้องที่ค้างชำระ + ยอดค้าง (คิดที่เดียวใน overdue_rooms() ใช้ร่วมกับ Excel/PDF/การ์ดสรุป)
+        $rooms = $this->overdue_rooms(session('branch_id'), $request->search);
 
-            // 2️⃣ คำนวณยอดค้างต่อห้อง + กรองเฉพาะที่มียอดค้าง
-            $rooms = $rooms->map(function ($room) {
+        // 2️⃣ Pagination หลัง filter
+        $perPage = self::NO_PAGINATE_LIMIT; // ทั้งโปรเจ็คไม่แบ่งหน้า
+        $page = 1;
 
-                $totalOverdue = 0;
-
-                foreach ($room->rent_bill as $bill) {
-                    $billTotal = $bill->total_amount ?? 0;
-                    $receiptTotal = $bill->receipt?->sum('total_amount') ?? 0;
-
-                    $totalOverdue += ($billTotal - $receiptTotal);
-                }
-
-                $room->total_overdue = $totalOverdue;
-
-                return $room;
-
-            })->filter(function ($room) {
-                return $room->total_overdue > 0;
-            })->values(); // รี index ใหม่
-
-            // 3️⃣ Pagination หลัง filter
-            $perPage = 10;
-            $page = $request->get('page', 1);
-
-            $paginatedRooms = new LengthAwarePaginator(
-                $rooms->forPage($page, $perPage),
-                $rooms->count(),
-                $perPage,
-                $page,
-                [
-                    'path' => $request->url(),
-                    'query' => $request->query()
-                ]
-            );
+        $paginatedRooms = new LengthAwarePaginator(
+            $rooms->forPage($page, $perPage),
+            $rooms->count(),
+            $perPage,
+            $page,
+            [
+                'path' => $request->url(),
+                'query' => $request->query()
+            ]
+        );
 
         $data['list_data'] = $paginatedRooms;
         $data['query'] = request()->query();
-        $data['query']['limit'] = $request->limit ?? 15;
+        $data['query']['limit'] = $perPage;
 
         return view('dashboard/table', $data);
+    }
+    public function overdue_excel(Request $request)
+    {
+        $branch = Branch::find(session('branch_id'));
+        // ใช้คำค้นเดียวกับตารางบนหน้าจอ (ปุ่ม Excel ส่ง search มาด้วย) จะได้ export ตรงกับที่เห็น
+        $results = $this->overdue_rooms(session('branch_id'), $request->search);
+
+        $data =
+        [
+            [
+                "สาขา $branch->name"
+            ],
+            [
+                "ค้างชำระ วันที่ ".date('d/m/Y')
+            ],
+            [
+                "ชื่อ",
+                "ห้อง",
+                "ค้างชำระ",
+                "จำนวนเงินรวม"
+            ]
+        ];
+        // return $data;
+        foreach($results as $row){
+
+            $data[] = [
+                        $row->room_for_rent?->renter?->fullName() ?? '-',
+                        $row->name,
+                        $row->total_overdue,
+                        $row->total_bill,
+            ];
+        }
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
+        $sheet->getStyle(
+            'A1:' . 
+            $sheet->getHighestColumn() . 
+            $sheet->getHighestRow()
+        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+        
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
+        $writer = new WriterXlsx($spreadsheet);
+        $writer->save("upload/export_excel/ค้างชำระ-".date('d-m-Y').".xlsx");
+        return redirect("upload/export_excel/ค้างชำระ-".date('d-m-Y').".xlsx");
     }
     public function detail_invoice($id)
     {
         
         $data['page_url'] = 'bill';
         $invoice = RentBill::with(['receipt.payment_list_not_fine', 'room_for_rent.room.floor.building'])->find($id);
+        if(!$invoice){
+            // modal โหลดผ่าน AJAX — คืนข้อความแทนที่จะให้ 500 เป็นหน้าขาวใน modal
+            return '<div class="modal-body text-center text-danger py-5">ไม่พบข้อมูลบิล</div>';
+        }
         $receipt = Receipt::where('ref_rent_bill_id', $id)->get();
         $fine_invoice = PaymentList::where('ref_payment_id', $id)->where('document_type', 1)->where('fine', 1)->first();
         $data['fine_invoice_price'] = 0;
@@ -164,7 +171,8 @@ class DashboardController extends Controller
             foreach($receipt as $rec){
                 $fine = PaymentList::where('ref_payment_id', $rec->id)->where('document_type', 2)->where('fine', 1)->first();
                 if(@$fine){
-                    $data['fine_price'] = $invoice_fine->price - $fine->price;
+                    // บิลอาจไม่มีรายการค่าปรับ ($invoice_fine = null) แต่ใบเสร็จมี → ต้องกัน null ไม่งั้น error
+                    $data['fine_price'] = ($invoice_fine->price ?? 0) - $fine->price;
                 }
             }
         }
@@ -193,7 +201,8 @@ class DashboardController extends Controller
 
         $prevMonth = str_pad($prevMonth, 2, '0', STR_PAD_LEFT);
         
-        $data['meterPrevious'] = Meter::where('ref_room_id', $contract->ref_room_id)->where('month', $prevMonth)->where('year', $prevYear)->first();
+        // บิลบางใบไม่มี contract ผูกอยู่ → fallback ไปใช้ห้องของบิลเอง
+        $data['meterPrevious'] = Meter::where('ref_room_id', $contract->ref_room_id ?? $invoice->ref_room_id)->where('month', $prevMonth)->where('year', $prevYear)->first();
 
         // if($invoice->ref_status_id == 7){
             return view('dashboard/payment', $data);
@@ -207,15 +216,18 @@ class DashboardController extends Controller
         $invoiceByMonth = \App\Models\Receipt::whereHas('room.floor.building', function ($query) {
                                                     $query->where('ref_branch_id', session("branch_id"));
                                                 })
-                                                ->whereHas('invoice', function ($query) {
-                                                    $query->where('ref_status_id', 5);
-                                                })
+                                                // ->whereHas('invoice', function ($query) {
+                                                //     $query->where('ref_status_id', 5);
+                                                // })
                                                 ->with('payment_list')
                                                 ->where('ref_type_id', 1)
-                                                ->whereYear('updated_at', $year)
+                                                ->where('ref_status_id', '!=', 0) // ไม่นับใบเสร็จที่ยกเลิกแล้ว
+                                                // รายรับแต่ละเดือนต้องนับตาม "วันที่ชำระเงิน"
+                                                // (ของเดิมใช้ updated_at — แก้ไข/ยกเลิกใบเสร็จทีหลัง ยอดจะย้ายไปเดือนที่แก้)
+                                                ->whereYear('payment_date', $year)
                                                 ->get()
                                                 ->groupBy(function ($item) {
-                                                    return (int) $item->updated_at->format('m');
+                                                    return (int) date('n', strtotime($item->payment_date));
                                                 })
                                                 ->map(function ($group) {
                                                     return $group->sum('total_amount');
@@ -239,10 +251,10 @@ class DashboardController extends Controller
     }
     public function invoice($room_id)
     {
-        $room = Room::find($room_id);
+        $room = Room::with('room_for_rent.renter')->find($room_id);
         $branch_id = session('branch_id');
 
-        $invoice = RentBill::with(['room', 'receipt'])
+        $invoice = RentBill::with(['room', 'payment_list', 'receipt.payment_list'])
                                 ->where('ref_room_id', $room_id)
                                 ->whereHas('room.floor.building', function ($q) use ($branch_id) {
                                     $q->where('ref_branch_id', $branch_id);
@@ -256,7 +268,8 @@ class DashboardController extends Controller
                                     $receiptTotal = $bill->receipt?->sum('total_amount') ?? 0;
 
                                     return $billTotal > $receiptTotal; // ค้างจริง
-                                });
+                                })
+                                ->values(); // filter() คง key เดิมไว้ ต้อง reindex ไม่งั้น $invoice[0] ใน view หาย → 500
         // $receipt = Receipt::where('ref_rent_bill_id', $id)->get();
         // $fine_invoice = PaymentList::where('ref_payment_id', $id)->where('document_type', 1)->where('fine', 1)->first();
         // $data['fine_invoice_price'] = 0;

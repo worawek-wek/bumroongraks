@@ -88,7 +88,10 @@
                                 _token : "{{ csrf_token() }}"
                             },
                             success: function(response) {
-                                if(response == true){
+                                if(response && response.status === false){
+                                    // มีห้องที่มีประวัติการใช้งาน → server ไม่ยอมลบ
+                                    Swal.fire('ลบไม่ได้', response.message, 'warning');
+                                } else if(response == true){
                                     loadFloorData();
                                     Swal.fire('ลบชั้นเรียบร้อยแล้ว', '', 'success');
 
@@ -140,7 +143,9 @@
                             }
                         },
                         error: function(error) {
-                            Swal.fire('เกิดข้อผิดพลาด', '', 'error');
+                            // 422 = ชื่อห้องซ้ำในสาขาเดียวกัน (SettingController::room_layout_room_insert)
+                            var msg = (error.responseJSON && error.responseJSON.message) || '';
+                            Swal.fire(msg ? 'เพิ่มห้องไม่ได้' : 'เกิดข้อผิดพลาด', msg, 'error');
                             console.error('เกิดข้อผิดพลาด:', error);
                         }
                     });

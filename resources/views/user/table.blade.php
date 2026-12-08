@@ -42,8 +42,11 @@
                 <td class="text-center" style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#insurance" onclick="view({{ $row->id }})">
                     {{ $list_data->firstItem()+$key }}
                 </td>
-                <td class="text-center" style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#insurance" onclick="view({{ $row->id }})">
-                    {{ $row->name }}
+                <td style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#insurance" onclick="view({{ $row->id }})">
+                    <div class="d-flex align-items-center gap-2">
+                        @include('partials.user-avatar', ['avatarUser' => $row, 'size' => 40, 'zoom' => true])
+                        <span>{{ $row->name }}</span>
+                    </div>
                 </td>
                 {{-- <td class="text-center" style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#insurance" onclick="view({{ $row->id }})">
                     {{ number_format((float)$row->salary) }}
@@ -55,21 +58,13 @@
                     {{ $row->email }}
                 </td>
                 <td class="text-center" style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#insurance" onclick="view({{ $row->id }})">
-                    {{ date('d/m/Y', strtotime($row->work_start_date)) }}
+                    {{ $row->work_start_date ? date('d/m/Y', strtotime($row->work_start_date)) : '-' }}
                 </td>
                 <td class="text-center d-write">
-                    @php 
-                    $ref_position_id_edit = 2;
-                    $branch_check = \App\Models\UserHasBranch::where(["ref_branch_id"=>session("branch_id"), "ref_user_id"=>Auth::id()])->first();
-                    if(@$branch_check){
-                        $ref_position_id_edit = $branch_check->ref_position_id;
-                    }
-                    @endphp
-
                     @if ($row->id == Auth::id())
                         {{ $row->user_has_branch->position->position_name }}
                     @else
-                        @if(@$ref_position_id_edit == 1)
+                        @if(Auth::user()->isOwner())
                             <select name="ref_position_id" class="select2 form-select form-select-lg select2Position2" onchange="change_position(this.value, {{ $row->user_has_branch->id }})">
                                 @foreach ($position as $pos)
                                     <option @if ($row->user_has_branch->ref_position_id == $pos->id)
@@ -87,11 +82,14 @@
                     {{ $row->remark }} 
                 </td>
                 <td class="table-report__action text-center d-write" style="font-size: 12px;">
+                    {{-- นำบุคลากรออกจากสาขา: เฉพาะเจ้าของ และไม่ใช่แถวของตัวเอง (server กันซ้ำใน delete_user_in_branch) --}}
+                    @if (Auth::user()->isOwner() && $row->id != Auth::id())
                     <div class="flex justify-center items-center">
                         <a class="flex items-center text-danger" href="javascript:;" onclick='Delete({{$row->user_has_branch->id}})'>
                             <i class="fa fa-trash" aria-hidden="true"></i>&nbsp; ลบ
                         </a>
                     </div>
+                    @endif
                 </td>
             </tr>
             @endforeach

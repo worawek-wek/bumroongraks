@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -43,10 +43,9 @@
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -59,6 +58,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -85,7 +85,7 @@
                                                     <!-- <label><input type="search" class="form-control"
                                                                 placeholder="Search Product"
                                                                 aria-controls="DataTables_Table_0"></label> -->
-                                                    <div class="dataTables_length mx-n2 ms-2"
+                                                    <div class="dataTables_length d-none mx-n2 ms-2"
                                                         id="DataTables_Table_0_length">
                                                         <label>Show
                                                             <select name="limit" onchange='loadData("{{$page_url}}/datatable")'

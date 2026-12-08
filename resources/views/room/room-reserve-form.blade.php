@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -132,13 +132,26 @@
             width: 100%;
         }
     }
+
+    /* ธีมสีตามหัวข้อ - จองรายเดือน (เขียว) */
+    .theme-month .text-main { color: #16a34a !important; }
+    .theme-month .btn-main { background-color: #16a34a !important; border-color: #16a34a !important; color:#fff !important; }
+    .theme-month .btn-main:hover { background-color: #15803d !important; border-color: #15803d !important; }
+    .theme-month h5.border-bottom { background-color: #f0fdf4 !important; border-bottom: 2px solid #16a34a !important; }
+    /* ปุ่มสลับโหมด - สีตามปลายทาง (รายวัน=ฟ้า, รายเดือน=เขียว) */
+    .btn-to-day { background-color:#ea580c !important; border-color:#ea580c !important; color:#fff !important; }
+    .btn-to-day:hover { background-color:#c2410c !important; border-color:#c2410c !important; color:#fff !important; }
+    .btn-to-month { background-color:#6d28d9 !important; border-color:#6d28d9 !important; color:#fff !important; }
+    .btn-to-month:hover { background-color:#5b21b6 !important; border-color:#5b21b6 !important; color:#fff !important; }
+    /* ปุ่มปิด/รอง - โทนธีมแบบอ่อน */
+    .btn-soft-theme { background-color:#f0fdf4 !important; color:#16a34a !important; border:1px solid #16a34a !important; }
+    .btn-soft-theme:hover { background-color:#16a34a !important; color:#fff !important; }
 </style>
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -151,21 +164,30 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
                         <div class="row ">
                             <div class="col-sm-12">
-                                <div class="card mb-3">
-                                    <div class="card-header">
-                                        <div class="col-sm-12">
-                                            <h4 class="mb-0">
-                                                <i class="tf-icons ti ti-sitemap text-main ti-xl me-2"></i>
-                                                จองห้อง รายเดือน
-                                            </h4>
+                                <div class="card mb-3 theme-month">
+                                    <div class="card-header p-0 border-0 d-flex justify-content-between align-items-center flex-wrap" style="overflow:hidden;">
+                                        <div class="d-inline-block text-white fw-bold py-3 ps-4" style="background: linear-gradient(135deg, #4ade80 0%, #16a34a 100%); padding-right:54px; clip-path: polygon(0 0, 100% 0, calc(100% - 30px) 100%, 0 100%); font-size:1.2rem;">
+                                            <i class="tf-icons ti ti-calendar-check me-2"></i>จองห้อง รายเดือน @include('room.partials.room-name-banner')
                                         </div>
-                                </div>
-                                    <div class="card-body">
+                                    </div>
+                                    <div class="card-body pt-3">
+                                    {{-- ปุ่มสลับโหมด (รวมไว้แถวเดียวกัน) --}}
+                                    <div class="d-flex gap-2 flex-wrap justify-content-end align-items-center px-2 pb-3">
+                                        @if($room_id && @$room->status == 0)
+                                            <button type="button" class="btn btn-label-primary" onclick="saveReserveBasic(); window.location.href='/room/check-in/{{ $room_id }}'">
+                                                <i class="fa-solid fa-right-to-bracket me-2"></i>เปลี่ยนเป็นเข้าพัก รายเดือน
+                                            </button>
+                                        @endif
+                                        <button type="button" class="btn btn-label-warning" onclick="saveReserveBasic(); window.location.href='/room/reserve/day/{{ $room_id }}'">
+                                            <i class="fas fa-sync-alt me-2"></i>เปลี่ยนเป็นจอง รายวัน
+                                        </button>
+                                    </div>
                                     <div class="tab-content p-0" id="pills-tabContent">
                                     <form id="reserve_one_room">
                                         @csrf
@@ -207,18 +229,28 @@
                                                     ];
                                                     $t_phone = "0".rand(800000000, 999999999);
                                                     $t_id_code_number = rand(9000000000000, 9999999999999);
+
+                                                    // สุ่มที่อยู่สำหรับ Test (จังหวัด/อำเภอ/ตำบล/รหัสไปรษณีย์ ให้สัมพันธ์กัน)
+                                                    $t_address = rand(1, 999).'/'.rand(1, 99).' หมู่ '.rand(1, 15);
+                                                    $t_sub = $subdistrict->filter(fn($s) => !empty($s->zip_code));
+                                                    $t_sub = $t_sub->isNotEmpty() ? $t_sub->random() : null;
+                                                    $t_dis = $t_sub ? $district->firstWhere('id', $t_sub->district_id) : null;
+                                                    $t_province_id = $t_dis->province_id ?? null;
+                                                    $t_district_id = $t_dis->id ?? null;
+                                                    $t_subdistrict_id = $t_sub->id ?? null;
+                                                    $t_zipcode = $t_sub->zip_code ?? null;
                                                 }
                                                 @endphp
-                                                <div class="row g-3 p-2">
+                                                <div class="row g-3 p-2 d-none">
                                                     <div class="col-sm-3">
-                                                        <button type="button" class="btn btn-info" onclick="window.location.href='/room/reserve/day/{{ $room_id }}'" data-bs-toggle="modal" data-bs-target="#insertCheckIn">
+                                                        <button type="button" class="btn btn-to-day" onclick="saveReserveBasic(); window.location.href='/room/reserve/day/{{ $room_id }}'" data-bs-toggle="modal" data-bs-target="#insertCheckIn">
                                                             <i class="fas fa-sync-alt me-2"></i>เปลี่ยนเป็นจองรายวัน
                                                         </button>
                                                     </div>
                                             
                                                     @if($room_id && @$room->status == 0)
                                                         <div class="col-sm-9 text-end">
-                                                            <button type="button" class="btn btn-success" onclick="window.location.href='/room/check-in/{{ $room_id }}'" data-bs-toggle="modal" data-bs-target="#insertCheckIn">
+                                                            <button type="button" class="btn btn-to-month" onclick="saveReserveBasic(); window.location.href='/room/check-in/{{ $room_id }}'" data-bs-toggle="modal" data-bs-target="#insertCheckIn">
                                                                 <i class="fa-solid fa-right-to-bracket me-2"></i>เปลี่ยนเป็นเข้าพักรายเดือน
                                                             </button>
                                                         </div>
@@ -246,6 +278,7 @@
                                                                 <label class="form-check-label ms-1" for="booking_type_3"> รายปี </label>
                                                             </div> --}}
                                                         <div></div>
+                                                        @include('room.partials.renter-lookup') {{-- ดึงข้อมูลจากผู้เช่าเก่า (ค้นจากเลขบัตร) --}}
                                                         <div class="col-sm-2">
                                                             <label for="exampleFormControlSelect1" class="form-label">คำนำหน้า</label>
                                                             <select name="prefix" class="form-select" id="exampleFormControlSelect1"
@@ -262,7 +295,7 @@
                                                         </div>
                                                         <div class="col-sm-5">
                                                             <label for="exampleFormControlInput2" class="form-label">นามสกุล</label>
-                                                            <input type="text" name="surname" class="form-control" id="exampleFormControlInput2" placeholder="ชื่อจริง" value="{{ $thaiSurnames[array_rand($thaiSurnames)] }}" />
+                                                            <input type="text" name="surname" class="form-control" id="exampleFormControlInput2" placeholder="นามสกุล" value="{{ $thaiSurnames[array_rand($thaiSurnames)] }}" />
                                                         </div>
                                                         <div class="col-sm-6">
                                                             <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)</label><span class="text-danger">*</span>
@@ -272,16 +305,28 @@
                                                             <label for="exampleFormControlInput4" class="form-label">เลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>
                                                             <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="เลขบัตรประชาชน/Passport" value="{{ @$t_id_code_number }}" oninput="this.value=this.value.slice(0,13);" required />
                                                         </div>
+                                                        <div class="col-sm-6">
+                                                            <label for="id_card_image" class="form-label">รูปบัตรประชาชน/หลักฐานผู้จอง</label>
+                                                            <input type="file" name="id_card_image" class="form-control" id="id_card_image" accept="image/*"
+                                                                onchange="var p=document.getElementById('id_card_image_preview'); if(this.files&&this.files[0]){var r=new FileReader();r.onload=function(e){p.src=e.target.result;p.style.display='block';};r.readAsDataURL(this.files[0]);}else{p.style.display='none';}">
+                                                            <img id="id_card_image_preview" src="#" alt="" style="display:none;max-height:120px;margin-top:8px;border:1px solid #dbdbdb;border-radius:5px;">
+                                                        </div>
+                                                        <div class="col-sm-6">
+                                                            @include('room.partials.birthdate-field', [
+                                                                'birthdate' => @$t_birthdate,
+                                                                'uid' => 'reserve_month',
+                                                            ])
+                                                        </div>
                                                         <div class="col-sm-12">
                                                             <label for="exampleFormControlInput5" class="form-label">ที่อยู่ตามสำเนาทะเบียนบ้าน</label>
-                                                            <input type="text" name="address" class="form-control" id="exampleFormControlInput5" placeholder="เลขที่ ซอย ถนน อาคาร ห้องเลขที่ หรือหมู่บ้าน"/>
+                                                            <input type="text" name="address" class="form-control" id="exampleFormControlInput5" placeholder="เลขที่ ซอย ถนน อาคาร ห้องเลขที่ หรือหมู่บ้าน" value="{{ @$t_address }}"/>
                                                         </div>
                                                         <div class="col-sm-4">
                                                             <label>เลือกจังหวัด</label>
                                                             <select name="ref_province_id" id="select2Basic" class="">
                                                                 <option selected disabled hidden value="">เลือกจังหวัด</option>
                                                                 @foreach ($province as $pro)
-                                                                    <option value="{{ $pro->id }}">{{ $pro->name_in_thai }}</option>
+                                                                    <option value="{{ $pro->id }}" @selected($pro->id == @$t_province_id)>{{ $pro->name_in_thai }}</option>
                                                                 @endforeach
                                                             </select>
                                                         </div>
@@ -290,7 +335,7 @@
                                                             <select name="ref_district_id" id="select2District99" class="">
                                                                 <option selected disabled hidden value="">เลือกอำเภอ</option>
                                                                 @foreach ($district as $dis)
-                                                                    <option value="{{ $dis->id }}">{{ $dis->name_in_thai }}</option>
+                                                                    <option value="{{ $dis->id }}" @selected($dis->id == @$t_district_id)>{{ $dis->name_in_thai }}</option>
                                                                 @endforeach
                                                             </select>
                                                         </div>
@@ -299,13 +344,13 @@
                                                             <select name="ref_subdistrict_id" id="select2Subdistrict" class="">
                                                                 <option selected disabled hidden value="">เลือกตำบล</option>
                                                                 @foreach ($subdistrict as $sub_dis)
-                                                                    <option value="{{ $sub_dis->id }}">{{ $sub_dis->name_in_thai }}</option>
+                                                                    <option value="{{ $sub_dis->id }}" @selected($sub_dis->id == @$t_subdistrict_id)>{{ $sub_dis->name_in_thai }}</option>
                                                                 @endforeach
                                                             </select>
                                                         </div>
                                                         <div class="col-sm-6">
                                                             <label for="zipcode" class="form-label">รหัสไปรษณีย์</label>
-                                                            <input type="number" name="zipcode" class="form-control" id="zipcode" placeholder="รหัสไปรษณีย์"/>
+                                                            <input type="number" name="zipcode" class="form-control" id="zipcode" placeholder="รหัสไปรษณีย์" value="{{ @$t_zipcode }}"/>
                                                         </div>
                                                         <div class="col-sm-6">
                                                             <label for="booking_date" class="form-label">วันที่จอง</label>
@@ -315,14 +360,7 @@
                                                             <label for="exampleFormControlInput12" class="form-label">ช่องทางการจอง</label>
                                                             {{-- <input type="text" name="booking_channel" class="form-control" id="exampleFormControlInput12" placeholder="ช่องทางการจอง" value="จองโดยตรงกับที่พัก" /> --}}
                                                             
-                                                            <select name="booking_channel" id="booking_channel" class="form-control" required>
-                                                                <option value="Walk-in">Walk-in</option>
-                                                                <option value="Agents">Agents</option>
-                                                                <option value="Expedia.com">Expedia.com</option>
-                                                                <option value="Agoda.com">Agoda.com</option>
-                                                                <option value="Air B&B">Air B&B</option>
-                                                                <option value="Direct booking">Direct booking</option>
-                                                            </select>
+                                                            @include('room.partials.booking-channel-field')
                                                         </div>
                                                     </div>
                                                 </div>
@@ -357,7 +395,7 @@
                                                                 
                                                                 <select name="room_text_id[]" id="selectAllRooms" multiple>
                                                                     @foreach ($all_rooms as $op)
-                                                                        <option value="{{ $op->id }}">{{ $op->name }}</option>
+                                                                        <option value="{{ $op->id }}">{{ $op->name }}@if ($op->status == 1) (ติดจอง)@endif</option>
                                                                     @endforeach
                                                                 </select>
 
@@ -418,11 +456,7 @@
                                                                                             @foreach ($floor->room as $room)
 
                                                                                                 <div class="form-check d-flex align-items-center mb-1">
-                                                                                                    <input name="buildings[{{ $build->id }}][{{ $floor->id }}][]" value="{{ $room->id }}" class="form-check-input room-selected buildings-{{ $build->id }} floors-{{ $floor->id }}" type="checkbox" id="{{ $room->id }}" onchange="room_selected()"
-                                                                                                    {{-- @if ($room->status != 0)
-                                                                                                        disabled
-                                                                                                    @endif --}}
-                                                                                                    />
+                                                                                                    <input name="buildings[{{ $build->id }}][{{ $floor->id }}][]" value="{{ $room->id }}" class="form-check-input room-selected buildings-{{ $build->id }} floors-{{ $floor->id }}" type="checkbox" id="{{ $room->id }}" onchange="room_selected()" />
                                                                                                     <label for="{{ $room->id }}" class="form-check-label ms-2">
                                                                                                         <span class="mb-0 h6">{{ $room->name }} 
                                                                                                             @if ($room->status == 1)
@@ -467,8 +501,12 @@
                                                     </h5>
                                                     <div class="row g-3 p-4 pt-1">
                                                         <div class="col-sm-3 reserve_month">
-                                                            <label for="deposit" class="form-label">ค่ามัดจำ (บาท)</label><span class="text-danger">*</span>
-                                                            <input type="number" name="deposit" class="form-control" id="deposit" placeholder="ค่ามัดจำ (บาท)" value="0" required />
+                                                            <label for="deposit" class="form-label">ค่ามัดจำ (บาท/ห้อง)</label><span class="text-danger">*</span>
+                                                            <input type="number" name="deposit" class="form-control" id="deposit" placeholder="ค่ามัดจำ (บาท)" value="0" required oninput="calculateMonthTotal()" />
+                                                        </div>
+                                                        <div class="col-sm-3 reserve_month">
+                                                            <label for="month_grand_total" class="form-label">ยอดรวม (บาท)</label>
+                                                            <input type="text" class="form-control" id="month_grand_total" placeholder="ยอดรวม (บาท)" value="0" readonly />
                                                         </div>
                                                         <div class="col-sm-3 reserve_day">
                                                             <label for="grand_total" class="form-label">ค่าเช่าห้องรวม (บาท)</label><span class="text-danger">*</span>
@@ -477,7 +515,7 @@
                                                         <div class="col-sm-12">
                                                         
                                                         {{-- <div id="paymentChanel_Res2"> --}}
-                                                            <div class="col-sm-6 mb-2">
+                                                            <div class="col-sm-3 mb-2">
                                                                 <label for="payment_date">วันที่ชำระเงิน</label>
                                                                 <input type="text" name="payment_date" class="form-control datepicker" id="payment_date" autocomplete="off" value="{{date('d/m/Y')}}"/>
                                                             </div>
@@ -505,17 +543,17 @@
                                                                     @endforeach
                                                                 </select>
                                                             </div>
-                                                            <div class="col-sm-3 mb-2">
+                                                            {{-- <div class="col-sm-3 mb-2">
                                                                 <label for="transfer_time">เวลาโอนเงิน</label>
                                                                 <input type="time" name="transfer_time" class="form-control" placeholder="" id="transfer_time" autocomplete="off"/>
-                                                            </div>
+                                                            </div> --}}
                                                             {{-- <div class="col-sm-6 mb-2">
                                                                 <label for="payment_date2">วันที่โอนเงิน</label><span class="text-danger"> *</span>
                                                                 <input type="text" name="payment_date2" class="form-control" placeholder="" id="payment_date2" autocomplete="off" value="{{date('d/m/Y')}}" required/>
                                                             </div> --}}
-                                                            <div class="col-sm-10 mt-3">
-                                                                <label for="evidence_of_money_transfer">แนบหลักฐานการโอน</label>
-                                                                <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="evidence_of_money_transfer" accept="image/*">
+                                                            <div class="col-sm-10 mt-3" id="reserveMonthSlipBox">
+                                                                <label for="evidence_of_money_transfer">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
+                                                                <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="evidence_of_money_transfer" accept="image/*" >
                                                                 <div class="preview-container">
                                                                     <img id="preview1" src="" alt="Preview 1" style="display: none; width:30%">
                                                                 </div>
@@ -527,6 +565,8 @@
                                                             <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq3" value="3"> 
                                                             <label class="form-check-label" for="defaultRadioqq3"> บัตรเครดิต </label>
                                                         </div>
+                                                        {{-- เลือกบัตรเครดิต → ช่องแนบสลิปถูกย้ายมาไว้ตรงนี้ --}}
+                                                        <div id="reserveMonthSlipCredit" class="px-4" style="display:none;"></div>
                                                         <div class="col-sm-11 mt-3">
                                                             <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq4" value="4"> 
                                                             <label class="form-check-label" for="defaultRadioqq4"> Agoda </label>
@@ -539,12 +579,17 @@
                                                             <input name="payment_channel" class="form-check-input me-1 reservation_payment_channel" type="radio" id="defaultRadioqq6" value="6"> 
                                                             <label class="form-check-label" for="defaultRadioqq6"> Airbnb </label>
                                                         </div>
+                                                        {{-- หมายเหตุการชำระเงิน → บันทึกลงใบเสร็จ (receipts.remark) --}}
+                                                        <div class="col-sm-11 mt-3">
+                                                            <label class="form-label">หมายเหตุการชำระเงิน</label>
+                                                            <textarea name="payment_remark" class="form-control" rows="2" placeholder="หมายเหตุ"></textarea>
+                                                        </div>
                                                         {{-- /////////// --}}
                                                     </div>
                                                 </div>
                                                 <div class="modal-footer rounded-0 justify-content-center">
                                                     {{-- <button type="button" class="btn btn-label-secondary me-2">ปิด</button> --}}
-                                                    <button type="submit" class="btn btn-main">บันทึก</button>
+                                                    <button type="submit" class="btn btn-main">บันทึกและชำระการจอง</button>
                                                 </div>
                                             </form>
                                         </div>
@@ -607,7 +652,7 @@
                         </div>
                     </div>
                     <div class="modal-footer rounded-0 justify-content-center">
-                        <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">ปิด</button>
+                        <button type="button" class="btn btn-soft-theme" data-bs-dismiss="modal">ปิด</button>
                         <button type="submit" id="submit_reservation_form_all" class="btn btn-main" disabled>บันทึก</button>
                     </div>
                 </form>
@@ -616,22 +661,56 @@
     </div>
 </html>
 <iframe id="print-iframe" style="display: none;"></iframe>
+@include('room.partials.reserve-preserve-basic')
 <script>
     var bookingType = 'month';
     reserve_day_month('month');
     function reserve_day_month(i){
         bookingType = i;
         if(i == 'day'){
-            $('.reserve_month').css('display', 'none');
-            $('.reserve_day').css('display', 'block');
+            toggle_booking_fields($('.reserve_month'), false);
+            toggle_booking_fields($('.reserve_day'), true);
         }else{
-            $('.reserve_month').css('display', 'block');
-            $('.reserve_day').css('display', 'none');
+            toggle_booking_fields($('.reserve_day'), false);
+            toggle_booking_fields($('.reserve_month'), true);
         }
+    }
+
+    // ซ่อน/แสดงช่องตามรูปแบบการจอง พร้อมถอด required ของฝั่งที่ถูกซ่อน
+    // ช่อง required ที่ซ่อนอยู่ทำให้ checkValidity() เป็น false แต่ reportValidity() โชว์ข้อความไม่ได้
+    // (เบราว์เซอร์โฟกัสช่องที่ซ่อนไม่ได้) ผลคือ "กดบันทึกแล้วเงียบ ไม่มีอะไรเกิดขึ้น"
+    function toggle_booking_fields($group, show){
+        $group.css('display', show ? 'block' : 'none');
+        sync_required_fields($group, show);
+    }
+
+    // ถอด required ของช่องในกลุ่มที่ถูกซ่อน และคืนให้เมื่อกลับมาแสดง
+    // ใช้ทั้งกับรูปแบบการจอง (รายวัน/รายเดือน) และแผงเลือกห้องที่สลับไปมา
+    function sync_required_fields($group, show){
+        $group.find('input, select, textarea').each(function(){
+            if (show) {
+                if ($(this).data('reqHidden')) {
+                    this.required = true;
+                    $(this).removeData('reqHidden');
+                }
+            } else if (this.required) {
+                this.required = false;
+                $(this).data('reqHidden', true);
+            }
+        });
     }
 
     $('.reservation_payment_channel').on('change', function() {
         const paymentChannel = $('.reservation_payment_channel:checked').val();
+
+        // ช่องแนบสลิปใช้ร่วมกัน: โอนเงิน = อยู่ในกล่องโอนเงิน, บัตรเครดิต = ย้ายไปไว้ใต้ตัวเลือกบัตรเครดิต
+        // บัตรเครดิต(3) / Agoda(4) / Expedia(5) / Airbnb(6) ต้องแนบหลักฐาน → ย้ายกล่องแนบสลิปไปไว้ใต้ตัวเลือกที่เลือก
+        if (paymentChannel === '3' || paymentChannel === '4' || paymentChannel === '5' || paymentChannel === '6') {
+            $('#reserveMonthSlipCredit').insertAfter($('.reservation_payment_channel:checked').closest('div')).append($('#reserveMonthSlipBox')).show();
+        } else {
+            $('#paymentChanel_Res').append($('#reserveMonthSlipBox'));
+            $('#reserveMonthSlipCredit').hide();
+        }
 
         if (paymentChannel === '2') {
             // แสดงช่องโอนเงิน
@@ -641,6 +720,7 @@
             // ใส่ required
             $('#ref_bank_id').attr('required', true);
             $('#payment_date2').attr('required', true);
+            $('#evidence_of_money_transfer').attr('required', true);
         } else {
             // แสดงช่องเงินสด
             $('#paymentChanel_Res').hide();
@@ -649,6 +729,7 @@
             // เอา required ออก
             $('#ref_bank_id').removeAttr('required');
             $('#payment_date2').removeAttr('required');
+            $('#evidence_of_money_transfer').removeAttr('required');
         }
     });
 
@@ -657,6 +738,7 @@
         $('.reservation_payment_channel:checked').trigger('change');
     });
     toggleSelectFields();
+    var selectFieldsReady = false;   // รอบแรกคือตอนโหลดหน้า ยังไม่ต้องล้างแผงห้อง (ไม่งั้นยิง AJAX ทิ้งเปล่า ๆ)
     function toggleSelectFields() {
         const selectChannel = document.querySelector('input[name="select_channel"]:checked').value;
         const selectForm = document.getElementById('selectForm');
@@ -666,16 +748,36 @@
             selectForm.style.display = 'block';
             $('.selectForm1').show();
             $('.selectForm2').hide();
+            sync_required_fields($('.selectForm2'), false);   // ช่องในแผงที่ซ่อน ห้ามค้าง required ไม่งั้นกดบันทึกแล้วเงียบ
+            sync_required_fields($('.selectForm1'), true);
+            // ล้างแผง "ติ๊กชื่อห้อง" (เหมือนฟอร์มรายวัน) ไม่งั้นช่องห้องเดิมจะค้างอยู่ ซ้ำ id/name กับแผงที่ใช้งานอยู่
+            // → $("#end_stay_date1") ไปเจอช่องของแผงที่ซ่อน วันที่สิ้นสุดสัญญาเลยไม่ถูกคำนวณ และค่าที่ส่งไปก็เป็นของแผงที่ซ่อน
+            if (selectFieldsReady) {
+                $('.room-selected').prop('checked', false);
+                room_selected();
+            }
             $('#ref_bank_id').attr('required', true);
             $('#select_date2').attr('required', true);
-            
+
         } else {
             selectForm.style.display = 'none';
             $('.selectForm1').hide();
             $('.selectForm2').show();
+            sync_required_fields($('.selectForm1'), false);   // ช่องในแผงที่ซ่อน ห้ามค้าง required ไม่งั้นกดบันทึกแล้วเงียบ
+            sync_required_fields($('.selectForm2'), true);
+            // ล้างแผง "พิมพ์ชื่อห้อง" ด้วยเหตุผลเดียวกัน (กัน id/name ซ้ำระหว่างสองแผง)
+            if (selectFieldsReady) {
+                // อ่าน instance จาก element ตรง ๆ (ตัวแปร tomAllRooms ถูกประกาศไว้ใน $(document).ready จึงเรียกจากตรงนี้ไม่ได้)
+                var allRoomsEl = document.getElementById('selectAllRooms');
+                if (allRoomsEl && allRoomsEl.tomselect) { allRoomsEl.tomselect.clear(true); }
+                $('#selectAllRooms').val([]).change();
+            }
             $('#ref_bank_id').removeAttr('required');
             $('#select_date2').removeAttr('required')
         }
+        // แผงที่เพิ่งถูกแสดงอาจมีช่องของอีกรูปแบบ (รายวัน/รายเดือน) ปนอยู่ → จัดสถานะ required ให้ตรงกับรูปแบบปัจจุบัน
+        reserve_day_month(bookingType);
+        selectFieldsReady = true;
     }
     function room_in_building_selected(buildingClass) {
         // checkbox หลัก
@@ -711,13 +813,29 @@
         const allChecked = Array.from(roomCheckboxes).every(cb => cb.checked);
         buildingCheckbox.checked = allChecked;
     }
+
+    // คำนวณยอดรวม (สำหรับแสดงเท่านั้น ไม่ได้ส่งไปบันทึก) = ค่ามัดจำต่อห้อง × จำนวนห้องที่เลือก
+    function calculateMonthTotal() {
+        var deposit = parseFloat($('#deposit').val()) || 0;
+        // รวมห้องจากทั้งสองกล่อง (#room-selected, #room-selected1) แล้วตัดห้องซ้ำด้วย id
+        var roomIds = {};
+        $('#room-selected [id^=start_stay_date], #room-selected1 [id^=start_stay_date]').each(function () {
+            roomIds[this.id] = true;
+        });
+        var roomCount = Object.keys(roomIds).length;
+        $('#month_grand_total').val((deposit * roomCount).toLocaleString());
+    }
+    $(function () {
+        calculateMonthTotal();
+        // อัปเดตยอดรวมอัตโนมัติเมื่อจำนวนห้องที่เลือกเปลี่ยน (เฝ้าดูทั้งสองกล่อง)
+        ['room-selected', 'room-selected1'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) new MutationObserver(calculateMonthTotal).observe(el, { childList: true, subtree: true });
+        });
+    });
 </script>
     
-{{-- @if($room_id) --}}
-<script>
-    selected()
-</script>
-{{-- @endif --}}
+{{-- selected() ถูกเรียกในสคริปต์ด้านล่าง (if (room_id) selected();) หลังโหลด jQuery แล้ว — เดิมเรียกตรงนี้ก่อนประกาศฟังก์ชัน ได้ ReferenceError --}}
 
 <script>
     $(document).ready(function() {
@@ -738,21 +856,21 @@
         tomProvince = new TomSelect("#select2Basic", {
                         create: false,
                         maxItems: 1,
-                        allowEmptyOption: true,
+                        allowEmptyOption: false,
                         sortField: { field: "text", direction: "asc" }
                     });
 
         tomDistrict = new TomSelect("#select2District99", {
                         create: false,
                         maxItems: 1,
-                        allowEmptyOption: true,
+                        allowEmptyOption: false,
                         sortField: { field: "text", direction: "asc" }
                     });
 
         tomSubdistrict = new TomSelect("#select2Subdistrict", {
                         create: false,
                         maxItems: 1,
-                        allowEmptyOption: true,
+                        allowEmptyOption: false,
                         sortField: { field: "text", direction: "asc" }
                     });
 
@@ -815,7 +933,7 @@
                         tomDistrict = new TomSelect("#select2District99", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';
@@ -854,7 +972,7 @@
                         tomSubdistrict = new TomSelect("#select2Subdistrict", {
                             create: false,
                             maxItems: 1,
-                            allowEmptyOption: true,
+                            allowEmptyOption: false,
                             sortField: { field: "text", direction: "asc" }
                         });
                         document.getElementById('loadingOverlay').style.display = 'none';
@@ -1117,10 +1235,22 @@
             }).then((result) => {
                 if (result.isConfirmed) {
                     document.getElementById('loadingOverlay').style.display = 'flex';
+
+                    // แผงเลือกห้องที่ซ่อนอยู่ใช้ name ซ้ำกับแผงที่ใช้งานจริง (room[5][end_stay_date] ฯลฯ)
+                    // PHP จะเอาค่าตัวท้ายไปใช้ → ปิดช่องของแผงที่ซ่อนไว้ก่อนสร้าง FormData แล้วค่อยเปิดคืน
+                    var $offFields = $('.selectForm1:hidden, .selectForm2:hidden')
+                                        .find('input, select, textarea')
+                                        .not(':disabled')
+                                        .prop('disabled', true);
+                    var reserveFormData = new FormData(document.getElementById('reserve_one_room')); // FormData เพื่อแนบรูปบัตรประชาชนได้
+                    $offFields.prop('disabled', false);
+
                     $.ajax({
                         url: url_reserve, // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
                         type: 'POST',
-                        data: $(this).serialize(),
+                        data: reserveFormData,
+                        processData: false,
+                        contentType: false,
                         success: function(response) {
                             document.getElementById('loadingOverlay').style.display = 'none';
                             if(response.message == null){
@@ -1128,38 +1258,32 @@
                                 $('#reserve_one_room').css('opacity', '0.7');
                                 $('#reserve_one_room').css('pointer-events', 'none');
                                 
-                                var cancelButtonText = "รายละเอียดการจอง";
-
-                                if (Array.isArray(response) && response.length > 1) {
-                                    // มีหลายรายการ (>1)
-                                    cancelButtonText = "ผังห้อง";
-                                }
-                                Swal.fire({
-                                    title: 'เพิ่มการจองเรียบร้อยแล้ว',
-                                    text: 'คุณต้องการปริ้นใบเสร็จหรือไม่?',
-                                    icon: 'success',
-                                    showCancelButton: true,
-                                    confirmButtonText: 'พิมพ์ใบเสร็จ',
-                                    cancelButtonText: cancelButtonText,
-                                }).then((result) => {
-                                    document.getElementById('loadingOverlay').style.display = 'flex';
-
-                                    if (result.isConfirmed) {
-                                        // ผู้ใช้เลือกปริ้น
-                                        const receiptIds = response.map(item => item.receipt_id).join(',');
-                                        printPdf(receiptIds);
-                                    } else {
-                                        // ผู้ใช้เลือกไม่ปริ้น
-                                        // ทำอย่างอื่นที่ต้องการ เช่น รีเฟรชหน้า หรือปิด modal
-                                        
-                                        if (Array.isArray(response) && response.length > 1) {
-                                            // มีหลายรายการ (>1)
-                                            return window.location.href = '/room';
+                                // แสดง Swal ผลการจอง — เปิดใหม่อีกครั้งหลังปิด print dialog เพื่อให้ Swal "ยังอยู่เหมือนเดิม"
+                                (function showReserveResult(){
+                                    var cancelButtonText = (Array.isArray(response) && response.length > 1) ? "ผังห้อง" : "รายละเอียดการจอง";
+                                    Swal.fire({
+                                        title: 'เพิ่มการจองเรียบร้อยแล้ว',
+                                        text: 'คุณต้องการปริ้นใบเสร็จหรือไม่?',
+                                        icon: 'success',
+                                        showCancelButton: true,
+                                        confirmButtonText: 'พิมพ์ใบเสร็จ',
+                                        cancelButtonText: cancelButtonText,
+                                    }).then((result) => {
+                                        if (result.isConfirmed) {
+                                            // พิมพ์ใบเสร็จ → หลังปิด print dialog ค่อยเปิด Swal เดิมขึ้นมาอีกครั้ง
+                                            document.getElementById('loadingOverlay').style.display = 'flex';
+                                            const receiptIds = response.map(item => item.receipt_id).join(',');
+                                            printPdf(receiptIds, showReserveResult);
+                                        } else {
+                                            // ไม่พิมพ์ / Swal หาย → ไปหน้ารายละเอียดการจอง (หรือผังห้องถ้าหลายรายการ)
+                                            document.getElementById('loadingOverlay').style.display = 'flex';
+                                            if (Array.isArray(response) && response.length > 1) {
+                                                return window.location.href = '/room';
+                                            }
+                                            window.location.href = '/room/check-in-detail/'+response[0].occupancy_id;
                                         }
-                                        window.location.href = '/room/check-in-detail/'+response[0].occupancy_id;
-                                    }
-
-                                });
+                                    });
+                                })();
                             }else{
                                 Swal.fire({ html: `<div style="color:red; font-size: 20px;">${response.message}</div>`, icon: 'error'} );
                             }
@@ -1263,34 +1387,40 @@
             });
         });
         
-        function printPdf(id) {
+        function printPdf(id, onDone) {
             $.ajax({
                 url: '/pdf/receipt_all_download/'+id,
                 type: 'GET',
                 success: function(response) {
-                    
-                    const link = document.createElement('a');
-                    link.href = response.file_url; // ไฟล์ PDF ใน public
-                    link.download = response.file_name; // ชื่อไฟล์ที่ดาวน์โหลด
-                    link.click();
+                    // เปิดหน้าพิมพ์ผ่าน iframe (เหมือนเดิม)
+                    function openPrint() {
+                        const iframe = document.getElementById('print-iframe');
+                        const doc = iframe.contentWindow.document;
+                        doc.open();
+                        doc.write(response.html);
+                        doc.close();
 
-                    const iframe = document.getElementById('print-iframe');
-                    const doc = iframe.contentWindow.document;
-                    doc.open();
-                    doc.write(response.html);
-                    doc.close();
+                        // รอโหลดก่อนค่อยพิมพ์
+                        iframe.onload = function () {
+                            // เมื่อปิด print dialog (พิมพ์/ยกเลิกก็ได้) → เรียก callback
+                            if (typeof onDone === 'function') {
+                                iframe.contentWindow.onafterprint = function () { onDone(); };
+                            }
+                            iframe.contentWindow.focus();
+                            iframe.contentWindow.print();
+                        };
+                        document.getElementById('loadingOverlay').style.display = 'none';
+                    }
 
-                    // รอโหลดก่อนค่อยพิมพ์
-                    iframe.onload = function () {
-                        iframe.contentWindow.focus();
-                        iframe.contentWindow.print();
-                    };
-                    document.getElementById('loadingOverlay').style.display = 'none';
+                    // ยกเลิกการดาวน์โหลดไฟล์ PDF อัตโนมัติ (downloadReceiptPdf) — เปิดหน้าพิมพ์อย่างเดียว
+                    openPrint();
 
                 },
                 error: function(xhr) {
+                    document.getElementById('loadingOverlay').style.display = 'none';
                     alert('เกิดข้อผิดพลาด');
                     console.error(xhr.responseText);
+                    if (typeof onDone === 'function') onDone(); // กัน flow ค้างถ้าโหลด PDF ไม่สำเร็จ
                 }
             });
         }

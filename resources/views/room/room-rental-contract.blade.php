@@ -18,12 +18,12 @@
                 <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="" value="{{ $renter->phone }}" />
             </div>
             <div class="col-sm-6">
-                <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชนผู้เข้าพัก</label>
+                <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน/Passport ผู้เข้าพัก</label>
                 <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="" value="{{ $renter->id_card_number }}" />
             </div>
             <div class="col-sm-6">
                 <label for="contract_date" class="form-label">วันที่ทำสัญญา</label>
-                <input type="text" name="contract_date" class="form-control" placeholder="" id="contract_date" value="{{ date('d/m/Y', strtotime(@$room_for_rent[0]->start_stay_date)) }}" required autocomplete="off" onchange="initContractFormScript()"/>
+                <input type="text" name="contract_date" class="form-control" placeholder="วัน/เดือน/ปี" id="contract_date" value="{{ @$room_for_rent[0]->start_stay_date ? date('d/m/Y', strtotime($room_for_rent[0]->start_stay_date)) : '' }}" required autocomplete="off" onchange="initContractFormScript()"/>
             </div>
             <div class="col-sm-6">
                 <label class="form-label">ระยะเวลาทำสัญญา(เดือน)</label>
@@ -31,7 +31,7 @@
             </div>
             <div class="col-sm-6">
                 <label for="contract_end_date" class="form-label">วันที่สิ้นสุดสัญญา </label>
-                <input type="text" name="contract_end_date" class="form-control" placeholder="" id="contract_end_date" required autocomplete="off" value="{{ date('d/m/Y', strtotime(@$room_for_rent[0]->end_stay_date)) }}" readonly/>
+                <input type="text" name="contract_end_date" class="form-control" placeholder="วัน/เดือน/ปี" id="contract_end_date" required autocomplete="off" value="{{ @$room_for_rent[0]->end_stay_date ? date('d/m/Y', strtotime($room_for_rent[0]->end_stay_date)) : '' }}" readonly/>
             </div>
             <div class="col-sm-12">
                 <label for="remark" class="form-label">หมายเหตุ</label>
@@ -64,9 +64,9 @@
                             'room_for_rents.deposit',
                             'room_for_rents.payment_received_date',
                             'contracts.id as contract_id',
-                            'renters.id as renter_id',
-                            DB::raw("CONCAT(renters.name, ' ', IFNULL(renters.surname, '')) as full_name")
+                            'renters.id as renter_id'
                         )
+                        ->addSelect(\App\Http\Controllers\RoomController::contractRenterColumns()) // ข้อมูลผู้เช่าตามสัญญา
                         ->orderByDesc('contracts.created_at')
                         ->first();
         $meter = \App\Models\Meter::where('ref_room_id', $item->ref_room_id)->orderBy('id','DESC')->first();
@@ -174,8 +174,9 @@
         const contractDateToField = $('#contract_end_date');
 
         // ใช้ on('input') แทน .change() เพื่อให้ตอบสนองทันทีที่พิมพ์
-        contractDateField.on('input', updateContractDateTo);
-        periodField.on('input', updateContractDateTo);
+        // เลือกวันจากปฏิทินยิง change/changeDate ไม่ใช่ input → ต้องดักด้วย ไม่งั้นวันสิ้นสุดไม่ตาม
+        contractDateField.on('input change changeDate', updateContractDateTo);
+        periodField.on('input change', updateContractDateTo);
 
         function updateContractDateTo() {
             const contractDate = contractDateField.val();

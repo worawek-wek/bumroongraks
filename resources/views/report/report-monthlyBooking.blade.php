@@ -1,7 +1,7 @@
 <!doctype html>
 
 <html lang="en" class="light-style layout-navbar-fixed layout-menu-fixed layout-compact" dir="ltr"
-    data-theme="theme-default" data-assets-path="assets/" data-template="vertical-menu-template">
+    data-theme="theme-default" data-assets-path="assets/" data-template="horizontal-menu-template">
 
 <head>
     @include('layout/inc_header')
@@ -19,14 +19,21 @@
     padding-top: 14px;
     padding-bottom: 14px;
 }
+/* การ์ดสรุปด้านบน (4 ใบ) */
+.mb-stat-card { border: 1px solid rgba(0,0,0,.08); box-shadow: none; }
+.mb-stat-card .card-body { min-height: 125px; }
+.mb-stat-icon {
+    width: 80px; height: 80px; border-radius: 50%; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.mb-stat-icon i { font-size: 28px; }
 </style>
 
 <body>
     <!-- Layout wrapper -->
-    <div class="layout-wrapper layout-content-navbar">
+    <div class="layout-wrapper layout-navbar-full layout-horizontal layout-without-menu">
         <div class="layout-container">
             <!-- Menu -->
-            @include('layout/inc_sidemenu')
             <!-- / Menu -->
 
             <!-- Layout container -->
@@ -39,6 +46,7 @@
 
                 <!-- Content wrapper -->
                 <div class="content-wrapper">
+                    @include('layout/inc_sidemenu') {{-- เมนูด้านบน (horizontal) --}}
                     <!-- Content -->
 
                     <div class="container-xxl flex-grow-1 container-p-y">
@@ -53,42 +61,47 @@
                                                     รายงานจองรายเดือน
                                                 </h4>
                                             </div>
-                                            <div class="col-sm-6">
-                                                <div class="card card-border-shadow-success h-100">
-                                                    <div
-                                                        class="card-body d-flex justify-content-between align-items-center">
-                                                        <div class="d-flex align-items-center">
-                                                            <div class="card-icon me-3">
-                                                                <span class="badge bg-label-success rounded p-2">
-                                                                    <i class="ti ti-check ti-26px"></i>
-                                                                </span>
-                                                            </div>
-                                                            <h4 class="mb-0 me-2 text-success">มีการจองทั้งหมด
-                                                                <span id="all-booking">
-
-                                                                </span> 
-                                                                 การจอง
-                                                            </h4>
+                                            {{-- การ์ดสรุป 4 ใบแถวเดียว: จองทั้งหมด / ยกเลิก / รับมัดจำ / คืนมัดจำ (ค่าจาก report-monthlyBooking-table) --}}
+                                            <div class="col-xl-3 col-md-6">
+                                                <div class="card h-100 mb-stat-card">
+                                                    <div class="card-body d-flex justify-content-between align-items-center">
+                                                        <div>
+                                                            <h4 class="mb-3 fw-bold text-primary"><span id="all-booking">0</span> การจอง</h4>
+                                                            <span class="text-body">มีการจองทั้งหมด</span>
+                                                        </div>
+                                                        <span class="mb-stat-icon bg-label-primary"><i class="ti ti-calendar-check"></i></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-xl-3 col-md-6">
+                                                <div class="card h-100 mb-stat-card">
+                                                    <div class="card-body d-flex justify-content-between align-items-center">
+                                                        <div>
+                                                            <h4 class="mb-3 fw-bold text-danger"><span id="all-booking-cancel">0</span> การจอง</h4>
+                                                            <span class="text-body">ถูกยกเลิกการจองทั้งหมด</span>
+                                                        </div>
+                                                        <span class="mb-stat-icon bg-label-danger"><i class="ti ti-calendar-x"></i></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-xl-3 col-md-6">
+                                                <div class="card h-100 mb-stat-card">
+                                                    <div class="card-body d-flex flex-column justify-content-between">
+                                                        <div><span class="badge rounded-pill bg-success mb-3">รับค่ามัดจำการจองทั้งหมด</span></div>
+                                                        <div class="d-flex justify-content-between align-items-end">
+                                                            <h4 class="mb-0 fw-bold text-success"><span id="booking-in-total">0</span> บาท</h4>
+                                                            <a href="javascript:void(0)" class="text-body text-decoration-underline" data-bs-toggle="modal" data-bs-target="#bookingInModal">ดูรายละเอียด</a>
                                                         </div>
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div class="col-sm-6">
-                                                <div class="card card-border-shadow-danger h-100">
-                                                    <div
-                                                        class="card-body d-flex justify-content-between align-items-center">
-                                                        <div class="d-flex align-items-center">
-                                                            <div class="card-icon me-3">
-                                                                <span class="badge bg-label-danger rounded p-2">
-                                                                    <i class="ti ti-x ti-26px"></i>
-                                                                </span>
-                                                            </div>
-                                                            <h4 class="mb-0 me-2 text-danger">ถูกยกเลิกทั้งหมด 
-                                                                <span id="all-booking-cancel">
-
-                                                                </span>
-                                                                การจอง
-                                                            </h4>
+                                            <div class="col-xl-3 col-md-6">
+                                                <div class="card h-100 mb-stat-card">
+                                                    <div class="card-body d-flex flex-column justify-content-between">
+                                                        <div><span class="badge rounded-pill bg-danger mb-3">คืนมัดจำการจองทั้งหมด</span></div>
+                                                        <div class="d-flex justify-content-between align-items-end">
+                                                            <h4 class="mb-0 fw-bold text-danger"><span id="booking-out-total">0</span> บาท</h4>
+                                                            <a href="javascript:void(0)" class="text-body text-decoration-underline" data-bs-toggle="modal" data-bs-target="#bookingOutModal">ดูรายละเอียด</a>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -105,7 +118,7 @@
                                                     <!-- <label><input type="search" class="form-control"
                                                                 placeholder="Search Product"
                                                                 aria-controls="DataTables_Table_0"></label> -->
-                                                    <div class="dataTables_length mx-n2 ms-2"
+                                                    <div class="dataTables_length d-none mx-n2 ms-2"
                                                         id="DataTables_Table_0_length">
                                                         <label>Show
                                                             <select name="limit" onchange='loadData("{{$page_url}}/datatable")'
@@ -187,7 +200,21 @@
         <div class="drag-target"></div>
     </div>
     <!-- / Layout wrapper -->
-    <iframe id="print-iframe" style="display: none;"></iframe>    
+    {{-- รายละเอียด รับ/คืน ค่ามัดจำการจอง แยกตามพนักงาน (เนื้อหาเติมจาก report-monthlyBooking-table) --}}
+    @foreach (['In' => 'รับค่ามัดจำการจองทั้งหมด', 'Out' => 'คืนค่ามัดจำการจองทั้งหมด'] as $bk => $btitle)
+        <div class="modal fade" id="booking{{ $bk }}Modal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+                <div class="modal-content">
+                    <div class="modal-header border-bottom">
+                        <h5 class="modal-title">{{ $btitle }}</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body" id="booking{{ $bk }}Body"></div>
+                </div>
+            </div>
+        </div>
+    @endforeach
+    <iframe id="print-iframe" style="display: none;"></iframe>
 
     @include('layout/inc_js')
     <script>

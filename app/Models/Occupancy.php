@@ -18,7 +18,7 @@ class Occupancy extends Model
 
     public function check_in_day_room_rent()
     {
-        return $this->hasOne('App\Models\Room', 'ref_occupancy_id', 'id');
+        return $this->hasOne('App\Models\Room', 'ref_occupancy_id', 'id')->withTrashed(); // รวมห้องที่ถูกลบ (soft delete) เพื่อให้ประวัติยังแสดงชื่อห้อง
     }
     public function receipt_rent_bill()
     {
@@ -34,7 +34,7 @@ class Occupancy extends Model
     }
     public function room()
     {
-        return $this->hasOne('App\Models\Room', 'id', 'ref_room_id');
+        return $this->hasOne('App\Models\Room', 'id', 'ref_room_id')->withTrashed(); // รวมห้องที่ถูกลบ (soft delete) เพื่อให้ประวัติยังแสดงชื่อห้อง
     }
     public function contract()
     {
