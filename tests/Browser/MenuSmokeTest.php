@@ -1,0 +1,50 @@
+<?php
+
+namespace Tests\Browser;
+
+use Laravel\Dusk\Browser;
+use Tests\DuskTestCase;
+
+/**
+ * Smoke test: เปิดทุกหน้าในเมนู (อ่านลิงก์จากเมนูจริงของหน้า Dashboard — เพิ่มเมนูใหม่ก็ถูกเทสอัตโนมัติ)
+ *   แต่ละหน้าต้องไม่ขึ้นหน้า error (SQL / PHP / 404 / 403) และต้องไม่มี JS error จากสคริปต์ของเว็บเราเอง
+ *   รวบรวมปัญหาทุกหน้าแล้วแจ้งครั้งเดียว (หน้าหนึ่งพังไม่หยุดหน้าอื่น)
+ */
+class MenuSmokeTest extends DuskTestCase
+{
+    public function test_ทุกหน้าในเมนูเปิดได้ไม่มี_error()
+    {
+        $this->browse(function (Browser $browser) {
+            $this->loginToBranch($browser);
+
+            $base = rtrim(config('app.url'), '/');
+            $links = collect($browser->driver->executeScript(<<<'JS'
+                return [...document.querySelectorAll('.layout-menu a[href], .menu-inner a[href], .layout-navbar a[href]')]
+                    .map(a => a.href)
+            JS))
+                ->filter(fn ($u) => str_starts_with($u, $base.'/'))
+                ->map(fn ($u) => strtok($u, '#'))
+                ->reject(fn ($u) => preg_match('#/(logout|branch/add|pdf/|.*excel|.*export)#', $u))
+                ->unique()->values();
+
+            $this->assertGreaterThan(20, $links->count(), 'อ่านลิงก์เมนูได้น้อยผิดปกติ: '.$links->implode(', '));
+
+            $problems = [];
+            foreach ($links as $url) {
+                $browser->driver->manage()->getLog('browser'); // ล้าง log ของหน้าก่อน
+                $browser->visit($url);
+                $browser->pause(800); // รอ ajax / datatable โหลด
+                if ($error = $this->serverErrorOf($browser)) {
+                    $problems[] = "$url -> $error";
+                    continue;
+                }
+                if ($js = $this->jsErrorsOf($browser)) {
+                    $problems[] = "$url -> JS: ".mb_substr(implode(' | ', $js), 0, 300);
+                }
+            }
+
+            fwrite(STDERR, "\n[MenuSmoke] ตรวจ {$links->count()} หน้า, พบปัญหา ".count($problems)." หน้า\n");
+            $this->assertSame([], $problems, "หน้าที่มีปัญหา:\n".implode("\n", $problems));
+        });
+    }
+}
