@@ -249,34 +249,31 @@
                                                         <option @if (@$room->room_for_rent_reserve->prefix == 'นาง') selected @endif  value="นาง">นาง</option>
                                                     </select>
                                                 </div>
-                                                <div class="col-sm-5">
+                                                <div class="col-sm-3">
                                                     <label for="exampleFormControlInput1" class="form-label">ชื่อจริง</label><span class="text-danger">*</span></label>
-                                                    <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="" value="" required/>
+                                                    <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="ชื่อจริง" value="" required/>
                                                 </div>
-                                                <div class="col-sm-5">
+                                                <div class="col-sm-3">
                                                     <label for="exampleFormControlInput2" class="form-label">นามสกุล</label><span class="text-danger">*</span>
-                                                    <input type="text" name="surname" class="form-control" id="exampleFormControlInput2" placeholder="" value="" required/>
+                                                    <input type="text" name="surname" class="form-control" id="exampleFormControlInput2" placeholder="นามสกุล" value="" required/>
                                                 </div>
+                                                <div class="w-100 m-0 p-0"></div> {{-- ขึ้นบรรทัดใหม่: เบอร์โทรไม่ขึ้นมาต่อท้ายแถวชื่อ --}}
                                             @else
                                                 <div class="col-sm-5">
                                                     <label for="exampleFormControlInput1" class="form-label">ชื่อผู้เข้าพัก</label>
-                                                    <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="" value="{{ @$contract->full_name }}" />
+                                                    <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="ชื่อผู้เข้าพัก" value="{{ @$contract->full_name }}" />
                                                 </div>
                                             @endif
                                             
-                                            <div class="col-sm-7">
-                                                <label for="exampleFormControlInput2" class="form-label">ที่อยู่ผู้เข้าพัก</label>
-                                                <input type="text" name="address" class="form-control" id="exampleFormControlInput2" placeholder="" value="{{ @$contract->address }}" />
-                                            </div>
-                                            <div class="col-sm-6">
+                                            <div class="col-sm-3">
                                                 <label for="exampleFormControlInput3" class="form-label">เบอร์โทรผู้เข้าพัก<span class="text-danger">*</span></label>
-                                                <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="" oninput="this.value=this.value.slice(0,10);" value="{{ @$contract->phone }}" pattern="^\d{9,10}$" required />
+                                                <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" oninput="this.value=this.value.slice(0,10);" value="{{ @$contract->phone }}" pattern="^\d{9,10}$" required />
                                             </div>
-                                            <div class="col-sm-6">
+                                            <div class="col-sm-4">
                                                 <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน/Passport ผู้เข้าพัก<span class="text-danger">*</span></label>
-                                                <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="" oninput="this.value=this.value.slice(0,13);" value="{{ @$contract->id_card_number }}" required/>
+                                                <input type="text" name="id_card_number" class="form-control" id="exampleFormControlInput4" placeholder="เลขบัตรประชาชน 13 หลัก หรือเลข Passport" oninput="this.value=this.value.slice(0,13);" value="{{ @$contract->id_card_number }}" required/>
                                             </div>
-                                            <div class="col-sm-6">
+                                            <div class="col-sm-5">
                                                 <label for="id_card_image" class="form-label">รูปบัตรประชาชน/หลักฐานผู้จอง</label>
                                                 <input type="file" name="id_card_image" class="form-control" id="id_card_image" accept="image/*"
                                                     onchange="var p=document.getElementById('id_card_image_preview'); if(this.files&&this.files[0]){var r=new FileReader();r.onload=function(e){p.src=e.target.result;p.style.display='block';};r.readAsDataURL(this.files[0]);}else{p.style.display='none';}">
@@ -289,7 +286,11 @@
                                                 ])
                                             </div>
                                             {{-- ที่อยู่ตามทะเบียนบ้าน (เก็บข้อมูลเหมือนหน้าจอง) --}}
-                                            <div class="col-sm-4">
+                                            <div class="col-sm-12">
+                                                <label for="exampleFormControlInput2" class="form-label">ที่อยู่ผู้เข้าพัก</label>
+                                                <input type="text" name="address" class="form-control" id="exampleFormControlInput2" placeholder="เลขที่ ซอย ถนน อาคาร ห้องเลขที่ หรือหมู่บ้าน" value="{{ @$contract->address }}" />
+                                            </div>
+                                            <div class="col-sm-3">
                                                 <label class="form-label">เลือกจังหวัด</label>
                                                 <select name="ref_province_id" id="select2Basic" class="">
                                                     <option selected disabled hidden value="">เลือกจังหวัด</option>
@@ -298,33 +299,34 @@
                                                     @endforeach
                                                 </select>
                                             </div>
-                                            <div class="col-sm-4">
+                                            <div class="col-sm-3">
                                                 <label class="form-label">เลือกอำเภอ</label>
                                                 <select name="ref_district_id" id="select2District99" class="">
                                                     <option selected disabled hidden value="">เลือกอำเภอ</option>
                                                 </select>
                                             </div>
-                                            <div class="col-sm-4">
+                                            <div class="col-sm-3">
                                                 <label class="form-label">เลือกตำบล</label>
                                                 <select name="ref_subdistrict_id" id="select2Subdistrict" class="">
                                                     <option selected disabled hidden value="">เลือกตำบล</option>
                                                 </select>
                                             </div>
-                                            <div class="col-sm-6">
+                                            <div class="col-sm-3">
                                                 <label for="zipcode" class="form-label">รหัสไปรษณีย์</label>
                                                 <input type="number" name="zipcode" class="form-control" id="zipcode" placeholder="รหัสไปรษณีย์"/>
                                             </div>
-                                            <div class="col-sm-6">
+                                            {{-- แถวสัญญา: วันที่ทำสัญญา 3 / ระยะเวลา 2 / วันที่สิ้นสุด 3 (แถวบนเต็ม 12 แล้ว จึงขึ้นบรรทัดใหม่เอง) --}}
+                                            <div class="col-sm-3">
                                                 <label for="contract_date" class="form-label">วันที่ทำสัญญา</label>
-                                                <input type="text" name="contract_date" class="form-control" placeholder="" id="contract_date" required autocomplete="off" value="{{ @$contract->contract_date != null ? date('d/m/Y', strtotime($contract->contract_date)) : date('d/m/Y'); }}"/>
+                                                <input type="text" name="contract_date" class="form-control" placeholder="วัน/เดือน/ปี" id="contract_date" required autocomplete="off" value="{{ @$contract->contract_date != null ? date('d/m/Y', strtotime($contract->contract_date)) : date('d/m/Y'); }}"/>
                                             </div>
-                                            <div class="col-sm-6">
+                                            <div class="col-sm-2">
                                                 <label class="form-label">ระยะเวลาสัญญา(เดือน)</label>
-                                                <input type="number" name="period" class="form-control" placeholder="" value="{{ @$contract->period }}" required id="period"/>
+                                                <input type="number" name="period" class="form-control" placeholder="จำนวนเดือน เช่น 12" value="{{ @$contract->period }}" required id="period"/>
                                             </div>
-                                            <div class="col-sm-6">
+                                            <div class="col-sm-3">
                                                 <label for="contract_end_date" class="form-label">วันที่สิ้นสุดสัญญา </label>
-                                                <input type="text" name="contract_end_date" class="form-control" placeholder="" id="contract_end_date" required autocomplete="off" value=""/>
+                                                <input type="text" name="contract_end_date" class="form-control" placeholder="วัน/เดือน/ปี" id="contract_end_date" required autocomplete="off" value=""/>
                                             </div>
                                             <div></div>
                                             @if (@$room->status != 2)

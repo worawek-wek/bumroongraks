@@ -88,23 +88,24 @@
                     <option value="นาง" @selected(@$r->prefix == 'นาง')>นาง</option>
                 </select>
             </div>
-            <div class="col-sm-5">
+            <div class="col-sm-3">
                 <label class="form-label">ชื่อจริง</label><span class="text-danger">*</span>
-                <input type="text" name="name" class="form-control" value="{{ @$r->name }}" required>
+                <input type="text" name="name" class="form-control" placeholder="ชื่อจริง" value="{{ @$r->name }}" required>
             </div>
-            <div class="col-sm-5">
+            <div class="col-sm-3">
                 <label class="form-label">นามสกุล</label>
-                <input type="text" name="surname" class="form-control" value="{{ @$r->surname }}">
+                <input type="text" name="surname" class="form-control" placeholder="นามสกุล" value="{{ @$r->surname }}">
             </div>
-            <div class="col-sm-6">
+            <div class="w-100 m-0 p-0"></div> {{-- ขึ้นบรรทัดใหม่หลังแถวชื่อ --}}
+            <div class="col-sm-3">
                 <label class="form-label">เบอร์โทรศัพท์</label><span class="text-danger">*</span>
-                <input type="text" name="phone" class="form-control" value="{{ @$r->phone }}" required>
+                <input type="text" name="phone" class="form-control" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ @$r->phone }}" required>
+            </div>
+            <div class="col-sm-4">
+                <label class="form-label">หมายเลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>
+                <input type="text" name="id_card_number" class="form-control" placeholder="เลขบัตรประชาชน 13 หลัก หรือเลข Passport" value="{{ @$r->id_card_number }}" required>
             </div>
             <div class="col-sm-6">
-                <label class="form-label">หมายเลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>
-                <input type="text" name="id_card_number" class="form-control" value="{{ @$r->id_card_number }}" required>
-            </div>
-            <div class="col-sm-12">
                 @include('room.partials.birthdate-field', [
                     'birthdate' => @$r->birthdate,
                     'uid' => 'checkin_reserve',
@@ -114,7 +115,7 @@
                 <label class="form-label">ที่อยู่ตามสำเนาทะเบียนบ้าน</label>
                 <input type="text" name="address" class="form-control" value="{{ @$r->address }}" placeholder="เลขที่ ซอย ถนน อาคาร ห้องเลขที่ หรือหมู่บ้าน">
             </div>
-            <div class="col-sm-4">
+            <div class="col-sm-3">
                 <label class="form-label">จังหวัด</label>
                 <select name="ref_province_id" id="ci_province" class="form-select">
                     <option value="">เลือกจังหวัด</option>
@@ -123,7 +124,7 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-sm-4">
+            <div class="col-sm-3">
                 <label class="form-label">อำเภอ</label>
                 <select name="ref_district_id" id="ci_district" class="form-select">
                     <option value="">เลือกอำเภอ</option>
@@ -132,7 +133,7 @@
                     @endif
                 </select>
             </div>
-            <div class="col-sm-4">
+            <div class="col-sm-3">
                 <label class="form-label">ตำบล</label>
                 <select name="ref_subdistrict_id" id="ci_subdistrict" class="form-select">
                     <option value="">เลือกตำบล</option>
@@ -141,11 +142,11 @@
                     @endif
                 </select>
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-3">
                 <label class="form-label">รหัสไปรษณีย์</label>
-                <input type="text" name="zipcode" id="ci_zipcode" class="form-control" value="{{ @$r->zipcode }}">
+                <input type="text" name="zipcode" id="ci_zipcode" class="form-control" placeholder="รหัสไปรษณีย์" value="{{ @$r->zipcode }}">
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-5">
                 <label class="form-label">รูปบัตรประชาชน/หลักฐานผู้จอง</label>
                 @if (@$r->id_card_image)
                     <div class="mb-1">
@@ -164,12 +165,12 @@
 
             <div class="col-12"><hr class="my-1"></div>
 
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <label class="form-label">วันที่จอง</label>
                 <input type="text" name="booking_date" class="form-control datepicker-reserve" autocomplete="off"
                     value="{{ @$r->booking_date ? date('d/m/Y', strtotime($r->booking_date)) : '' }}" placeholder="วัน/เดือน/ปี">
             </div>
-            <div class="col-md-8">
+            <div class="col-md-4">
                 <label class="form-label">ช่องทางการจอง</label>
                 @include('room.partials.booking-channel-field', ['selected_channel' => @$r->booking_channel])
             </div>

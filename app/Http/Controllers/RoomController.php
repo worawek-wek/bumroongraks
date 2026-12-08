@@ -516,6 +516,16 @@ class RoomController extends Controller
         return $targets;
     }
 
+    // ห้องปลายทางที่ย้ายการจองนี้ไปได้ — ใช้กับช่อง "ห้อง" ในฟอร์มแก้ไขการจองรายวัน (partial check-in-info)
+    public function moveTargetRoomsOfOccupancy($occupancy)
+    {
+        $room = Room::find(optional($occupancy)->ref_room_id);
+        if (!$room || !in_array((int) $occupancy->status, [1, 2])) {
+            return collect();
+        }
+        return $this->moveTargetsOfBookings($room, collect([$occupancy]))[$occupancy->id] ?? collect();
+    }
+
     // หาการจองที่ช่วงวันทับกับ [start, end] (d/m/Y) — วันชนขอบไม่นับว่าทับ
     //   (เข้าพักวันเดียวกับวันสิ้นสุดของคนก่อนได้ / สิ้นสุดวันเดียวกับวันเข้าพักของคนถัดไปได้)
     // เทียบแบบ "วันที่ล้วน": Carbon::createFromFormat('d/m/Y') เติมเวลาปัจจุบันให้ (เช่น 28/02 11:40) จึงต้อง startOfDay
@@ -992,11 +1002,24 @@ class RoomController extends Controller
 
             $r_f_r = RoomForRents::where('ref_occupancy_id', $occupancy_id)->first();
 
+            // ย้ายห้องพร้อมการแก้ไข (ช่อง "ห้อง" ในฟอร์มแก้ไขการจองรายวัน) — ส่ง new_room_id ต่างจากห้องเดิม = ย้าย
+            $new_room_id = (int) $request->input('new_room_id');
+            $move_room   = $new_room_id > 0 && $new_room_id !== (int) $occupancy->ref_room_id;
+            if($move_room){
+                if(!\App\Support\Perm::allowed(\App\Support\Perm::CHANGE_ROOM)){
+                    return response()->json(['status' => false, 'message' => 'คุณไม่มีสิทธิ์ย้ายห้อง']);
+                }
+                if(trim((string) $request->input('move_remark')) === ''){
+                    return response()->json(['status' => false, 'message' => 'กรุณากรอกหมายเหตุการย้ายห้อง']);
+                }
+            }
+
             // ด่านฝั่ง server: ช่วงวันที่ใหม่ต้องไม่ทับการจอง/การเข้าพักอื่นของห้องเดียวกัน (ไม่นับตัวเอง)
+            //   ย้ายห้องด้วย → ไม่เช็คทับกับห้องเดิม (เช็คเฉพาะรูปแบบ/ลำดับวัน) ช่วงทับของห้องใหม่ change_room เช็คเองด้านล่าง
             //   ใช้กับทุกฟอร์มที่ยิงมา (แก้ไขการจองรายเดือน / แก้ไขข้อมูลผู้เข้าพักรายวัน) — ฟอร์มรายวันไม่มีเช็คฝั่งหน้าเว็บ
             //   ฟอร์มรายเดือนเช็คตอนเปลี่ยนวัน แต่ข้ามได้ (เปลี่ยนวันซ้อนระหว่างที่กำลังเช็ค / กดบันทึกก่อนผลเช็คกลับมา)
             if($r_f_r && ($request->filled('start_stay_date') || $request->filled('end_stay_date'))){
-                $date_message = $this->reserveEditDateMessage($occupancy, $r_f_r, $request);
+                $date_message = $this->reserveEditDateMessage($occupancy, $r_f_r, $request, !$move_room);
                 if($date_message){
                     // title/icon แยก → หน้าเว็บแสดงเป็น popup จัดรูปแบบ (ไม่ใช่ข้อความแดงก้อนเดียว)
                     // หัวข้อ "ไม่สามารถแก้ไขได้" + สาเหตุเป็นบรรทัดแรกของรายละเอียด
@@ -1059,6 +1082,31 @@ class RoomController extends Controller
                 }
             }
 
+            // ย้ายห้อง = ขั้นสุดท้าย ใช้ flow ย้ายห้องเดิม (change_room) ใน transaction เดียวกัน
+            //   อ่านวันที่ที่เพิ่งแก้ด้านบนไปเช็คช่วงทับของห้องใหม่ / สำเร็จ → change_room commit ทั้งชุด
+            //   ไม่สำเร็จ → rollback ทั้งหมด (รวมข้อมูลที่แก้ด้านบน) ให้ผู้ใช้แก้แล้วบันทึกใหม่
+            if($move_room){
+                $move_request = new Request([
+                    'remark'       => $request->input('move_remark'),
+                    'occupancy_id' => $occupancy->id,
+                ]);
+                $move_result = $this->change_room($move_request, $occupancy->ref_room_id, $new_room_id)->getData(true);
+                if(empty($move_result['status'])){
+                    DB::rollBack();
+                    return response()->json([
+                        'status'  => false,
+                        'title'   => 'ไม่สามารถย้ายห้องได้',
+                        'message' => $move_result['message'] ?? 'เกิดข้อผิดพลาด',
+                        'icon'    => 'error',
+                    ]);
+                }
+                return response()->json([
+                    'status'      => true,
+                    'message'     => 'แก้ไขการจองและย้ายห้องเรียบร้อยแล้ว',
+                    'new_room_id' => $new_room_id,
+                ]);
+            }
+
             DB::commit();
             return response()->json(['status' => true, 'message' => 'แก้ไขการจองเรียบร้อยแล้ว']);
         } catch (QueryException $err) {
@@ -1067,7 +1115,8 @@ class RoomController extends Controller
         }
     }
     // ตรวจช่วงวันที่ตอนแก้ไขการจอง — คืน ['title' => หัวข้อ, 'html' => รายละเอียด] หรือ null ถ้าแก้ได้
-    private function reserveEditDateMessage($occupancy, $r_f_r, Request $request)
+    //   $check_overlap = false → เช็คเฉพาะรูปแบบ/ลำดับวัน (ใช้ตอนย้ายห้องพร้อมกัน ห้องเดิมไม่เกี่ยวแล้ว)
+    private function reserveEditDateMessage($occupancy, $r_f_r, Request $request, $check_overlap = true)
     {
         try {
             $start = $request->filled('start_stay_date')
@@ -1084,7 +1133,7 @@ class RoomController extends Controller
         }
 
         $room_id = $occupancy->ref_room_id ?: $r_f_r->ref_room_id;
-        if (!$room_id) {
+        if (!$room_id || !$check_overlap) {
             return null;
         }
         $overlap = $this->findOverlappingBooking(

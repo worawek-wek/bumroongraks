@@ -302,23 +302,24 @@
                                                                 <option value="นาง">นาง</option>
                                                             </select>
                                                         </div>
-                                                        <div class="col-sm-5">
+                                                        <div class="col-sm-3">
                                                             <label for="exampleFormControlInput1" class="form-label">ชื่อจริง</label><span class="text-danger">*</span>
                                                             <input type="text" name="name" class="form-control" id="exampleFormControlInput1" placeholder="ชื่อจริง" value="{{ $thaiNames[array_rand($thaiNames)] }}" required />
                                                         </div>
-                                                        <div class="col-sm-5">
+                                                        <div class="col-sm-3">
                                                             <label for="exampleFormControlInput2" class="form-label">นามสกุล</label>
                                                             <input type="text" name="surname" class="form-control" id="exampleFormControlInput2" placeholder="นามสกุล" value="{{ $thaiSurnames[array_rand($thaiSurnames)] }}" />
                                                         </div>
-                                                        <div class="col-sm-6">
+                                                        <div class="w-100 m-0 p-0"></div> {{-- ขึ้นบรรทัดใหม่หลังแถวชื่อ --}}
+                                                        <div class="col-sm-4">
                                                             <label for="booking_number" class="form-label">เลขการจอง</label>
                                                             <input type="text" name="booking_number" class="form-control" id="booking_number" placeholder="เลขการจอง" maxlength="100" autocomplete="off" />
                                                         </div>
-                                                        <div class="col-sm-6">
-                                                            <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)</label>
+                                                        <div class="col-sm-3">
+                                                            <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์</label>
                                                             <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ @$t_phone }}" oninput="this.value=this.value.slice(0,10);" />
                                                         </div>
-                                                        <div class="col-sm-6">
+                                                        <div class="col-sm-5">
                                                             <label for="id_card_image" class="form-label">รูปบัตรประชาชน/หลักฐานผู้จอง</label>
                                                             <input type="file" name="id_card_image" class="form-control" id="id_card_image" accept="image/*"
                                                                 onchange="var p=document.getElementById('id_card_image_preview'); if(this.files&&this.files[0]){var r=new FileReader();r.onload=function(e){p.src=e.target.result;p.style.display='block';};r.readAsDataURL(this.files[0]);}else{p.style.display='none';}">
@@ -334,7 +335,7 @@
                                                             <label for="exampleFormControlInput5" class="form-label">ที่อยู่ตามสำเนาทะเบียนบ้าน</label>
                                                             <input type="text" name="address" class="form-control" id="exampleFormControlInput5" placeholder="เลขที่ ซอย ถนน อาคาร ห้องเลขที่ หรือหมู่บ้าน" value="{{ @$t_address }}"/>
                                                         </div>
-                                                        <div class="col-sm-4">
+                                                        <div class="col-sm-3">
                                                             <label>เลือกจังหวัด</label>
                                                             <select name="ref_province_id" id="select2Basic" class="">
                                                                 <option selected disabled hidden value="">เลือกจังหวัด</option>
@@ -343,7 +344,7 @@
                                                                 @endforeach
                                                             </select>
                                                         </div>
-                                                        <div class="col-sm-4">
+                                                        <div class="col-sm-3">
                                                             <label>เลือกอำเภอ</label>
                                                             <select name="ref_district_id" id="select2District99" class="">
                                                                 <option selected disabled hidden value="">เลือกอำเภอ</option>
@@ -352,7 +353,7 @@
                                                                 @endforeach
                                                             </select>
                                                         </div>
-                                                        <div class="col-sm-4">
+                                                        <div class="col-sm-3">
                                                             <label>เลือกตำบล</label>
                                                             <select name="ref_subdistrict_id" id="select2Subdistrict" class="">
                                                                 <option selected disabled hidden value="">เลือกตำบล</option>
@@ -361,15 +362,15 @@
                                                                 @endforeach
                                                             </select>
                                                         </div>
-                                                        <div class="col-sm-6">
+                                                        <div class="col-sm-3">
                                                             <label for="zipcode" class="form-label">รหัสไปรษณีย์</label>
                                                             <input type="number" name="zipcode" class="form-control" id="zipcode" placeholder="รหัสไปรษณีย์" value="{{ @$t_zipcode }}"/>
                                                         </div>
-                                                        <div class="col-sm-6">
+                                                        <div class="col-sm-3">
                                                             <label for="booking_date" class="form-label">วันที่จอง</label>
                                                             <input type="text" name="booking_date" class="form-control datepicker" id="booking_date" placeholder="วัน/เดือน/ปี" required value="{{ date('d/m/Y') }}"/>
                                                         </div>
-                                                        <div class="col-sm-6">
+                                                        <div class="col-sm-4">
                                                             <label for="exampleFormControlInput12" class="form-label">ช่องทางการจอง</label>
                                                             {{-- <input type="text" name="booking_channel" class="form-control" id="exampleFormControlInput12" placeholder="ช่องทางการจอง" value="จองโดยตรงกับที่พัก" /> --}}
                                                             

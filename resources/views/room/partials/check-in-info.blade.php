@@ -18,6 +18,13 @@
     $ci_subdistrict_list = \App\Models\Subdistrict::get();
     $ci_cur_district     = $ci_district_list->firstWhere('id', optional($ci_renter)->ref_district_id);
     $ci_cur_subdistrict  = $ci_subdistrict_list->firstWhere('id', optional($ci_renter)->ref_subdistrict_id);
+
+    // ย้ายห้อง: ห้องปัจจุบัน + ห้องปลายทางที่ย้ายการจองนี้ไปได้ (เฉพาะผู้มีสิทธิ์ย้ายห้อง 42)
+    $ci_cur_room   = \App\Models\Room::find($occupancy->ref_room_id) ?: $room;
+    $ci_can_move   = \App\Support\Perm::allowed(\App\Support\Perm::CHANGE_ROOM);
+    $ci_move_rooms = $ci_can_move
+        ? app(\App\Http\Controllers\RoomController::class)->moveTargetRoomsOfOccupancy($occupancy)->sortBy('name', SORT_NATURAL)->values()
+        : collect();
 @endphp
 
 <style>
@@ -56,33 +63,34 @@
                     <option value="นาง" @selected($ci_prefix == 'นาง')>นาง</option>
                 </select>
             </div>
-            <div class="col-sm-5">
+            <div class="col-sm-3">
                 <label class="form-label">ชื่อจริง</label><span class="text-danger">*</span>
-                <input type="text" name="name" class="form-control" value="{{ optional($ci_renter)->name }}" required>
+                <input type="text" name="name" class="form-control" placeholder="ชื่อจริง" value="{{ optional($ci_renter)->name }}" required>
             </div>
-            <div class="col-sm-5">
+            <div class="col-sm-3">
                 <label class="form-label">นามสกุล</label>
-                <input type="text" name="surname" class="form-control" value="{{ optional($ci_renter)->surname }}">
+                <input type="text" name="surname" class="form-control" placeholder="นามสกุล" value="{{ optional($ci_renter)->surname }}">
             </div>
-            <div class="col-sm-6">
+            <div class="w-100 m-0 p-0"></div> {{-- ขึ้นบรรทัดใหม่หลังแถวชื่อ --}}
+            <div class="col-sm-4">
                 <label class="form-label">เลขการจอง</label>
-                <input type="text" name="booking_number" class="form-control" value="{{ optional($ci_renter)->booking_number }}" maxlength="100" autocomplete="off">
+                <input type="text" name="booking_number" class="form-control" placeholder="เลขการจอง" value="{{ optional($ci_renter)->booking_number }}" maxlength="100" autocomplete="off">
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-3">
                 {{-- จองรายวันไม่บังคับเบอร์โทร (เว้นว่าง = คงค่าเดิม เพราะ update_reserve ใช้ filled) --}}
                 <label class="form-label">เบอร์โทรศัพท์</label>
                 <input type="text" name="phone" class="form-control" value="{{ optional($ci_renter)->phone }}" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" oninput="this.value=this.value.slice(0,10);">
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-4">
                 {{-- จองรายวันไม่บังคับเลขบัตร (เว้นว่าง = คงค่าเดิม เพราะ update_reserve ใช้ filled) --}}
                 <label class="form-label">เลขบัตรประชาชน/Passport</label>
-                <input type="text" name="id_card_number" class="form-control" value="{{ optional($ci_renter)->id_card_number }}" oninput="this.value=this.value.slice(0,13);">
+                <input type="text" name="id_card_number" class="form-control" placeholder="เลขบัตรประชาชน 13 หลัก หรือเลข Passport" value="{{ optional($ci_renter)->id_card_number }}" oninput="this.value=this.value.slice(0,13);">
             </div>
             <div class="col-sm-12">
                 <label class="form-label">ที่อยู่ตามสำเนาทะเบียนบ้าน</label>
                 <input type="text" name="address" class="form-control" value="{{ optional($ci_renter)->address }}" placeholder="เลขที่ ซอย ถนน อาคาร ห้องเลขที่ หรือหมู่บ้าน">
             </div>
-            <div class="col-sm-4">
+            <div class="col-sm-3">
                 <label class="form-label">จังหวัด</label>
                 <select name="ref_province_id" id="cid_province" class="">
                     <option value="">เลือกจังหวัด</option>
@@ -91,7 +99,7 @@
                     @endforeach
                 </select>
             </div>
-            <div class="col-sm-4">
+            <div class="col-sm-3">
                 <label class="form-label">อำเภอ</label>
                 <select name="ref_district_id" id="cid_district" class="">
                     <option value="">เลือกอำเภอ</option>
@@ -100,7 +108,7 @@
                     @endif
                 </select>
             </div>
-            <div class="col-sm-4">
+            <div class="col-sm-3">
                 <label class="form-label">ตำบล</label>
                 <select name="ref_subdistrict_id" id="cid_subdistrict" class="">
                     <option value="">เลือกตำบล</option>
@@ -109,11 +117,11 @@
                     @endif
                 </select>
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-3">
                 <label class="form-label">รหัสไปรษณีย์</label>
-                <input type="text" name="zipcode" id="cid_zipcode" class="form-control" value="{{ optional($ci_renter)->zipcode }}">
+                <input type="text" name="zipcode" id="cid_zipcode" class="form-control" placeholder="รหัสไปรษณีย์" value="{{ optional($ci_renter)->zipcode }}">
             </div>
-            <div class="col-sm-6">
+            <div class="col-sm-5">
                 <label class="form-label">รูปบัตรประชาชน/หลักฐานผู้จอง</label>
                 @if (optional($ci_renter)->id_card_image)
                     <div class="mb-1">
@@ -132,12 +140,12 @@
 
             <div class="col-12"><hr class="my-1"></div>
 
-            <div class="col-md-6">
+            <div class="col-md-3">
                 <label class="form-label">วันที่จอง</label>
                 <input type="text" name="booking_date" class="form-control datepicker-checkin" autocomplete="off"
                     value="{{ $ci_bookdate }}" placeholder="วัน/เดือน/ปี">
             </div>
-            <div class="col-md-6">
+            <div class="col-md-5">
                 <label class="form-label">ช่องทางการจอง</label>
                 <select name="booking_channel" id="cid_booking_channel" class="form-select" required>
                     {{-- เผื่อค่าที่บันทึกไว้เดิมไม่มีในรายการปัจจุบัน จะได้ไม่หาย --}}
@@ -185,6 +193,24 @@
             </div>
 
             <div class="col-12"><hr class="my-1"></div>
+
+            {{-- ย้ายห้อง: เลือกห้องอื่น = ย้ายการจองนี้ไปห้องนั้นตอนบันทึก (flow เดียวกับปุ่มย้ายห้องในผังห้อง) --}}
+            @if ($ci_can_move && $ci_cur_room)
+            <div class="col-md-4">
+                <label class="form-label">ห้อง</label>
+                <select name="new_room_id" id="cid_new_room" class="form-select" data-current="{{ $ci_cur_room->id }}">
+                    <option value="{{ $ci_cur_room->id }}" selected>{{ $ci_cur_room->name }} (ห้องปัจจุบัน)</option>
+                    @foreach ($ci_move_rooms as $mr)
+                        <option value="{{ $mr->id }}">{{ $mr->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-8" id="cid_move_remark_wrap" style="display:none;">
+                <label class="form-label">หมายเหตุการย้ายห้อง</label><span class="text-danger">*</span>
+                <input type="text" name="move_remark" id="cid_move_remark" class="form-control" placeholder="ระบุเหตุผล/รายละเอียดการย้ายห้อง" autocomplete="off">
+            </div>
+            <div class="col-12 m-0"></div>
+            @endif
 
             <div class="col-md-4">
                 <label class="form-label">วันที่เข้าพัก</label>
@@ -281,6 +307,20 @@
             .on('input.cidDates change.cidDates', '#cid_period', updateEnd)
             .on('change.cidDates changeDate.cidDates', '#cid_start_stay_date, #cid_end_stay_date', updateNights);
 
+        // ย้ายห้อง: เลือกห้องอื่นจากห้องปัจจุบัน → แสดง+บังคับกรอกหมายเหตุการย้ายห้อง
+        function cidRoomChanged(){
+            var $sel = $('#cid_new_room');
+            return $sel.length > 0 && String($sel.val()) !== String($sel.data('current'));
+        }
+        function cidSyncMoveRemark(){
+            var moving = cidRoomChanged();
+            $('#cid_move_remark_wrap').toggle(moving);
+            $('#cid_move_remark').prop('required', moving);
+            if (!moving) { $('#cid_move_remark').val(''); }
+        }
+        $(document).off('change.cidRoom').on('change.cidRoom', '#cid_new_room', cidSyncMoveRemark);
+        cidSyncMoveRemark();
+
         // จังหวัด/อำเภอ/ตำบล เป็น TomSelect (ค้นหาได้ เหมือนหน้าจอง) — cascading แบบ destroy/recreate
         var TS_OPTS = { create:false, maxItems:1, allowEmptyOption:true, sortField:{ field:'text', direction:'asc' } };
         var tsCidDistrict = null, tsCidSubdistrict = null;
@@ -328,8 +368,15 @@
             event.preventDefault();
             var form = this;
             if (!form.checkValidity()) { form.reportValidity(); return; }
+            var moving = cidRoomChanged();
+            // Swal ต้อง render ใน modal ที่เปิดอยู่ (ผังห้อง) ไม่งั้น focus trap ของ modal แย่งโฟกัส
+            var openModals = document.querySelectorAll('.modal.show');
             Swal.fire({
+                target: openModals.length ? openModals[openModals.length - 1] : document.body,
                 title: 'ยืนยันการแก้ไขข้อมูล?', icon: 'warning',
+                html: moving
+                    ? 'พร้อมย้ายไปห้อง &nbsp;<span class="text-success">'+$('<div>').text($.trim($('#cid_new_room option:selected').text())).html()+'</span>'
+                    : '',
                 showCancelButton: true, confirmButtonText: 'บันทึก', cancelButtonText: 'ยกเลิก',
                 didOpen: function(){ Swal.getConfirmButton().focus(); }
             }).then(function(result){
@@ -341,7 +388,18 @@
                     processData: false,
                     contentType: false,
                     success: function(response){
-                        if (response && response.status) {
+                        if (response && response.status && response.new_room_id) {
+                            // ย้ายห้องแล้ว → ทั้งหน้าอิงห้องเดิม ต้องโหลดใหม่
+                            //   ใน modal ผังห้อง = รีเฟรชผัง + เปิดห้องใหม่ / หน้าเต็ม (URL อิง occupancy เดิม) = reload
+                            var inModal = $(form).closest('.modal').length > 0 && typeof window.view === 'function';
+                            Swal.fire({ icon:'success', title:'แก้ไขข้อมูลและย้ายห้องเรียบร้อยแล้ว', showConfirmButton:false, timer:1500, timerProgressBar:true })
+                                .then(function(){ if (!inModal) { location.reload(); } });
+                            if (inModal) {
+                                if (typeof window.loadData === 'function') { window.loadData(typeof page !== 'undefined' ? page : 1); }
+                                if (typeof window.summary === 'function') { window.summary(); }
+                                window.view(response.new_room_id);
+                            }
+                        } else if (response && response.status) {
                             // โหลดแถวข้อมูลใหม่มาแทนใน #ci_view แล้วสลับกลับเป็นมุมมอง
                             $.get('/room/check-in-info-view/'+OCC_ID, function(html){
                                 $('#ci_view').html(html);
