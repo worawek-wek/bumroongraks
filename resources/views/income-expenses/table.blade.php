@@ -91,6 +91,13 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
                         ยกเลิกใบเสร็จ
                     </button>
                 @endif
+                {{-- ใบเสร็จย้ายออก: แก้ไขรายการได้เลย ไม่ต้องยกเลิก + ชำระใหม่ (สิทธิ์แก้ไขบิลย้ายออก 32) --}}
+                @if ((int) $row->receipt->ref_type_id === 4 && \App\Support\Perm::allowed(\App\Support\Perm::MOVE_OUT_EDIT) && !\App\Models\IncomeExpenses::moveOutEditBlocker($row))
+                    <button type="button" class="btn btn-sm btn-label-warning"
+                            onclick="editMoveOutReceipt({{ $row->id }})">
+                        <i class="ti ti-pencil me-1"></i>แก้ไข
+                    </button>
+                @endif
             @else
                 -
             @endif

@@ -549,6 +549,9 @@ Route::middleware(['auth', 'db.upgrade'])->group(function() {
         Route::post('income-expenses', 'store')->middleware('perm:15')->name('income-expenses.insert');    //////////////////////////
         Route::get('income-expenses/datatable', 'datatable')->middleware('perm:15')->name('income-expenses.datatable');    //////////////////////////
         Route::post('income-expenses/cancel-receipt/{id}', 'cancel_receipt')->middleware('perm:15')->name('income-expenses.cancel-receipt');    //////////////////////////
+// แก้ไขใบเสร็จย้ายออก (แก้รายการบิล + ใบเสร็จเลขเดิม + ยอดรายรับ-รายจ่าย ไม่ต้องชำระใหม่)
+Route::get('income-expenses/move-out-receipt/{id}', 'move_out_receipt_form')->middleware('perm:15')->name('income-expenses.move-out-receipt');
+Route::post('income-expenses/move-out-receipt/{id}', 'move_out_receipt_update')->middleware('perm:15')->name('income-expenses.move-out-receipt.update');
         // จัดการหมวดหมู่ (ตาราง categorys) — ต้องอยู่ก่อน income-expenses/{id} ไม่งั้น "category" ถูกจับเป็น {id}
         Route::get('income-expenses/category', 'category_list')->middleware('perm:15')->name('income-expenses.category');
         Route::post('income-expenses/category', 'category_save')->middleware('perm:15')->name('income-expenses.category.save');

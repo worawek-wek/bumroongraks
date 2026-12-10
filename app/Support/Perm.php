@@ -208,12 +208,39 @@ class Perm
     // ใบเสร็จค่าจอง (ref_type_id = 3) ยกเลิกไม่ได้ — ไม่งั้นการจองค้างอยู่โดยไม่มีใบเสร็จ (หน้าห้องพัง / ยอดค่าจองหาย)
     //   จะยกเลิกต้องไป "ยกเลิกการจอง" (RoomController::delete_reserve → ออกใบคืนเงินค่าจอง) แทน
     //   เช็คเฉพาะใบเสร็จที่มีอยู่จริง ($receipt->exists) — authorizeReceipt(3, ..., 'cancel') ของ delete_reserve ใช้ Receipt เปล่าจึงไม่โดน
+    //   + ใบเสร็จย้ายออก (4) / คืนเงินประกัน (6) / สรุปย้ายออก (7) หลังย้ายออกเสร็จแล้ว ยกเลิกไม่ได้
+    //     (ย้ายออกจบไปแล้ว ยกเลิกใบเสร็จจะทำให้ยอดย้ายออกเพี้ยน — ใบเสร็จย้ายออกให้ใช้ "แก้ไข" ที่หน้ารายรับ-รายจ่ายแทน)
     public static function isUncancellableReceipt(Receipt $receipt): bool
     {
-        return $receipt->exists && (int) $receipt->ref_type_id === 3;
+        if (!$receipt->exists) {
+            return false;
+        }
+        $type = (int) $receipt->ref_type_id;
+        return $type === 3 || (in_array($type, [4, 6, 7], true) && self::isMovedOutReceipt($receipt));
+    }
+
+    // ใบเสร็จนี้อยู่ในสัญญาที่ "ย้ายออกเสร็จแล้ว" หรือไม่ (มีใบเสร็จสรุปย้ายออก type 7 ที่ไม่ถูกยกเลิก หรือ occupancy สถานะ 4)
+    public static function isMovedOutReceipt(Receipt $receipt): bool
+    {
+        if ((int) $receipt->ref_type_id === 7) {
+            return true;
+        }
+        if ($receipt->ref_contract_id
+            && Receipt::where('ref_contract_id', $receipt->ref_contract_id)->where('ref_type_id', 7)->where('ref_status_id', '!=', 0)->exists()) {
+            return true;
+        }
+        $occ = $receipt->ref_occupancy_id
+            ?: optional(\App\Models\Contract::find($receipt->ref_contract_id))->ref_occupancy_id;
+        return $occ && (int) optional(\App\Models\Occupancy::find($occ))->status === 4;
     }
 
     const UNCANCELLABLE_MESSAGE = 'ใบเสร็จค่าจองยกเลิกไม่ได้ หากต้องการยกเลิก ให้ใช้ "ยกเลิกการจอง" ที่หน้าห้องแทน';
+    const MOVED_OUT_UNCANCELLABLE_MESSAGE = 'ห้องนี้ย้ายออกเสร็จแล้ว ใบเสร็จย้ายออก / คืนเงินประกัน ยกเลิกไม่ได้ (ใบเสร็จย้ายออกให้ใช้ "แก้ไข" ที่หน้ารายรับ-รายจ่ายแทน)';
+
+    public static function uncancellableMessage(Receipt $receipt): string
+    {
+        return (int) $receipt->ref_type_id === 3 ? self::UNCANCELLABLE_MESSAGE : self::MOVED_OUT_UNCANCELLABLE_MESSAGE;
+    }
 
     public static function deniedReceipt(Receipt $receipt, string $action): bool
     {

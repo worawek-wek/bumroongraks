@@ -637,7 +637,7 @@ class IncomeExpensesController extends Controller
                 return response()->json(['message' => 'ใบเสร็จนี้ถูกยกเลิกไปแล้ว'], 422);
             }
             if(\App\Support\Perm::isUncancellableReceipt($receipt)){
-                return response()->json(['message' => \App\Support\Perm::UNCANCELLABLE_MESSAGE], 422);
+                return response()->json(['message' => \App\Support\Perm::uncancellableMessage($receipt)], 422);
             }
 
             $receipt->ref_status_id = 0; // 0 = ยกเลิก (ใช้ค่าเดียวกับ BillController::cancel_receipt)
@@ -653,6 +653,177 @@ class IncomeExpensesController extends Controller
         }
         //
     }
+    // ===================== แก้ไขใบเสร็จย้ายออก (ไม่ต้องยกเลิก + ชำระใหม่) =====================
+    // แก้รายการในบิลย้ายออก แล้วเขียนใบเสร็จใบเดิม (เลขเดิม) + ยอดรายรับ-รายจ่ายให้ตรงกันในครั้งเดียว
+    private function findMoveOutRow($id)
+    {
+        $row = IncomeExpenses::where('ref_branch_id', session('branch_id'))->with('receipt.payment_list', 'room')->find($id);
+        abort_unless($row, 404, 'ไม่พบรายการ');
+        return $row;
+    }
+
+    public function move_out_receipt_form($id)
+    {
+        Perm::authorize(Perm::MOVE_OUT_EDIT, 'แก้ไขบิลย้ายออก');
+        $row = $this->findMoveOutRow($id);
+        if ($blocker = IncomeExpenses::moveOutEditBlocker($row)) {
+            return response()->json(['message' => $blocker], 422);
+        }
+        $invoice = \App\Models\RentBill::with('payment_list')->find($row->receipt->ref_rent_bill_id);
+
+        return response()->json([
+            'meter'          => $this->moveOutMeterDefaults($invoice),
+            'receipt_number' => $row->receipt->receipt_number,
+            'invoice_number' => $invoice->invoice_number,
+            'room'           => optional($row->room)->name,
+            'remark'         => $invoice->remark,
+            'lines'          => $invoice->payment_list->map(fn ($l) => [
+                'title'    => $l->title,
+                'price'    => (float) $l->price,
+                'discount' => (int) $l->discount,
+            ])->values(),
+        ]);
+    }
+
+    // ค่าตั้งต้นของปุ่ม "ค่าน้ำ-ค่าไฟฟ้าสุดท้าย" (เหมือนแท็บย้ายออก)
+    //   1) บิลมีรายการ "ค่าน้ำ (ใหม่ - เก่า = x ยูนิต)" อยู่แล้ว → ใช้เลขในรายการนั้น
+    //   2) ไม่มี → เก่า = เลขที่บิลค่าเช่าใบล่าสุดคิดไปถึง (ไม่มี = เลขแรกเข้าในสัญญา) / ใหม่ = เลขตอนย้ายออก (rooms.move_out_*) หรือมิเตอร์ล่าสุดของห้อง
+    private function moveOutMeterDefaults($invoice): array
+    {
+        $room = Room::withTrashed()->find($invoice->ref_room_id);
+        $contract = \App\Models\Contract::find($invoice->ref_contract_id);
+
+        $old = ['water' => (int) optional($contract)->water_meter_start_living, 'ele' => (int) optional($contract)->electricity_meter_start_living];
+        $last_rent_bill = $contract ? \App\Models\RentBill::where('ref_contract_id', $contract->id)->where('ref_type_id', 1)->orderBy('id', 'desc')->first() : null;
+        if ($last_rent_bill) {
+            if ((int) optional($last_rent_bill->payment_water)->unit > 0) $old['water'] = (int) $last_rent_bill->payment_water->unit;
+            if ((int) optional($last_rent_bill->payment_electricity)->unit > 0) $old['ele'] = (int) $last_rent_bill->payment_electricity->unit;
+        }
+        $meter = \App\Models\Meter::where('ref_room_id', $invoice->ref_room_id)->orderBy('created_at', 'DESC')->first();
+        $new = [
+            'water' => (int) (optional($room)->move_out_water_meter ?: optional($meter)->water_unit),
+            'ele'   => (int) (optional($room)->move_out_electricity_meter ?: optional($meter)->electricity_unit),
+        ];
+        foreach ($invoice->payment_list as $l) {
+            if (preg_match('/^ค่าน้ำ\s*\((\d+)\s*-\s*(\d+)\s*=/u', $l->title, $m)) { $new['water'] = (int) $m[1]; $old['water'] = (int) $m[2]; }
+            if (preg_match('/^ค่าไฟฟ้า\s*\((\d+)\s*-\s*(\d+)\s*=/u', $l->title, $m)) { $new['ele'] = (int) $m[1]; $old['ele'] = (int) $m[2]; }
+        }
+
+        return [
+            'water_old' => $old['water'], 'water_new' => $new['water'],
+            'ele_old'   => $old['ele'],   'ele_new'   => $new['ele'],
+            'water_rate' => (float) optional($room)->water_baht_per_unit,
+            'ele_rate'   => (float) optional($room)->ele_baht_per_unit,
+        ];
+    }
+
+    public function move_out_receipt_update(Request $request, $id)
+    {
+        Perm::authorize(Perm::MOVE_OUT_EDIT, 'แก้ไขบิลย้ายออก');
+        $request->validate([
+            'lines'            => 'required|array|min:1',
+            'lines.*.title'    => 'required|string|max:255',
+            'lines.*.price'    => 'required|numeric|min:0',
+            'lines.*.discount' => 'nullable|in:0,1',
+            'remark'           => 'nullable|string|max:1000',
+        ], [
+            'lines.required'         => 'ต้องมีรายการอย่างน้อย 1 รายการ',
+            'lines.*.title.required' => 'กรุณากรอกชื่อรายการให้ครบ',
+            'lines.*.price.required' => 'กรุณากรอกจำนวนเงินให้ครบ',
+            'lines.*.price.numeric'  => 'จำนวนเงินต้องเป็นตัวเลข',
+            'lines.*.price.min'      => 'จำนวนเงินต้องไม่ติดลบ (ส่วนลดให้ติ๊ก "ส่วนลด")',
+        ]);
+
+        $row = $this->findMoveOutRow($id);
+        if ($blocker = IncomeExpenses::moveOutEditBlocker($row)) {
+            return response()->json(['message' => $blocker], 422);
+        }
+        $receipt = $row->receipt;
+        $invoice = \App\Models\RentBill::find($receipt->ref_rent_bill_id);
+
+        $lines = collect($request->lines)->map(fn ($l) => [
+            'title'    => trim($l['title']),
+            'price'    => round((float) $l['price'], 2),
+            'discount' => (int) ($l['discount'] ?? 0) === 1 ? 1 : 0,
+        ])->values();
+        $old_lines = $receipt->payment_list->map(fn ($l) => [
+            'title' => $l->title, 'price' => (float) $l->price, 'discount' => (int) $l->discount,
+        ]);
+
+        try {
+            // 1) บิลย้ายออก + ใบเสร็จย้ายออก (เขียนรายการใหม่ทั้งชุด เลขที่เอกสารเดิม)
+            PaymentList::where('ref_payment_id', $invoice->id)->where('document_type', 1)->delete();
+            PaymentList::where('ref_payment_id', $receipt->id)->where('document_type', 2)->delete();
+            foreach ($lines as $l) {
+                foreach ([[$invoice->id, 1], [$receipt->id, 2]] as [$pid, $doc]) {
+                    $pl = new PaymentList;
+                    $pl->title = $l['title'];
+                    $pl->price = $l['price'];
+                    $pl->discount = $l['discount'];
+                    $pl->ref_payment_id = $pid;
+                    $pl->document_type = $doc;
+                    $pl->save();
+                }
+            }
+            $invoice->remark = $request->remark;
+            $invoice->save();
+
+            $receipt->load('payment_list');
+            $total = (float) $receipt->total_amount;
+            $receipt->amount = $total;
+            $receipt->save();
+
+            // 2) รายรับ-รายจ่าย: ยอดบวก = เก็บเงินผู้เช่า (รายรับ) / ติดลบ = คืนผู้เช่า (รายจ่าย) — กติกาเดียวกับตอนชำระ
+            $row->type = $total < 0 ? 2 : 1;
+            $row->amount = abs($total);
+            $row->save();
+
+            // 3) ชำระโดย "หักจากเงินประกัน" + ย้ายออกเสร็จแล้ว → ใบย้ายออก (สรุป) คัดลอกรายการใบนี้ไว้ (กลับเครื่องหมายส่วนลด)
+            //    ลบชุดเดิมแล้วใส่ชุดใหม่ ทั้งบิลสรุปและใบเสร็จสรุป
+            if ((int) $receipt->payment_channel === 7) {
+                $summary = Receipt::where('ref_contract_id', $receipt->ref_contract_id)->where('ref_type_id', 7)
+                                ->where('ref_status_id', '!=', 0)->latest('id')->first();
+                if ($summary) {
+                    foreach ([[$summary->ref_rent_bill_id, 1], [$summary->id, 2]] as [$pid, $doc]) {
+                        foreach ($old_lines as $o) {
+                            optional(PaymentList::where('ref_payment_id', $pid)->where('document_type', $doc)
+                                ->where('title', $o['title'])->where('price', $o['price'])
+                                ->where('discount', $o['discount'] ? 0 : 1)->first())->delete();
+                        }
+                        foreach ($lines as $l) {
+                            $pl = new PaymentList;
+                            $pl->title = $l['title'];
+                            $pl->price = $l['price'];
+                            $pl->discount = $l['discount'] ? 0 : 1;
+                            $pl->ref_payment_id = $pid;
+                            $pl->document_type = $doc;
+                            $pl->save();
+                        }
+                    }
+                }
+            }
+
+            // 4) ค่าปรับทรัพย์สินเสียหาย (รายงานทรัพย์สินเสียหาย) ให้ตรงกับรายการใหม่ — รูปเดิมคงไว้
+            $fines = $lines->where('discount', 0)->groupBy('title')->map(fn ($g) => $g->sum('price'));
+            foreach (\App\Models\DamagedAsset::where('ref_room_id', $invoice->ref_room_id)
+                         ->where('ref_occupancy_id', $invoice->ref_occupancy_id)->get() as $da) {
+                if (isset($fines[$da->asset_name])) {
+                    $da->fine = $fines[$da->asset_name];
+                    $da->save();
+                } else {
+                    $da->delete();
+                }
+            }
+
+            DB::commit();
+            return response()->json(['status' => true, 'total' => $total]);
+        } catch (\Throwable $err) {
+            DB::rollBack();
+            report($err);
+            return response()->json(['message' => 'บันทึกไม่สำเร็จ'], 500);
+        }
+    }
+
     // ===================== จัดการหมวดหมู่ (ตาราง categorys ใช้ร่วมทุกสาขา) =====================
     // หมวดของระบบ (Category::isSystem — categorys.system_key) → แก้ชื่อได้ แต่ลบไม่ได้
     public function category_list()

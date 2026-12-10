@@ -183,6 +183,88 @@ class MonthlyStayTest extends DuskTestCase
                 || DB::table('receipts')->where('ref_contract_id', $contract->id)->where('ref_type_id', 6)->exists(), 'ต้องมีใบเสร็จคืนเงินประกัน');
 
             $this->assertSame([], $this->jsErrorsOf($browser), 'JS error ระหว่างย้ายออก');
+
+            // ===== 9) หลังย้ายออก: หน้ารายรับ-รายจ่าย =====
+            //   ใบเสร็จย้ายออก / คืนเงินประกัน ไม่มีปุ่มยกเลิก (และ server ไม่ยอม) + ใบเสร็จย้ายออก "แก้ไข" ได้โดยไม่ต้องชำระใหม่
+            $moIe = DB::table('income_expenses')->where('ref_receipt_id', $moReceipt->id)->first();
+            $this->assertNotNull($moIe, 'ต้องมีรายรับของใบเสร็จย้ายออก');
+            $refundReceipt = DB::table('receipts')->where('ref_contract_id', $contract->id)->where('ref_type_id', 6)->where('ref_status_id', 5)->first();
+            $refundIe = $refundReceipt ? DB::table('income_expenses')->where('ref_receipt_id', $refundReceipt->id)->first() : null;
+
+            $browser->visit('/income-expenses')
+                ->waitUntil('typeof jQuery !== "undefined" && typeof bootstrap !== "undefined" && typeof editMoveOutReceipt === "function"', 15)
+                ->waitUntil("document.querySelector('button[onclick=\"editMoveOutReceipt({$moIe->id})\"]') !== null", 20)
+                ->pause(500);
+            $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('button[onclick=\"cancelReceipt({$moIe->id})\"]') !== null;"), 'ใบเสร็จย้ายออก (ย้ายออกแล้ว) ต้องไม่มีปุ่มยกเลิก');
+            if ($refundIe) {
+                $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('button[onclick=\"cancelReceipt({$refundIe->id})\"]') !== null;"), 'ใบเสร็จคืนเงินประกัน (ย้ายออกแล้ว) ต้องไม่มีปุ่มยกเลิก');
+                $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('button[onclick=\"editMoveOutReceipt({$refundIe->id})\"]') !== null;"), 'ใบเสร็จคืนเงินประกันไม่มีปุ่มแก้ไข');
+            }
+            $this->assertSame([], $this->jsErrorsOf($browser), 'JS error หน้ารายรับ-รายจ่าย');
+
+            // เปิดแก้ไข แล้วใช้ 3 ปุ่มเหมือนแท็บย้ายออก:
+            //   ค่าทำความสะอาด 500 → 700, [เพิ่มรายการ] ค่าซ่อมประตู 300, [เพิ่มส่วนลด] 50,
+            //   [ค่าน้ำ-ค่าไฟฟ้าสุดท้าย] น้ำ 10→15 (5 หน่วย) ไฟ 100→120 (20 หน่วย) ตามราคาต่อหน่วยของห้อง
+            $rates = DB::table('rooms')->where('id', $room->id)->first(['water_baht_per_unit', 'ele_baht_per_unit']);
+            $meterTotal = 5 * (float) $rates->water_baht_per_unit + 20 * (float) $rates->ele_baht_per_unit;
+            $expected = 700 + 300 - 100 - 50 + $meterTotal;
+
+            $browser->script("editMoveOutReceipt({$moIe->id});");
+            $browser->waitFor('#moveOutEditModal.show #moe_table tbody tr', 15)->pause(500);
+            $browser->assertSeeIn('#moveOutEditModal', 'ค่าน้ำ-ค่าไฟฟ้าสุดท้าย')->assertSeeIn('#moveOutEditModal', 'เพิ่มส่วนลด')->assertSeeIn('#moveOutEditModal', 'เพิ่มรายการ');
+            $browser->script(<<<'JS'
+                $('#moe_table tbody tr').each(function () {
+                    var $p = $(this).find('.moe-price');
+                    if (!$(this).find('.moe-discount').is(':checked') && parseFloat($p.val()) === 500) $p.val(700).trigger('input');
+                });
+            JS);
+            $browser->click('#moe_add_line');
+            $browser->script("var r = $('#moe_table tbody tr').last(); r.find('.moe-title').val('ค่าซ่อมประตู'); r.find('.moe-price').val(300).trigger('input');");
+            $browser->click('#moe_add_discount');
+            $this->assertTrue((bool) $browser->driver->executeScript("var r = $('#moe_table tbody tr').last(); return r.find('.moe-discount').is(':checked') && r.find('.moe-title').val() === 'ส่วนลด';"), 'ปุ่มเพิ่มส่วนลดต้องได้แถวส่วนลด');
+            $browser->script("$('#moe_table tbody tr').last().find('.moe-price').val(50).trigger('input');");
+            $browser->click('#moe_add_meter')->waitFor('#moe_meter_box #moe_water_new', 5)->pause(300);
+            $browser->script("$('#moe_water_old').val(10); $('#moe_water_new').val(15); $('#moe_ele_old').val(100); $('#moe_ele_new').val(120).trigger('input');");
+            $browser->assertValue('#moe_water_used', '5')->assertValue('#moe_ele_used', '20');
+            $browser->click('#moe_meter_calc')->pause(300);
+            // กดซ้ำต้องแทนที่ ไม่เพิ่มแถวค่าน้ำ/ค่าไฟซ้ำ
+            $browser->click('#moe_add_meter')->pause(300)->click('#moe_meter_calc')->pause(300);
+            $this->assertEquals(2, (int) $browser->driver->executeScript("return $('#moe_table .moe-title').filter(function(){ return /^ค่า(น้ำ|ไฟฟ้า) \(/.test(this.value); }).length;"), 'ค่าน้ำ + ค่าไฟฟ้า อย่างละ 1 แถว');
+            $browser->assertSeeIn('#moe_total', number_format($expected, 2));
+            $browser->script("document.getElementById('moveOutEditForm').requestSubmit();");
+            $browser->waitForTextIn('.swal2-popup', 'แก้ไขใบเสร็จย้ายออกเรียบร้อยแล้ว', 20);
+
+            $after = DB::table('receipts')->where('id', $moReceipt->id)->first();
+            $this->assertEquals($moReceipt->receipt_number, $after->receipt_number, 'เลขใบเสร็จต้องเป็นเลขเดิม');
+            $this->assertEquals(5, (int) $after->ref_status_id, 'ใบเสร็จยังเป็นชำระแล้ว');
+            $this->assertEqualsWithDelta($expected, (float) $after->amount, 0.01, 'ยอดใบเสร็จหลังแก้');
+            $this->assertEquals(1, DB::table('receipts')->where('ref_rent_bill_id', $moveOutBill->id)->where('ref_status_id', '!=', 0)->count(), 'ต้องไม่มีใบเสร็จใหม่ (ไม่ต้องชำระใหม่)');
+            $this->assertEquals(6, DB::table('payment_lists')->where('ref_payment_id', $moveOutBill->id)->where('document_type', 1)->count(), 'บิลย้ายออกต้องมี 6 รายการ');
+            $this->assertEquals(6, DB::table('payment_lists')->where('ref_payment_id', $moReceipt->id)->where('document_type', 2)->count(), 'ใบเสร็จย้ายออกต้องมี 6 รายการ');
+            $this->assertTrue(DB::table('payment_lists')->where('ref_payment_id', $moReceipt->id)->where('document_type', 2)->where('title', 'ค่าน้ำ (15 - 10 = 5 ยูนิต)')->exists(), 'ชื่อรายการค่าน้ำรูปแบบเดียวกับแท็บย้ายออก');
+            $ieAfter = DB::table('income_expenses')->where('id', $moIe->id)->first();
+            $this->assertEquals(1, (int) $ieAfter->type, 'ยอดบวก = รายรับ');
+            $this->assertEqualsWithDelta($expected, (float) $ieAfter->amount, 0.01, 'ยอดรายรับต้องตามใบเสร็จที่แก้');
+
+            // เปิดแก้ไขอีกครั้ง: เลขมิเตอร์ตั้งต้นต้องอ่านจากรายการค่าน้ำ/ค่าไฟที่บันทึกไว้
+            $browser->script('Swal.close();');
+            $browser->waitUntilMissing('.swal2-container', 10);
+            $browser->script("editMoveOutReceipt({$moIe->id});");
+            $browser->waitFor('#moveOutEditModal.show #moe_table tbody tr', 15)->pause(500)->click('#moe_add_meter')->pause(300);
+            $browser->assertValue('#moe_water_old', '10')->assertValue('#moe_water_new', '15')->assertValue('#moe_ele_new', '120');
+            $browser->script("bootstrap.Modal.getOrCreateInstance(document.getElementById('moveOutEditModal')).hide();");
+            $browser->pause(500);
+
+            // server ไม่ยอมให้ยกเลิก (ถึงจะยิงตรง) — 422 ที่ตั้งใจให้เกิด จะขึ้นใน console จึงตรวจ JS error ไปแล้วข้างบน
+            foreach (array_filter([$moIe, $refundIe]) as $ie) {
+                $status = $browser->driver->executeAsyncScript(<<<JS
+                    var done = arguments[0];
+                    $.post('/income-expenses/cancel-receipt/{$ie->id}', {_token: $('input[name=_token]').first().val(), remark: 'ทดสอบ'})
+                        .done(() => done(200)).fail(x => done(x.status));
+                JS);
+                $this->assertEquals(422, $status, "ยกเลิกใบเสร็จหลังย้ายออกต้องไม่ได้ (income_expenses {$ie->id})");
+                $this->assertEquals(5, (int) DB::table('receipts')->where('id', $ie->ref_receipt_id)->value('ref_status_id'));
+            }
         });
     }
 }

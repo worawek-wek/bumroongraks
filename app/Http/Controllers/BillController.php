@@ -1300,7 +1300,7 @@ $invoiceCode = 'INV'. $year
     }
     public function cancel_receipt(Request $request, $id)
     {
-        if (($r_lock = Receipt::find($id)) && \App\Support\Perm::isUncancellableReceipt($r_lock)) { abort(403, \App\Support\Perm::UNCANCELLABLE_MESSAGE); }
+        if (($r_lock = Receipt::find($id)) && \App\Support\Perm::isUncancellableReceipt($r_lock)) { abort(403, \App\Support\Perm::uncancellableMessage($r_lock)); }
         if (($r_perm = Receipt::find($id)) && \App\Support\Perm::deniedReceipt($r_perm, "cancel")) { abort(403, \App\Support\Perm::message("ยกเลิกการชำระเงิน")); }
         // return $request;
         try{
@@ -1331,7 +1331,7 @@ $invoiceCode = 'INV'. $year
     }
     public function delete_receipt(Request $request, $id)
     {
-        if (($r_lock = Receipt::find($id)) && \App\Support\Perm::isUncancellableReceipt($r_lock)) { abort(403, \App\Support\Perm::UNCANCELLABLE_MESSAGE); }
+        if (($r_lock = Receipt::find($id)) && \App\Support\Perm::isUncancellableReceipt($r_lock)) { abort(403, \App\Support\Perm::uncancellableMessage($r_lock)); }
         if (($r_perm = Receipt::find($id)) && \App\Support\Perm::deniedReceipt($r_perm, "cancel")) { abort(403, \App\Support\Perm::message("ยกเลิกการชำระเงิน")); }
         // return $request;
         try{

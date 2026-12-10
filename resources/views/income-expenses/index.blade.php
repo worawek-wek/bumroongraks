@@ -726,6 +726,94 @@
         </div>
     </div>
 
+    {{-- แก้ไขใบเสร็จย้ายออก — แก้รายการบิล + ใบเสร็จเลขเดิม + ยอดรายรับ-รายจ่าย ในครั้งเดียว (ไม่ต้องชำระใหม่) --}}
+    <div class="modal fade modalHeadDecor" id="moveOutEditModal" tabindex="-1" aria-hidden="true" data-bs-focus="false">
+        <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+            <div class="modal-content rounded-0">
+                <div class="modal-header rounded-0">
+                    <span class="modal-title">แก้ไขใบเสร็จย้ายออก <span id="moe_receipt_number" class="fw-bold"></span></span>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="moveOutEditForm" onsubmit="saveMoveOutReceipt(event)">
+                <div class="modal-body">
+                    <div class="mb-2 text-muted">ห้อง <span id="moe_room"></span> · บิล <span id="moe_invoice_number"></span></div>
+                    <div class="alert alert-warning py-2 mb-3">
+                        บันทึกแล้วจะแก้ทั้งบิลย้ายออกและใบเสร็จใบเดิม (เลขที่เดิม) ยอดรายรับ-รายจ่ายจะเปลี่ยนตาม โดยไม่ต้องชำระเงินใหม่
+                    </div>
+                    <table class="table table-bordered" id="moe_table">
+                        <thead>
+                            <tr>
+                                <th>รายการ</th>
+                                <th width="20%" class="text-end">จำนวนเงิน (บาท)</th>
+                                <th width="10%" class="text-center">ส่วนลด</th>
+                                <th width="1%"></th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                        <tfoot>
+                            <tr>
+                                <th class="text-end">รวม</th>
+                                <th class="text-end" id="moe_total">0.00</th>
+                                <th colspan="2"></th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                    <div class="small text-muted mb-2" id="moe_total_hint"></div>
+                    {{-- 3 ปุ่มเหมือนแท็บย้ายออก (move-out-form-receipt) --}}
+                    <div class="text-end mb-3">
+                        <button type="button" class="btn btn-sm btn-info waves-effect waves-light me-2" id="moe_add_meter" onclick="moeToggleMeter()">
+                            <i class="ti ti-plus"></i> ค่าน้ำ-ค่าไฟฟ้าสุดท้าย
+                        </button>
+                        <button type="button" class="btn btn-sm btn-danger waves-effect waves-light me-2" id="moe_add_discount" onclick="addMoveOutLine({ title: 'ส่วนลด', price: '', discount: 1 })">
+                            <i class="ti ti-plus"></i> เพิ่มส่วนลด
+                        </button>
+                        <button type="button" class="btn btn-sm btn-warning waves-effect waves-light" id="moe_add_line" onclick="addMoveOutLine()">
+                            <i class="ti ti-plus"></i> เพิ่มรายการ
+                        </button>
+                    </div>
+                    {{-- ค่าน้ำ-ค่าไฟฟ้าสุดท้าย: กรอกเลขมิเตอร์ → คำนวณ (แทนที่รายการค่าน้ำ/ค่าไฟฟ้าเดิมในบิล ถ้ามี) --}}
+                    <div id="moe_meter_box" class="border rounded p-3 mb-3" style="display:none; background:#fafafb;">
+                        <table class="table table-bordered mb-2">
+                            <thead>
+                                <tr class="text-center">
+                                    <th width="25%">รายการ</th><th>หน่วยก่อนหน้า</th><th>หน่วยล่าสุด</th><th width="20%">หน่วยที่ใช้</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="text-center" style="background:#ecfcff;">
+                                    <td>มิเตอร์น้ำ</td>
+                                    <td><input type="number" class="form-control" id="moe_water_old" min="0"></td>
+                                    <td><input type="number" class="form-control" id="moe_water_new" min="0"></td>
+                                    <td><input type="number" class="form-control" id="moe_water_used" readonly></td>
+                                </tr>
+                                <tr class="text-center" style="background:#ffeeec;">
+                                    <td>มิเตอร์ไฟ</td>
+                                    <td><input type="number" class="form-control" id="moe_ele_old" min="0"></td>
+                                    <td><input type="number" class="form-control" id="moe_ele_new" min="0"></td>
+                                    <td><input type="number" class="form-control" id="moe_ele_used" readonly></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <small class="text-muted">ราคาต่อหน่วย: น้ำ <span id="moe_water_rate">0</span> / ไฟ <span id="moe_ele_rate">0</span> บาท</small>
+                            <div>
+                                <button type="button" class="btn btn-sm btn-label-secondary me-1" onclick="$('#moe_meter_box').slideUp(150)">ปิด</button>
+                                <button type="button" class="btn btn-sm btn-main" id="moe_meter_calc" onclick="moeAddMeterLines()">คำนวณ</button>
+                            </div>
+                        </div>
+                    </div>
+                    <label class="form-label">หมายเหตุ</label>
+                    <textarea class="form-control" name="remark" id="moe_remark" rows="2"></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">ปิด</button>
+                    <button type="submit" class="btn btn-main" id="moe_submit">บันทึกการแก้ไข</button>
+                </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
 
     {{-- จัดการหมวดหมู่ (ตาราง categorys) — data-bs-focus="false" กัน focus trap ตอน Swal เปิดทับ modal
          Flow: แท็บ รายรับ/รายจ่าย → รายการหมวดของแท็บนั้น → แก้ไขในแถว (inline) / เพิ่มที่แถวล่างสุด (ประเภท = แท็บที่อยู่) --}}
@@ -1383,6 +1471,118 @@
                     Swal.fire('ไม่สามารถพิมพ์ใบเสร็จได้', '', 'error');
                     console.error(xhr.responseText);
                 }
+            });
+        }
+
+        // ===== แก้ไขใบเสร็จย้ายออก =====
+        var moveOutEditId = null;
+        function moeEsc(s) { return $('<div>').text(s == null ? '' : s).html(); }
+        function addMoveOutLine(line) {
+            line = line || { title: '', price: '', discount: 0 };
+            $('#moe_table tbody').append(
+                '<tr>'
+                + '<td><input type="text" class="form-control form-control-sm moe-title" maxlength="255" required value="' + moeEsc(line.title) + '"></td>'
+                + '<td><input type="number" class="form-control form-control-sm text-end moe-price" min="0" step="0.01" required value="' + moeEsc(line.price) + '"></td>'
+                + '<td class="text-center"><input type="checkbox" class="form-check-input moe-discount"' + (line.discount == 1 ? ' checked' : '') + '></td>'
+                + '<td><button type="button" class="btn btn-sm btn-icon btn-label-danger" onclick="$(this).closest(\'tr\').remove(); moeCalc();"><i class="ti ti-trash"></i></button></td>'
+                + '</tr>'
+            );
+            moeCalc();
+        }
+        function moeCalc() {
+            var total = 0;
+            $('#moe_table tbody tr').each(function () {
+                var p = parseFloat($(this).find('.moe-price').val()) || 0;
+                var d = $(this).find('.moe-discount').is(':checked');
+                $(this).find('.moe-title, .moe-price').toggleClass('text-danger', d);
+                $(this).css('background-color', d ? 'rgb(252 228 228)' : ''); // แถวส่วนลดสีชมพู เหมือนแท็บย้ายออก
+                total += d ? -p : p;
+            });
+            $('#moe_total').text(total.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+                .toggleClass('text-danger', total < 0);
+            $('#moe_total_hint').text(total < 0 ? 'ยอดติดลบ = คืนเงินผู้เช่า → บันทึกเป็น "รายจ่าย"' : 'ยอดบวก = เก็บเงินผู้เช่า → บันทึกเป็น "รายรับ"');
+        }
+        $(document).on('input change', '#moe_table .moe-price, #moe_table .moe-discount', moeCalc);
+
+        // ค่าน้ำ-ค่าไฟฟ้าสุดท้าย (เหมือน modal move-out-edit-meter ของแท็บย้ายออก)
+        var moeMeter = {};
+        function moeMeterUsed() {
+            ['water', 'ele'].forEach(function (k) {
+                var used = (parseFloat($('#moe_' + k + '_new').val()) || 0) - (parseFloat($('#moe_' + k + '_old').val()) || 0);
+                $('#moe_' + k + '_used').val(used >= 0 ? used : 0);
+            });
+        }
+        $(document).on('input', '#moe_meter_box input', moeMeterUsed);
+        function moeToggleMeter() {
+            if ($('#moe_meter_box').is(':visible')) { $('#moe_meter_box').slideUp(150); return; }
+            $('#moe_water_old').val(moeMeter.water_old || 0); $('#moe_water_new').val(moeMeter.water_new || 0);
+            $('#moe_ele_old').val(moeMeter.ele_old || 0);     $('#moe_ele_new').val(moeMeter.ele_new || 0);
+            $('#moe_water_rate').text(moeMeter.water_rate || 0); $('#moe_ele_rate').text(moeMeter.ele_rate || 0);
+            moeMeterUsed();
+            $('#moe_meter_box').slideDown(150);
+        }
+        function moeAddMeterLines() {
+            var w = { o: parseFloat($('#moe_water_old').val()) || 0, n: parseFloat($('#moe_water_new').val()) || 0 };
+            var e = { o: parseFloat($('#moe_ele_old').val()) || 0, n: parseFloat($('#moe_ele_new').val()) || 0 };
+            w.u = Math.max(w.n - w.o, 0); e.u = Math.max(e.n - e.o, 0);
+            // แทนที่รายการค่าน้ำ/ค่าไฟฟ้าเดิม (กันคิดซ้ำ) — รูปแบบชื่อเดียวกับแท็บย้ายออก
+            $('#moe_table tbody tr').filter(function () {
+                return /^ค่า(น้ำ|ไฟฟ้า)\s*\(/.test($.trim($(this).find('.moe-title').val()));
+            }).remove();
+            addMoveOutLine({ title: 'ค่าน้ำ (' + w.n + ' - ' + w.o + ' = ' + w.u + ' ยูนิต)', price: (w.u * (moeMeter.water_rate || 0)).toFixed(2), discount: 0 });
+            addMoveOutLine({ title: 'ค่าไฟฟ้า (' + e.n + ' - ' + e.o + ' = ' + e.u + ' ยูนิต)', price: (e.u * (moeMeter.ele_rate || 0)).toFixed(2), discount: 0 });
+            moeMeter = $.extend(moeMeter, { water_old: w.o, water_new: w.n, ele_old: e.o, ele_new: e.n });
+            $('#moe_meter_box').slideUp(150);
+        }
+
+        function editMoveOutReceipt(id) {
+            $.get("{{ $page_url }}/move-out-receipt/" + id)
+                .done(function (res) {
+                    moveOutEditId = id;
+                    moeMeter = res.meter || {};
+                    $('#moe_meter_box').hide();
+                    $('#moe_receipt_number').text(res.receipt_number || '');
+                    $('#moe_invoice_number').text(res.invoice_number || '-');
+                    $('#moe_room').text(res.room || '-');
+                    $('#moe_remark').val(res.remark || '');
+                    $('#moe_table tbody').empty();
+                    (res.lines || []).forEach(function (l) { addMoveOutLine(l); });
+                    if (!(res.lines || []).length) addMoveOutLine();
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('moveOutEditModal')).show();
+                })
+                .fail(function (xhr) {
+                    Swal.fire((xhr.responseJSON && xhr.responseJSON.message) || 'ไม่สามารถเปิดใบเสร็จได้', '', 'error');
+                });
+        }
+
+        function saveMoveOutReceipt(e) {
+            e.preventDefault();
+            var lines = [];
+            $('#moe_table tbody tr').each(function () {
+                lines.push({
+                    title: $.trim($(this).find('.moe-title').val()),
+                    price: $(this).find('.moe-price').val(),
+                    discount: $(this).find('.moe-discount').is(':checked') ? 1 : 0
+                });
+            });
+            if (!lines.length) { Swal.fire('ต้องมีรายการอย่างน้อย 1 รายการ', '', 'warning'); return; }
+            $('#moe_submit').prop('disabled', true);
+            $.ajax({
+                type: 'POST',
+                url: "{{ $page_url }}/move-out-receipt/" + moveOutEditId,
+                data: { _token: "{{ csrf_token() }}", lines: lines, remark: $('#moe_remark').val() },
+            }).done(function () {
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('moveOutEditModal')).hide();
+                Swal.fire('แก้ไขใบเสร็จย้ายออกเรียบร้อยแล้ว', '', 'success');
+                loadData(page);
+                summary();
+            }).fail(function (xhr) {
+                var j = xhr.responseJSON || {};
+                var msg = j.message || 'บันทึกไม่สำเร็จ';
+                if (j.errors) msg = Object.values(j.errors)[0][0];
+                Swal.fire(msg, '', 'error');
+            }).always(function () {
+                $('#moe_submit').prop('disabled', false);
             });
         }
 

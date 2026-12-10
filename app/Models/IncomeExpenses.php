@@ -89,6 +89,28 @@ class IncomeExpenses extends Model
         return $row->receipt && (string) $row->receipt->ref_status_id === '0';
     }
 
+    // แก้ไข "ใบเสร็จย้ายออก" (receipt ref_type 4) จากหน้ารายรับ-รายจ่ายได้ไหม — null = ได้ / ข้อความ = เหตุผลที่แก้ไม่ได้
+    //   แก้ได้เฉพาะบิลที่ชำระครั้งเดียวเต็มจำนวน (แบ่งจ่ายหลายใบ = ยอดแต่ละใบผูกกับเงินที่รับจริง แก้ทั้งบิลไม่ได้)
+    public static function moveOutEditBlocker($row): ?string
+    {
+        $receipt = $row->receipt;
+        if (!$receipt || (int) $receipt->ref_type_id !== 4) {
+            return 'รายการนี้ไม่ใช่ใบเสร็จย้ายออก';
+        }
+        if ((string) $receipt->ref_status_id === '0') {
+            return 'ใบเสร็จนี้ถูกยกเลิกแล้ว';
+        }
+        $invoice = RentBill::find($receipt->ref_rent_bill_id);
+        if (!$invoice || (int) $invoice->ref_type_id !== 4) {
+            return 'ไม่พบบิลย้ายออกของใบเสร็จนี้';
+        }
+        if ((int) $receipt->payment_format === 2
+            || Receipt::where('ref_rent_bill_id', $invoice->id)->where('ref_status_id', '!=', 0)->count() > 1) {
+            return 'บิลนี้แบ่งจ่ายหลายครั้ง แก้ไขใบเสร็จไม่ได้';
+        }
+        return null;
+    }
+
     // ยอดเงินที่แสดงต่อแถว (ตาราง / Excel / ใบสรุป PDF ใช้ตัวเดียวกัน) — รายรับเป็นบวก รายจ่ายติดลบ
     //   ใบที่ยกเลิก = 0 แบบ Horga → ผลรวมในตารางเท่ากับยอดสรุปด้านบนเสมอ (totalsOf ไม่นับใบยกเลิก)
     //   ยอดในใบเสร็จติดลบได้ (ใบย้ายออกที่เก็บเงินผู้เช่าเพิ่ม) จึงยึดเครื่องหมายตาม type อย่างเดียว
