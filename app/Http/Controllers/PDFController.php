@@ -131,6 +131,8 @@ class PDFController extends Controller
         if (!$income_expenses || !$income_expenses->receipt) {
             abort(404, 'ไม่พบใบเสร็จของรายการนี้');
         }
+        // สิทธิ์ดูข้อมูลรายรับ (53) / รายจ่าย (55)
+        \App\Support\Perm::authorize((int) $income_expenses->type === 2 ? \App\Support\Perm::EXPENSE_VIEW : \App\Support\Perm::INCOME_VIEW, 'พิมพ์ใบเสร็จของรายการนี้');
 
         $receipt = $income_expenses->receipt;
 

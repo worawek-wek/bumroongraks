@@ -27,9 +27,6 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
         <th class="text-center">
             โดย
         </th>
-        <th class="text-center">
-            จัดการ
-        </th>
     </tr>
 </thead>
 <tbody>
@@ -39,7 +36,7 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
         $is_cancelled = $row->receipt && $row->receipt->ref_status_id == 0; // 0 = ยกเลิก
 
         // การคลิกเพื่อดูรายละเอียดอยู่ที่ "ช่องข้อมูล" ไม่ใช่ทั้งแถว
-        // ช่องจัดการจึงอยู่นอกพื้นที่คลิกตั้งแต่แรก กดปุ่มแล้วไม่เปิดโมดัลตามไปด้วย
+        // ปุ่มพิมพ์ / ยกเลิก / แก้ไข ย้ายไปอยู่ในหน้าต่างรายละเอียด (view-expenses) — ตารางไม่มีช่องจัดการ
         $row_click = 'style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#insurance" onclick="view('.$row->id.')"';
     @endphp
     <tr class="odd">
@@ -74,34 +71,15 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
                        data-image-viewer="หลักฐานการโอนเงิน {{ $row->receipt->receipt_number ?? '' }}">
                         <img src="{{ $ie_slip_url }}" alt="สลิปโอนเงิน" style="max-width: 60px; max-height: 60px; border: 1px solid #dbdade; border-radius: 4px; cursor: zoom-in;">
                     </a>
+                    @php $ie_slip_count = $row->receipt ? count($row->receipt->evidence_list) : 0; @endphp
+                    @if ($ie_slip_count > 1)
+                        <span class="badge bg-label-primary ms-1" title="มีสลิป {{ $ie_slip_count }} รูป (ดูทั้งหมดในรายละเอียด)">+{{ $ie_slip_count - 1 }}</span>
+                    @endif
                 </div>
             @endif
         </td>
         {{-- โดย = รูปประจำตัว (ชี้ดูชื่อ / คลิกดูรูปใหญ่) --}}
         <td class="text-center" {!! $row_click !!}>@include('partials.user-avatar', ['avatarUser' => $row->user, 'size' => 40, 'zoom' => true])</td>
-        <td class="text-center text-nowrap">
-            @if ($row->receipt)
-                <button type="button" class="btn btn-sm btn-label-primary"
-                        onclick="printPdfReceipt({{ $row->id }})">
-                    <i class="ti ti-printer me-1"></i>พิมพ์
-                </button>
-                @if (!$is_cancelled && !\App\Support\Perm::isUncancellableReceipt($row->receipt) && \App\Support\Perm::allowed((int) $row->type === 2 ? \App\Support\Perm::EXPENSE_EDIT : \App\Support\Perm::INCOME_EDIT)) {{-- สิทธิ์แก้ไขรายรับ 54 / รายจ่าย 56 --}}
-                    <button type="button" class="btn btn-sm btn-label-danger"
-                            onclick="cancelReceipt({{ $row->id }})">
-                        ยกเลิกใบเสร็จ
-                    </button>
-                @endif
-                {{-- ใบเสร็จย้ายออก: แก้ไขรายการได้เลย ไม่ต้องยกเลิก + ชำระใหม่ (สิทธิ์แก้ไขบิลย้ายออก 32) --}}
-                @if ((int) $row->receipt->ref_type_id === 4 && \App\Support\Perm::allowed(\App\Support\Perm::MOVE_OUT_EDIT) && !\App\Models\IncomeExpenses::moveOutEditBlocker($row))
-                    <button type="button" class="btn btn-sm btn-label-warning"
-                            onclick="editMoveOutReceipt({{ $row->id }})">
-                        <i class="ti ti-pencil me-1"></i>แก้ไข
-                    </button>
-                @endif
-            @else
-                -
-            @endif
-        </td>
     </tr>
     @endforeach
 </tbody>

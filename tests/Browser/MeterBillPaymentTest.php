@@ -132,6 +132,23 @@ class MeterBillPaymentTest extends DuskTestCase
             $browser->waitForTextIn('#viewInvoice', $receipt->receipt_number, 20);
 
             $this->assertSame([], $this->jsErrorsOf($browser), 'มี JS error ระหว่าง flow');
+            $billViewText = $browser->text('#viewInvoice #navs-pills-top-edit');
+
+            // ===== 5) รายรับ-รายจ่าย: รายละเอียดใบเสร็จค่าเช่าห้อง = หน้าต่างบิลค่าเช่าเป๊ะ ๆ =====
+            $ie = DB::table('income_expenses')->where('ref_receipt_id', $receipt->id)->first();
+            $this->assertNotNull($ie, 'ชำระบิลแล้วต้องมีรายการรายรับ');
+            $browser->visit('/income-expenses')
+                ->waitUntil('typeof jQuery !== "undefined" && typeof bootstrap !== "undefined" && typeof reopenView === "function"', 15)
+                ->pause(400);
+            $browser->script("reopenView({$ie->id});");
+            $browser->waitFor('#insurance.show #view #navs-pills-top-edit', 15)->pause(400);
+            $this->assertSame($billViewText, $browser->text('#view #navs-pills-top-edit'), 'เนื้อหาต้องเหมือนหน้าต่างบิลค่าเช่า');
+            $browser->assertSeeIn('#view .modal-header', $fx->room_name)
+                ->assertPresent('#view button[onclick="iePrintInvoice('.$fx->bill_id.')"]')
+                ->assertPresent('#view button[onclick="iePrintBillReceipt('.$receipt->id.')"]')
+                ->assertPresent('#view button[onclick="ieCancelBillReceipt('.$receipt->id.','.$fx->bill_id.')"]')
+                ->assertPresent('#insurance .modal-dialog.modal-xl');
+            $this->assertSame([], $this->jsErrorsOf($browser), 'มี JS error หน้ารายรับ-รายจ่าย');
 
             // หน้าพิมพ์ใบเสร็จ (HTML สำหรับสั่งพิมพ์): เลขใบเสร็จ / ห้อง / ยอดรวม / จำนวนเงินตัวอักษร
             $browser->visit('/pdf/receipt/'.$receipt->id)->pause(500);
@@ -140,6 +157,25 @@ class MeterBillPaymentTest extends DuskTestCase
                 ->assertSee($fx->room_name)
                 ->assertSee(number_format((float) $expectedTotal))
                 ->assertSee('บาท');
+
+            // ===== 6) ยกเลิกใบเสร็จค่าเช่าจากหน้ารายรับ-รายจ่าย → ใบเสร็จ "ยกเลิกแล้ว" (ไม่ถูกลบ) + บิลกลับเป็นค้างชำระ (7) =====
+            $browser->visit('/income-expenses')
+                ->waitUntil('typeof jQuery !== "undefined" && typeof bootstrap !== "undefined" && typeof ieCancelBillReceipt === "function"', 15)
+                ->pause(400);
+            $browser->script("reopenView({$ie->id});");
+            $browser->waitFor('#insurance.show #view #navs-pills-top-edit', 15)->pause(400);
+            $browser->script("ieCancelBillReceipt({$receipt->id}, {$fx->bill_id});");
+            $browser->waitFor('.swal2-textarea', 10)
+                ->type('.swal2-textarea', 'E2E ยกเลิกค่าเช่า')
+                ->click('.swal2-confirm')
+                ->waitForTextIn('.swal2-popup', 'ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', 15);
+            $after = DB::table('receipts')->where('id', $receipt->id)->first();
+            $this->assertNotNull($after, 'ใบเสร็จต้องไม่ถูกลบ');
+            $this->assertEquals(0, (int) $after->ref_status_id, 'ใบเสร็จต้องเป็นยกเลิก');
+            $this->assertSame('E2E ยกเลิกค่าเช่า', $after->cancel_remark);
+            $this->assertNotNull(DB::table('income_expenses')->where('id', $ie->id)->first(), 'รายการรายรับต้องยังอยู่ (แสดงเป็นยกเลิกแล้ว)');
+            $this->assertEquals(7, (int) DB::table('rent_bills')->where('id', $fx->bill_id)->value('ref_status_id'), 'บิลต้องกลับเป็นค้างชำระ (7)');
+            $this->assertSame([], $this->jsErrorsOf($browser), 'มี JS error ตอนยกเลิกใบเสร็จค่าเช่า');
         });
     }
 }

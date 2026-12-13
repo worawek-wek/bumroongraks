@@ -113,12 +113,28 @@ class BillSplitPaymentTest extends DuskTestCase
             $browser->waitForTextIn('#viewInvoice', $r2->receipt_number, 20);
             $this->assertTrue((bool) $browser->driver->executeScript("return $('#viewInvoice [onclick*=\"changeDeleteReceipt({$r2->id},\"]').length > 0;"), 'ไม่มีปุ่มยกเลิกใบเสร็จ');
             $browser->script("changeDeleteReceipt({$r2->id}, {$billId});");
-            $this->confirmSwal($browser, 'ยืนยันการดำเนินการ?');
-            $browser->waitForTextIn('.swal2-popup', 'ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', 15);
+            // ยกเลิก = ใบเสร็จเป็น "ยกเลิกแล้ว" (ไม่ลบ) + ต้องกรอกเหตุผลได้ในหน้าต่างบิล
+            $browser->waitFor('.swal2-textarea', 10)
+                ->type('.swal2-textarea', 'E2E ยกเลิกงวด 2')
+                ->click('.swal2-confirm')
+                ->waitForTextIn('.swal2-popup', 'ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', 15);
 
-            $this->assertNull(DB::table('receipts')->where('id', $r2->id)->first(), 'ใบเสร็จงวดสองต้องถูกลบ');
-            $this->assertNotNull(DB::table('receipts')->where('id', $r1->id)->first(), 'ใบเสร็จงวดแรกต้องยังอยู่');
+            $r2After = DB::table('receipts')->where('id', $r2->id)->first();
+            $this->assertNotNull($r2After, 'ใบเสร็จงวดสองต้องไม่ถูกลบ (เก็บไว้เป็นยกเลิกแล้ว)');
+            $this->assertEquals(0, (int) $r2After->ref_status_id, 'ใบเสร็จงวดสองต้องเป็นยกเลิก');
+            $this->assertSame('E2E ยกเลิกงวด 2', $r2After->cancel_remark);
+            $this->assertNotNull(DB::table('income_expenses')->where('ref_receipt_id', $r2->id)->first(), 'รายการรายรับของงวดสองต้องยังอยู่ (แสดงยกเลิกแล้ว)');
+            $this->assertNotNull(DB::table('receipts')->where('id', $r1->id)->where('ref_status_id', '!=', 0)->first(), 'ใบเสร็จงวดแรกต้องยังใช้ได้');
             $this->assertEquals(7, DB::table('rent_bills')->where('id', $billId)->value('ref_status_id'), 'ยกเลิกใบเสร็จแล้วบิลต้องกลับเป็นค้างชำระ');
+
+            // ใบแจ้งหนี้แสดงใบเสร็จที่ยกเลิก (การ์ดแดง) + เหตุผล, ไม่มีปุ่มยกเลิกซ้ำ, และกลับมาชำระงวดที่เหลือได้
+            $browser->waitFor('#viewInvoice .receipt-card-cancelled', 20)->pause(400);
+            $browser->assertSeeIn('#viewInvoice .receipt-card-cancelled', $r2->receipt_number)
+                ->assertSeeIn('#viewInvoice .receipt-card-cancelled', 'ยกเลิกแล้ว');
+            $browser->script("$('#viewInvoice .receipt-card-cancelled .receipt-card-toggle').trigger('click');");
+            $browser->pause(500)->assertSeeIn('#viewInvoice .receipt-card-cancelled', 'E2E ยกเลิกงวด 2');
+            $this->assertFalse((bool) $browser->driver->executeScript("return $('#viewInvoice [onclick*=\"changeDeleteReceipt({$r2->id},\"]').length > 0;"), 'ใบที่ยกเลิกแล้วต้องไม่มีปุ่มยกเลิก');
+            $browser->assertPresent('#viewInvoice #payment_bill');
 
             $this->assertSame([], $this->jsErrorsOf($browser), 'มี JS error ระหว่าง flow');
         });

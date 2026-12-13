@@ -129,6 +129,27 @@ class SettingController extends Controller
             'data' => Setting_bill::where('ref_branch_id', session('branch_id'))->first(),
         ]);
     }
+    // รายการที่คิด VAT ของสาขา (VatItem) — vat_items[key][monthly|daily] = 0/1 (ส่งมาเฉพาะตอนเลือก "จด VAT แล้ว")
+    private function saveVatItems(Request $request): void
+    {
+        $items = $request->input('vat_items');
+        if (!is_array($items) || !\App\Models\VatItem::tableExists()) {
+            return;
+        }
+        $branch_id = session('branch_id');
+        $valid = collect(\App\Models\VatItem::itemsFor($branch_id))->pluck('key')->all();
+        foreach ($items as $key => $v) {
+            if (!in_array($key, $valid, true)) {
+                continue;
+            }
+            \App\Models\VatItem::updateOrCreate(
+                ['ref_branch_id' => $branch_id, 'item_key' => $key],
+                ['vat_monthly' => (int) ($v['monthly'] ?? 0) === 1 ? 1 : 0, 'vat_daily' => (int) ($v['daily'] ?? 0) === 1 ? 1 : 0]
+            );
+        }
+        \App\Models\VatItem::forgetCache($branch_id);
+    }
+
     public function manage_billSubmit(Request $request)
     {
         // ประเภทธุรกิจ 0/1/2 (Setting_bill::typeOptions) — สาขาเลขที่ เก็บเฉพาะบริษัท/หจก
@@ -139,6 +160,7 @@ class SettingController extends Controller
         $branch_no = $type === Setting_bill::TYPE_PERSON ? null : (trim((string) $request->branch_no) ?: null);
 
         try{
+            $this->saveVatItems($request);
             $data = Setting_bill::where('ref_branch_id', session('branch_id'))->first();
             if($data){
                 $data->type  =  $type;

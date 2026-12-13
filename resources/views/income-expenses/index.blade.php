@@ -149,16 +149,20 @@
                                             <div class="col-md-2">
                                                 <select onchange='loadData("{{$page_url}}/datatable")' name="type" id="select2IE3" class="select2 form-select form-select-lg p_search" data-allow-clear="true">
                                                     <option value="all">รายรับ/รายจ่าย</option>
-                                                    <option value="1">รายรับ</option>
-                                                    <option value="2">รายจ่าย</option>
+                                                    @if (\App\Support\Perm::allowed(\App\Support\Perm::INCOME_VIEW))<option value="1">รายรับ</option>@endif {{-- สิทธิ์ดูรายรับ 53 --}}
+                                                    @if (\App\Support\Perm::allowed(\App\Support\Perm::EXPENSE_VIEW))<option value="2">รายจ่าย</option>@endif {{-- สิทธิ์ดูรายจ่าย 55 --}}
                                                 </select>
                                             </div>
                                         </div>
                                     {{-- แถวปุ่ม: ซ้าย = ตั้งค่า (จัดการหมวดหมู่) / ขวา = ส่งออก + เพิ่มรายการ — flex-wrap กันปุ่มล้นตกบรรทัดแบบเละ --}}
                                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 p-3">
+                                        @if (\App\Support\Perm::allowed(\App\Support\Perm::INCOME_EDIT) || \App\Support\Perm::allowed(\App\Support\Perm::EXPENSE_EDIT)) {{-- จัดการหมวดหมู่ = สิทธิ์แก้ไขรายรับ 54 หรือรายจ่าย 56 --}}
                                         <button class="btn btn-outline-primary waves-effect" type="button" data-bs-toggle="modal" data-bs-target="#categoryModal">
                                             <i class="ti ti-category me-1"></i> จัดการหมวดหมู่
                                         </button>
+                                        @else
+                                        <span></span>
+                                        @endif
                                         <div class="d-flex flex-wrap justify-content-end gap-2">
                                             <button class="btn btn-warning waves-effect waves-light" type="button" onclick="export_excel()">
                                                 <i class="ti ti-upload me-1"></i> ดาวน์โหลด Excel
@@ -326,8 +330,9 @@
                             </div>
                             <div class="col-sm-10 mt-3" id="expenseSlipBox">
                                 <label for="expense_evidence">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
-                                <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="expense_evidence" accept="image/*">
-                                <img id="preview_expense_evidence" src="" style="display:none; max-width:30%;">
+                                <input type="file" name="evidence_of_money_transfer[]" class="form-control mb-2" id="expense_evidence" accept="image/*" multiple>
+                                <small class="text-muted d-block mb-2">เลือกได้หลายรูป (สูงสุด 10 รูป รูปละไม่เกิน 2MB)</small>
+                                <div id="preview_expense_evidence" class="slip-preview-list" style="display:none;"></div>
                             </div>
                         </div>
                         <div class="col-sm-11">
@@ -373,7 +378,7 @@
                                     </div>
                                     <div>
                                         <label for="expense_evidence_2">แนบหลักฐานการโอน / สลิป</label>
-                                        <input type="file" name="evidence_of_money_transfer_2" class="form-control mb-2" id="expense_evidence_2" accept="image/*" disabled>
+                                        <input type="file" name="evidence_of_money_transfer_2[]" class="form-control mb-2" id="expense_evidence_2" accept="image/*" multiple disabled>
                                     </div>
                                 </div>
                             </div>
@@ -437,7 +442,25 @@
             </div>
         </div>
     </div>
+<style>
+    .slip-preview-list { flex-wrap: wrap; gap: 8px; }
+    .slip-preview-list img { width: 110px; height: 110px; object-fit: cover; border: 1px solid #dbdade; border-radius: 6px; }
+</style>
 <script>
+    // พรีวิวสลิปหลายรูป (input multiple)
+    function previewImages(input, previewId) {
+        const box = document.getElementById(previewId);
+        box.innerHTML = '';
+        const files = Array.from(input.files || []);
+        files.forEach(function (file) {
+            const img = document.createElement('img');
+            img.src = URL.createObjectURL(file);
+            img.title = file.name;
+            box.appendChild(img);
+        });
+        box.style.display = files.length ? 'flex' : 'none';
+    }
+
     function previewImage(input, previewId) {
         const file = input.files[0];
         const preview = document.getElementById(previewId);
@@ -471,7 +494,7 @@
             <div class="modal-content rounded-0">
                 <div class="modal-header rounded-0">
                     <span class="modal-title">
-                        <span class="h5" style="color: white;">เพิ่มรายรับ</span>
+                        <span class="h5" style="color: white;" id="income_modal_title">เพิ่มรายรับ</span>
                     </span>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
@@ -590,7 +613,7 @@
                         {{-- ชำระใบเดียว / แยกชำระ 2 ใบ (จ่ายพร้อมกัน) — แยกชำระ = กล่องใบเสร็จที่ 1 (#incPayCard1 ช่องทางเดิม) / ใบเสร็จที่ 2 (#incPay2)
                              IncomeExpensesController::storeSplitIncome → รายรับ 2 แถว + ใบเสร็จ 2 ใบ --}}
                         <input type="hidden" name="split_pay" id="inc_split_pay" value="0">
-                        <div class="col-12">
+                        <div class="col-12" id="incSplitModeCol">{{-- โหมดแก้ไขรายรับ: ซ่อน (แก้ทีละใบเสร็จ) --}}
                             <div class="ie-split-mode">
                                 <span class="ie-split-mode-label">รูปแบบการชำระ</span>
                                 <span class="d-inline-flex align-items-center me-4">
@@ -657,8 +680,11 @@
                             </div>
                             <div class="col-sm-10 mt-3" id="incomeSlipBox">
                                 <label for="income_evidence">แนบหลักฐานการโอน / สลิปบัตรเครดิต<span class="text-danger"> *</span></label>
-                                <input type="file" name="evidence_of_money_transfer" class="form-control mb-2" id="income_evidence" accept="image/*">
-                                <img id="preview_income_evidence" src="" style="display:none; max-width:30%;">
+                                {{-- โหมดแก้ไข: สลิปเดิม (กด × เพื่อเอาออก) --}}
+                                <div id="income_existing_slips" class="slip-preview-list mb-2" style="display:none;"></div>
+                                <input type="file" name="evidence_of_money_transfer[]" class="form-control mb-2" id="income_evidence" accept="image/*" multiple>
+                                <small class="text-muted d-block mb-2">เลือกได้หลายรูป (สูงสุด 10 รูป รูปละไม่เกิน 2MB)</small>
+                                <div id="preview_income_evidence" class="slip-preview-list" style="display:none;"></div>
                             </div>
                         </div>
                         <div class="col-sm-11">
@@ -704,7 +730,7 @@
                                     </div>
                                     <div>
                                         <label for="income_evidence_2">แนบหลักฐานการโอน / สลิป</label>
-                                        <input type="file" name="evidence_of_money_transfer_2" class="form-control mb-2" id="income_evidence_2" accept="image/*" disabled>
+                                        <input type="file" name="evidence_of_money_transfer_2[]" class="form-control mb-2" id="income_evidence_2" accept="image/*" multiple disabled>
                                     </div>
                                 </div>
                             </div>
@@ -984,12 +1010,75 @@
             // alert(page);
         }
 
+        // เปิดหน้าต่างรายละเอียดรายการอีกครั้งหลังยกเลิก/แก้ไข (ให้เห็นผลล่าสุด)
+        function reopenView(id) {
+            // ล้างเนื้อหาเก่าก่อน — ไม่ให้เห็นข้อมูลก่อนแก้/ยกเลิกค้างระหว่างโหลด
+            $('#view').html('<div class="text-center py-5"><div class="spinner-border text-info" role="status"></div></div>');
+            view(id);
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('insurance')).show();
+        }
+        // ===== ปุ่มในรายละเอียดใบเสร็จค่าเช่า (partial bill.partials.payment-head — ใช้ endpoint เดียวกับเมนูบิลค่าเช่า) =====
+        var ieViewId = null;
+        function iePrintUrl(url) {
+            $.get(url).done(function (html) {
+                const iframe = document.getElementById('print-iframe');
+                const doc = iframe.contentWindow.document;
+                doc.open(); doc.write(html); doc.close();
+                iframe.onload = function () { iframe.contentWindow.focus(); iframe.contentWindow.print(); };
+            }).fail(function (xhr) {
+                Swal.fire((xhr.responseJSON && xhr.responseJSON.message) || 'เกิดข้อผิดพลาด', '', 'error');
+            });
+        }
+        function iePrintInvoice(id) { iePrintUrl('/pdf/invoice/' + id); }
+        function iePrintBillReceipt(id) { iePrintUrl('/pdf/receipt/' + id); }
+        function ieCancelInvoice() { Swal.fire('ยกเลิกใบแจ้งหนี้ได้ที่เมนูบิลค่าเช่า', '', 'info'); }
+        // ยกเลิกใบเสร็จจากการ์ดใบเสร็จ (หน้าต่างแบบบิลค่าเช่า) — ใบเสร็จเป็น "ยกเลิกแล้ว" + บิลกลับเป็นค้างชำระ
+        //   ไม่ใช้ bill/delete-receipt ของเมนูบิล เพราะลบใบเสร็จและรายการรายรับทิ้ง
+        function ieCancelBillReceipt(receipt_id, invoice_id) {
+            // ปิดหน้าต่างก่อน ไม่งั้น focus trap ของ modal แย่งช่องกรอกเหตุผลของ Swal
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('insurance')).hide();
+            Swal.fire({
+                title: 'ยืนยันการดำเนินการ?',
+                text: 'คุณต้องการ ยกเลิก ใบเสร็จ หรือไม่?',
+                icon: 'warning',
+                input: 'textarea',
+                inputLabel: 'เหตุผลการยกเลิก',
+                inputPlaceholder: 'กรอกเหตุผลการยกเลิก...',
+                showCancelButton: true,
+                confirmButtonText: 'ตกลง',
+                cancelButtonText: 'ยกเลิก',
+                focusConfirm: false
+            }).then((result) => {
+                if (!result.isConfirmed) { if (ieViewId) reopenView(ieViewId); return; }
+                $.post("{{ $page_url }}/cancel-bill-receipt/" + receipt_id, { _token: "{{ csrf_token() }}", remark: result.value })
+                    .done(function (response) {
+                        if (response == true) {
+                            loadData(page);
+                            summary();
+                            Swal.fire('ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', '', 'success');
+                            if (ieViewId) reopenView(ieViewId);
+                        } else {
+                            Swal.fire('ไม่สามารถยกเลิกใบเสร็จได้', '', 'error');
+                        }
+                    })
+                    .fail(function (xhr) {
+                        var j = xhr.responseJSON || {};
+                        Swal.fire((j.errors && Object.values(j.errors)[0][0]) || j.message || 'เกิดข้อผิดพลาด', '', 'error');
+                    });
+            });
+        }
+
         function view(id){
+            ieViewId = id;
+            $('#view').html('<div class="text-center py-5"><div class="spinner-border text-info" role="status"></div></div>');
             $.ajax({
                 type: "GET",
                 url: "{{ $page_url }}/"+id,
                 success: function(data) {
                     $("#view").html(data);
+                    // ใบเสร็จค่าเช่า = หน้าต่างแบบบิลค่าเช่า → ขนาด modal-xl เท่าเมนูบิล
+                    var isBill = $('#view #navs-pills-top-edit').length > 0;
+                    $('#insurance .modal-dialog').toggleClass('modal-xl', isBill).toggleClass('modal-lg', !isBill);
                 }
             });
         }
@@ -1080,7 +1169,7 @@
                                 $('#insert_expenses')[0].reset();
                                 togglePaymentChannel('expense', '#insert_expenses'); // reset() ไม่ยิง change → คืนช่องโอนเงิน/สลิปให้ตรงกับ เงินสด
                                 expSplitSyncMode(); // reset() คืนเป็น "จ่ายใบเดียว" → ซ่อนกล่องใบที่ 2
-                                $('#preview_expense_evidence').hide();
+                                $('#preview_expense_evidence').empty().hide();
                                 Swal.fire('เพิ่มรายจ่ายเรียบร้อยแล้ว', '', 'success');
                                 $('#expenses').modal('hide');
                                 loadData(page);
@@ -1110,6 +1199,94 @@
                 }
             });
         });
+        // ===== แก้ไขรายรับที่เพิ่มเอง (ใช้ฟอร์ม "เพิ่มรายรับ" เดิม) =====
+        var incEditId = null;
+        function incAddRow(discount, title, price) {
+            var tr = document.createElement('tr');
+            tr.style.backgroundColor = discount ? 'rgb(252 228 228)' : 'rgb(255 240 225)';
+            tr.innerHTML = '<td><input name="payment_sd_list[title][]" type="text" class="form-control" placeholder="' + (discount ? 'หัวข้อส่วนลด' : 'หัวข้อรายการ') + '" required /></td>'
+                + '<td class="text-end"><div style="display: flex; align-items: center; gap: 10px;">'
+                + '<input name="payment_sd_list[price][]" type="number" step="0.01" class="form-control insert_calculate ' + (discount ? 'discount_price' : 'add_expenses_price') + '" oninput="calculatePrice()" placeholder="จำนวนเงิน" required style="flex: 1;" autocomplete=off/>'
+                + '<input type="hidden" name="payment_sd_list[discount][]" value="' + (discount ? 1 : 0) + '">'
+                + '<button type="button" class="btn btn-danger btn-sm remove-row">ลบ</button></div></td>';
+            tr.querySelector('[name="payment_sd_list[title][]"]').value = title || '';
+            tr.querySelector('[name="payment_sd_list[price][]"]').value = (price === null || price === undefined) ? '' : price;
+            document.querySelector('#discount-table tbody').appendChild(tr);
+            addRemoveEvent(tr);
+        }
+        function incRenderExistingSlips(slips) {
+            var $box = $('#income_existing_slips').empty();
+            (slips || []).forEach(function (s) {
+                var $item = $('<div class="slip-preview-item position-relative d-inline-block me-2 mb-2"></div>');
+                $item.append($('<a target="_blank"></a>').attr('href', s.url).append($('<img style="width:80px;height:80px;object-fit:cover;border-radius:6px;border:1px solid #ddd;">').attr('src', s.url)));
+                $item.append($('<input type="hidden" name="keep_slips[]">').val(s.name));
+                $item.append($('<button type="button" class="btn btn-sm btn-danger position-absolute top-0 end-0 p-0 px-1 inc-slip-remove" title="เอาออก">&times;</button>'));
+                $box.append($item);
+            });
+            $box.toggle(!!(slips && slips.length));
+            incSyncExistingSlips();
+        }
+        // จำนวนสลิปเดิมที่ยังเก็บไว้ → บอกสคริปต์บังคับแนบสลิป (inc_js) ว่าไม่ต้องแนบใหม่
+        function incSyncExistingSlips() {
+            var n = $('#income_existing_slips .slip-preview-item').length;
+            $('#income_evidence').attr('data-existing-slips', n);
+            if (window.syncSlipRequired) window.syncSlipRequired();
+        }
+        $(document).on('click', '#income_existing_slips .inc-slip-remove', function () {
+            $(this).closest('.slip-preview-item').remove();
+            if (!$('#income_existing_slips .slip-preview-item').length) $('#income_existing_slips').hide();
+            incSyncExistingSlips();
+        });
+        function incSetEditMode(on) {
+            incEditId = on || null;
+            $('#income_modal_title').text(on ? 'แก้ไขรายรับ' : 'เพิ่มรายรับ');
+            $('#incSplitModeCol').toggle(!on);
+            if (!on) incRenderExistingSlips([]);
+        }
+        function editIncome(id) {
+            $('#insurance').modal('hide');
+            $.get('{{ $page_url }}/' + id + '/edit-income').done(function (d) {
+                var f = $('#insert_income');
+                f[0].reset();
+                $('#incSplitOne').prop('checked', true); incSplitSyncMode();
+                incSetEditMode(d.id);
+                f.find('[name=label]').val(d.label);
+                f.find('[name=time]').val(d.time);
+                $('#bs-datepicker-format-2').datepicker('update', d.date);
+                var $cat = $('#selectCategoryIncome');
+                if (d.ref_category_id && !$cat.find('option[value="' + d.ref_category_id + '"]').length) $cat.append(new Option('#' + d.ref_category_id, d.ref_category_id));
+                $cat.val(String(d.ref_category_id)).trigger('change.select2');
+                $('#selectRoomIncome').val(String(d.ref_room_id || 0)).trigger('change.select2'); // ไม่ยิง change → ไม่ดึงผู้เช่าทับข้อมูลเดิม
+                f.find('[name=name]').val(d.name); f.find('[name=address]').val(d.address);
+                f.find('[name=id_card_number]').val(d.id_card_number); f.find('[name=branch]').val(d.branch);
+                f.find('[name=phone]').val(d.phone); f.find('[name=remark]').val(d.remark);
+                $('#discount-table tbody').empty();
+                (d.items.length ? d.items : [{ title: '', price: '', discount: 0 }]).forEach(function (it) { incAddRow(it.discount == 1, it.title, it.price); });
+                calculatePrice();
+                f.find('input[name="payment_channel"][value="' + d.payment_channel + '"]').prop('checked', true);
+                if (d.ref_bank_id) $('#income_ref_bank_id').val(String(d.ref_bank_id));
+                togglePaymentChannel('income', '#insert_income');
+                $('#preview_income_evidence').empty().hide();
+                incRenderExistingSlips(d.slips);
+                $('#income').modal('show');
+            }).fail(function (xhr) {
+                Swal.fire('แก้ไขไม่ได้', (xhr.responseJSON && xhr.responseJSON.message) || '', 'error');
+            });
+        }
+        // ปิดฟอร์มจากโหมดแก้ไข → คืนเป็นฟอร์มเพิ่มรายรับเปล่า
+        $('#income').on('hidden.bs.modal', function () {
+            if (!incEditId) return;
+            incSetEditMode(null);
+            $('#insert_income')[0].reset();
+            $('#discount-table tbody').empty();
+            incAddRow(false, '', '');
+            $('#discount-table tbody tr:first .remove-row').remove();
+            calculatePrice();
+            togglePaymentChannel('income', '#insert_income');
+            $('#preview_income_evidence').empty().hide();
+            $('#bs-datepicker-format-2').datepicker('update', '{{ date('d/m/Y') }}');
+            $('#selectRoomIncome').val('0').trigger('change.select2');
+        });
         $('#insert_income').submit(function(event) {
             event.preventDefault(); // ป้องกันการส่งฟอร์มปกติ
             if(!this.checkValidity()) {
@@ -1117,8 +1294,17 @@
                 this.reportValidity();
                 return console.log('ฟอร์มไม่ถูกต้อง');
             }
-            if (!incSplitValidate()) return; // แยกชำระ 2 ใบ → ตรวจยอดใบที่ 1
+            if (!incEditId && !incSplitValidate()) return; // แยกชำระ 2 ใบ → ตรวจยอดใบที่ 1
             var formData = new FormData(this);
+            var incEditing = incEditId;
+            if (incEditing) {
+                // ช่องทางที่ต้องแนบสลิป: ต้องมีสลิปเดิมเหลืออยู่ หรือแนบใหม่
+                var incCh = $('#insert_income input[name="payment_channel"]:checked').val();
+                if (incCh !== '1' && !$('#income_existing_slips .slip-preview-item').length && !$('#income_evidence')[0].files.length) {
+                    Swal.fire('กรุณาแนบหลักฐานการชำระเงิน', '', 'warning'); return;
+                }
+                formData.delete('split_pay'); formData.delete('split_amount_1');
+            }
             var incSplitText = '';
             if (incSplitActive()) {
                 var incA1 = parseFloat($('#inc_split_amount_1').val()) || 0;
@@ -1146,7 +1332,7 @@
             // return alert(123);
             Swal.fire({
                 title: 'ยืนยันการดำเนินการ?',
-                html: 'คุณต้องการเพิ่มรายรับหรือไม่?' + incSplitText,
+                html: (incEditing ? 'คุณต้องการบันทึกการแก้ไขรายรับหรือไม่?' : 'คุณต้องการเพิ่มรายรับหรือไม่?') + incSplitText,
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
@@ -1159,17 +1345,24 @@
             }).then((result) => {
                 if (result.isConfirmed) {
                     $.ajax({
-                        url: '{{$page_url}}', // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
+                        url: incEditing ? '{{$page_url}}/update-income/' + incEditing : '{{$page_url}}',
                         type: 'POST',
                         data: formData,
                         contentType: false, // ไม่ต้องกำหนด contentType
                         processData: false, // ไม่ต้องแปลงข้อมูล FormData
                         success: function(response) {
+                            if(response == true && incEditing){
+                                Swal.fire('บันทึกการแก้ไขรายรับเรียบร้อยแล้ว', '', 'success');
+                                $('#income').modal('hide'); // hidden.bs.modal คืนฟอร์มเป็นโหมดเพิ่ม
+                                loadData(page); summary(); loadCategories();
+                                reopenView(incEditing);
+                                return;
+                            }
                             if(response == true){
                                 $('#insert_income')[0].reset();
                                 togglePaymentChannel('income', '#insert_income'); // reset() ไม่ยิง change → คืนช่องโอนเงิน/สลิปให้ตรงกับ เงินสด
                                 incSplitSyncMode(); // reset() คืนเป็น "ชำระใบเดียว" → ซ่อนกล่องใบเสร็จที่ 2
-                                $('#preview_income_evidence').hide();
+                                $('#preview_income_evidence').empty().hide();
                                 Swal.fire('เพิ่มรายรับเรียบร้อยแล้ว', '', 'success');
                                 $('#income').modal('hide');
                                 loadData(page);
@@ -1354,8 +1547,8 @@
             return true;
         }
         expSplitSyncMode();
-        document.getElementById('expense_evidence').addEventListener('change', function () { previewImage(this, 'preview_expense_evidence'); });
-        document.getElementById('income_evidence').addEventListener('change', function () { previewImage(this, 'preview_income_evidence'); });
+        document.getElementById('expense_evidence').addEventListener('change', function () { previewImages(this, 'preview_expense_evidence'); });
+        document.getElementById('income_evidence').addEventListener('change', function () { previewImages(this, 'preview_income_evidence'); });
         
         document.getElementById('add_discount').addEventListener('click', function() {
             const tableBody = document.querySelector('#discount-table tbody');
@@ -1548,6 +1741,7 @@
                     $('#moe_table tbody').empty();
                     (res.lines || []).forEach(function (l) { addMoveOutLine(l); });
                     if (!(res.lines || []).length) addMoveOutLine();
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('insurance')).hide();
                     bootstrap.Modal.getOrCreateInstance(document.getElementById('moveOutEditModal')).show();
                 })
                 .fail(function (xhr) {
@@ -1576,6 +1770,7 @@
                 Swal.fire('แก้ไขใบเสร็จย้ายออกเรียบร้อยแล้ว', '', 'success');
                 loadData(page);
                 summary();
+                reopenView(moveOutEditId);
             }).fail(function (xhr) {
                 var j = xhr.responseJSON || {};
                 var msg = j.message || 'บันทึกไม่สำเร็จ';
@@ -1587,6 +1782,8 @@
         }
 
         function cancelReceipt(id) {
+            // ปุ่มอยู่ในหน้าต่างรายละเอียด (#insurance) — ปิดก่อน ไม่งั้น focus trap ของ modal แย่งช่องกรอกเหตุผลของ Swal
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('insurance')).hide();
             Swal.fire({
                 title: 'ยืนยันการดำเนินการ?',
                 text: 'คุณต้องการ ยกเลิก ใบเสร็จ หรือไม่?',
@@ -1612,6 +1809,7 @@
                                 Swal.fire('ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', '', 'success');
                                 loadData(page);
                                 summary();
+                                reopenView(id);
                             }else{
                                 Swal.fire('ไม่สามารถยกเลิกใบเสร็จได้', '', 'error');
                             }

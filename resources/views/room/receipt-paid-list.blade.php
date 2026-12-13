@@ -7,6 +7,12 @@
     ];
 @endphp
 @forelse ($receipts as $key => $item_receipt)
+@if ((string) $item_receipt->ref_status_id === '0')
+{{-- ใบเสร็จที่ยกเลิกแล้ว (เช่น ค่าจองรายเดือนที่ยกเลิกแล้วชำระใหม่) — การ์ดแดง พับไว้ --}}
+<x-receipt-card :receipt="$item_receipt" title="ใบเสร็จรับเงิน (ยกเลิกแล้ว)" :open="false" color="danger" note="ยกเลิกแล้ว" class="receipt-card-cancelled">
+    @include('partials.receipt-detail', ['receipt' => $item_receipt, 'room' => null])
+</x-receipt-card>
+@else
 <x-receipt-card :receipt="$item_receipt" title="ใบเสร็จรับเงิน">
     <table class="table table-detail table-bordered">
         <thead>
@@ -82,8 +88,15 @@
         <button type="button" class="btn btn-label-primary waves-effect" onclick="printPdfPaid({{ $item_receipt->id }})">
             <span class="ti-sm ti ti-printer me-2"></span>พิมพ์ใบเสร็จรับเงิน
         </button>
+        {{-- ยกเลิกใบเสร็จ (ค่าจองรายเดือนยกเลิกได้ → ยอดกลับเป็นค้างชำระ ชำระใหม่ได้) ; ใบที่ล็อกไว้ / ไม่มีสิทธิ์ = ไม่แสดง --}}
+        @if (!\App\Support\Perm::deniedReceipt($item_receipt, 'cancel'))
+            <button type="button" class="btn btn-danger ms-auto" onclick="changeDeleteReceipt({{ $item_receipt->id }}, {{ $item_receipt->ref_rent_bill_id ?: 'null' }})">
+                <i class="ti ti-x me-1"></i>ยกเลิกใบเสร็จ
+            </button>
+        @endif
     </div>
 </x-receipt-card>
+@endif
 @empty
     <div class="text-muted">{{ $empty_text ?? 'ไม่มีใบเสร็จ' }}</div>
 @endforelse

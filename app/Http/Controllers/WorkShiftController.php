@@ -281,7 +281,7 @@ class RoomController extends Controller
             "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
         ];
         $data['month_thai'] = $month_thai;
-        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
+        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first();
         $data['room'] = $room;
         $data['otherRooms'] = Room::with('floor.building') // ชื่อตึกใช้แยกห้องชื่อซ้ำคนละตึก ใน select ย้ายห้อง
                                     ->whereHas('floor.building', function ($query) {
@@ -624,7 +624,7 @@ class RoomController extends Controller
                                 ->orderBy('contracts.created_at', 'desc') // หรือใช้ 'id' ตามที่ต้องการ
                                 ->first();
         $room = Room::find($contract->ref_room_id);
-        $receipt_reservation = Receipt::where('receipt_number', $contract->receipt_no)->where('ref_type_id', 3)->first(); // ใบเสร็จค่าจองห้อง
+        $receipt_reservation = Receipt::where('receipt_number', $contract->receipt_no)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->first(); // ใบเสร็จค่าจองห้อง
         $receipt_security_deposit = Receipt::where('ref_contract_id', $contract->contract_id)->where('ref_type_id', 2)->get();  // ใบเสร็จค่าประกันทั้งหมด
         
         $data['rent_bill'] = RentBill::find($request->rent_bill_id);
@@ -1158,7 +1158,7 @@ class RoomController extends Controller
             // $data['contract'] = $contract;
         }
         
-        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
+        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first();
 
         $province = Province::find($contract->ref_province_id)->name_in_thai ?? '';
         $district = District::find($contract->ref_district_id)->name_in_thai ?? '';
@@ -1214,7 +1214,7 @@ class RoomController extends Controller
         $all_receipts = $initial_bill->merge($receipt);
 
         $receipt_jong = Receipt::where('ref_room_id', $id)
-                            ->where('ref_type_id', 3)
+                            ->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)
                             ->orderBy('id',"DESC")
                             ->first(); // ใบเสร็จ
         
@@ -1889,6 +1889,7 @@ if(@$row['discount_other']){
             if(@$request->renter_id){
                 $renter = Renter::find($request->renter_id);
 
+                $vehicle_images = Vehicle::imagesByPlate(Vehicle::where('ref_renter_id', $request->renter_id)); // รูปรถเดิม (ย้ายให้แถวใหม่ตามทะเบียน)
                 Vehicle::where('ref_renter_id', $request->renter_id)->delete();
 
             }else{
@@ -1945,6 +1946,7 @@ if(@$row['discount_other']){
                 $vehi->car_registration = $vehicle['car_registration'];
                 $vehi->detail = $vehicle['detail'];
                 $vehi->remark = "-";
+                Vehicle::keepImages($vehi, $vehicle_images ?? []);
                 $vehi->save();
             }
 

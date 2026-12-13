@@ -157,6 +157,7 @@ class AnalysisController extends Controller
         $invoiceByMonth = IncomeExpenses::with('receipt_payment_list')
                                                 ->where('ref_branch_id', session("branch_id"))
                                                 ->where('type', 1)
+                                                ->whereDoesntHave('receipt', fn ($q) => $q->where('ref_status_id', 0)) // ไม่นับใบเสร็จที่ยกเลิก
                                                 ->get()
                                                 ->groupBy(function ($item) {
                                                     return (int) Carbon::parse($item->date)->format('m');
@@ -182,6 +183,7 @@ class AnalysisController extends Controller
 
         $invoiceByMonth = IncomeExpenses::selectRaw('MONTH(date) as month, SUM(amount) as total')
                                         ->where('ref_branch_id', session("branch_id"))
+                                        ->whereDoesntHave('receipt', fn ($q) => $q->where('ref_status_id', 0)) // ไม่นับใบเสร็จที่ยกเลิก
                                         ->whereYear('date', $year)
                                         ->groupBy('month')
                                         ->pluck('total', 'month');

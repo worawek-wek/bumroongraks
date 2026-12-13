@@ -118,6 +118,45 @@
                                                     <button type="submit" class="btn btn-main">บันทึก</button>
                                                 </div> --}}
                                             </div>
+
+                                            {{-- รายการที่คิด VAT — แต่ละสาขาเลือกเอง (VatItem) แสดงเฉพาะ "จด VAT แล้ว" --}}
+                                            @if (\App\Models\VatItem::tableExists())
+                                            <div id="vat_items_wrap" class="mt-4" @if($bill_type !== 1) style="display:none" @endif>
+                                                <hr class="border-light my-4">
+                                                <h4 class="text-center mb-1">รายการที่คิดภาษีมูลค่าเพิ่ม (VAT 7%)</h4>
+                                                <div class="text-center text-muted mb-3" style="font-size:13px;">
+                                                    ติ๊ก = รายการนั้นคิด VAT (ราคาในบิลรวม VAT แล้ว ระบบถอด VAT ออกในใบกำกับภาษีและรายงานภาษีขาย) / ไม่ติ๊ก = ยกเว้นภาษี
+                                                </div>
+                                                <table class="table table-bordered align-middle" id="vat_items_table">
+                                                    <thead class="table-light">
+                                                        <tr>
+                                                            <th width="18%">หมวด</th>
+                                                            <th>รายการ</th>
+                                                            <th width="14%" class="text-center">รายเดือน</th>
+                                                            <th width="14%" class="text-center">รายวัน</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @php $vat_prev_group = null; @endphp
+                                                        @foreach (\App\Models\VatItem::itemsFor(session('branch_id')) as $vi)
+                                                            <tr>
+                                                                <td class="text-muted">{{ $vi['group'] !== $vat_prev_group ? $vi['group'] : '' }}</td>
+                                                                <td>{{ $vi['label'] }}</td>
+                                                                @foreach (['monthly' => 'vat_monthly', 'daily' => 'vat_daily'] as $vk => $vcol)
+                                                                    <td class="text-center">
+                                                                        <input type="hidden" name="vat_items[{{ $vi['key'] }}][{{ $vk }}]" value="0">
+                                                                        <input type="checkbox" class="form-check-input vat-item-check" name="vat_items[{{ $vi['key'] }}][{{ $vk }}]" value="1"
+                                                                               data-key="{{ $vi['key'] }}" data-kind="{{ $vk }}" @if($vi[$vcol]) checked @endif>
+                                                                    </td>
+                                                                @endforeach
+                                                            </tr>
+                                                            @php $vat_prev_group = $vi['group']; @endphp
+                                                        @endforeach
+                                                    </tbody>
+                                                </table>
+                                                <div class="form-text">ค่าบริการ / รายการค่าเช่า เพิ่มได้ที่หน้าตั้งค่าบริการ และตั้งค่าค่าเช่าห้อง — รายการที่พิมพ์เองในบิลนับเป็น "รายการอื่น ๆ"</div>
+                                            </div>
+                                            @endif
                                             <hr class="border-light my-4">
                                             <h4 class="text-center">ตั้งค่ารูปแบบเอกสาร</h4>
                                             <div class="card shadow-none bg-secondary-subtle">
@@ -239,7 +278,11 @@
     document.addEventListener("DOMContentLoaded", function () {
         const typeSel = document.getElementById('type');
         const branchWrap = document.getElementById('branch_no_wrap');
-        const syncBranch = () => { branchWrap.style.display = (typeSel.value === '1' || typeSel.value === '2') ? '' : 'none'; };
+        const vatWrap = document.getElementById('vat_items_wrap');
+        const syncBranch = () => {
+            branchWrap.style.display = (typeSel.value === '1' || typeSel.value === '2') ? '' : 'none';
+            if (vatWrap) vatWrap.style.display = typeSel.value === '1' ? '' : 'none'; // รายการที่คิด VAT เฉพาะ "จด VAT แล้ว"
+        };
         typeSel.addEventListener('change', syncBranch);
         syncBranch();
     });

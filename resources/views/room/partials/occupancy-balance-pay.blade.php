@@ -2,22 +2,31 @@
      วาง "นอก <form>" อื่น (ฟอร์มซ้อนไม่ได้) ; ส่ง $occupancy
      ชำระผ่าน bill/payment_bill (payment_format 2) ด้วย partials/split-pay-box ; ใบเสร็จทุกใบของบิลแสดงเป็นรายการย่อ (พิมพ์ได้) --}}
 @php
+    // $obp_types: ประเภทบิลที่แสดง (ค่าเริ่มต้น ค่าเช่า/ประกันที่แบ่งจ่ายค้าง) ; ส่ง [3] = บิลค่าจองรายเดือนที่ใบเสร็จถูกยกเลิก → ชำระใหม่
+    $obp_types = $obp_types ?? [1, 2];
     $obp_bills = $occupancy
-        ? \App\Models\RentBill::with(['payment_list', 'receipt.payment_list'])
+        ? \App\Models\RentBill::with(['payment_list', 'receipt.payment_list', 'cancel_receipt'])
             ->where('ref_occupancy_id', $occupancy->id)
-            ->whereIn('ref_type_id', [1, 2])
+            ->whereIn('ref_type_id', $obp_types)
             ->get()
-            ->filter(fn ($b) => $b->receipt->count() > 0 && $b->balance_amount > 0.009)
+            ->filter(function ($b) use ($occupancy) {
+                if ($b->balance_amount <= 0.009) return false;
+                if ((int) $b->ref_type_id === 3) { // ค่าจองรายเดือนเท่านั้น ที่เคยมีใบเสร็จแล้วถูกยกเลิก
+                    return (int) $occupancy->booking_type === 2 && $b->cancel_receipt->count() > 0;
+                }
+                return $b->receipt->count() > 0;
+            })
         : collect();
     $obp_banks = \App\Models\Bank::where('ref_branch_id', session('branch_id'))->get();
 @endphp
 @foreach ($obp_bills as $obp_bill)
-    @php $obp_id = $obp_bill->id; $obp_kind = (int) $obp_bill->ref_type_id === 2 ? 'เงินประกัน' : 'ค่าเช่าห้อง'; @endphp
+    @php $obp_id = $obp_bill->id; $obp_kind = [2 => 'เงินประกัน', 3 => 'ค่าจองห้อง'][(int) $obp_bill->ref_type_id] ?? 'ค่าเช่าห้อง'; $obp_repay = (int) $obp_bill->ref_type_id === 3 && $obp_bill->receipt->count() === 0; @endphp
     <div class="m-2 mt-4 p-3" style="border: 1px solid #ffb1b1; border-radius: 5px; background: #fff8f8;">
         <div class="d-flex justify-content-between flex-wrap gap-2 mb-2">
-            <b class="text-danger"><i class="ti ti-coins me-1"></i>บิล{{ $obp_kind }} {{ $obp_bill->invoice_number }} — แบ่งจ่ายแล้ว ยังค้างชำระ</b>
+            <b class="text-danger"><i class="ti ti-coins me-1"></i>บิล{{ $obp_kind }} {{ $obp_bill->invoice_number }} — {{ $obp_repay ? 'ใบเสร็จถูกยกเลิก ยังค้างชำระ' : 'แบ่งจ่ายแล้ว ยังค้างชำระ' }}</b>
             <span>ยอดบิล {{ number_format($obp_bill->total_amount, 2) }} · ค้าง <b class="text-danger">{{ number_format($obp_bill->balance_amount, 2) }}</b> บาท</span>
         </div>
+        @if ($obp_bill->receipt->count())
         <table class="table table-sm table-bordered bg-white mb-3">
             <thead><tr><th>ใบเสร็จ</th><th>วันที่</th><th class="text-end">ยอด (บาท)</th><th></th></tr></thead>
             <tbody>
@@ -31,8 +40,9 @@
                 @endforeach
             </tbody>
         </table>
+        @endif
 
-        <form class="obp-form" id="obp_form_{{ $obp_id }}" enctype="multipart/form-data">
+        <form class="obp-form" id="obp_form_{{ ($obp_prefix ?? '').$obp_id }}" enctype="multipart/form-data" data-balance="{{ (float) $obp_bill->balance_amount }}">
             <input type="hidden" name="id" value="{{ $obp_id }}">
             <input type="hidden" name="ref_rent_bill_id" value="{{ $obp_id }}">
             <input type="hidden" name="ref_room_id" value="{{ $obp_bill->ref_room_id }}">
@@ -44,7 +54,7 @@
                 <input type="hidden" name="initial_bill" value="1">
             @endif
 
-            @include('partials.split-pay-box', ['sp_id' => 'obp_'.$obp_id, 'sp_bill' => $obp_bill, 'sp_room' => optional($obp_bill->room)->name])
+            @include('partials.split-pay-box', ['sp_id' => 'obp_'.($obp_prefix ?? '').$obp_id, 'sp_bill' => $obp_bill, 'sp_room' => optional($obp_bill->room)->name])
 
             <div class="row g-2 ms-2">
                 <b class="text-black">ช่องทางการชำระเงิน</b>
@@ -82,7 +92,7 @@
                     <input type="text" name="remark" class="form-control" placeholder="หมายเหตุ">
                 </div>
                 <div class="col-12 text-center mt-3">
-                    <button type="submit" class="btn btn-info"><i class="ti ti-report-money me-1"></i> ชำระส่วนที่เหลือ</button>
+                    <button type="submit" class="btn btn-info"><i class="ti ti-report-money me-1"></i> {{ $obp_repay ? 'ชำระค่าจองใหม่' : 'ชำระส่วนที่เหลือ' }}</button>
                 </div>
             </div>
         </form>
@@ -118,19 +128,27 @@
                 var $bad = $f.find(':input:visible').filter(function () { return !this.checkValidity(); }).first();
                 if ($bad.length) { $bad[0].reportValidity(); return; }
                 if (!window.splitPay.validate(form)) return;
+                // ชำระค่าจองใหม่ (ยังไม่มีใบเสร็จ) เลือก "จ่ายเต็มจำนวน" ได้ → payment_format 1 (controller คัดลอกรายการทั้งบิล)
+                var isFull = !window.splitPay.isActive(form);
                 Swal.fire({
-                    title: 'ยืนยันการชำระส่วนที่เหลือ?',
-                    text: 'ยอดชำระครั้งนี้ ' + window.splitPay.totals(form).total.toLocaleString() + ' บาท',
+                    title: isFull ? 'ยืนยันการชำระเต็มจำนวน?' : 'ยืนยันการชำระส่วนที่เหลือ?',
+                    text: 'ยอดชำระครั้งนี้ ' + (isFull ? Number($f.data('balance')) : window.splitPay.totals(form).total).toLocaleString() + ' บาท',
                     icon: 'warning', showCancelButton: true, confirmButtonText: 'ตกลง', cancelButtonText: 'ยกเลิก'
                 }).then(function (r) {
                     if (!r.isConfirmed) return;
-                    var fd = window.splitPay.formData(form);
+                    var fd = isFull ? new FormData(form) : window.splitPay.formData(form);
+                    if (isFull) fd.set('payment_format', '1');
                     fd.append('_token', '{{ csrf_token() }}');
                     $.ajax({
                         url: '/bill/payment_bill', type: 'POST', data: fd, contentType: false, processData: false,
                         success: function (res) {
                             if (res == true) {
-                                Swal.fire('ชำระเงิน เรียบร้อยแล้ว', '', 'success').then(function () { location.reload(); });
+                                Swal.fire('ชำระเงิน เรียบร้อยแล้ว', '', 'success').then(function () {
+                                    // หน้ารายรับ-รายจ่าย (หน้าต่างรายละเอียด) → โหลดตาราง + เปิดรายละเอียดใหม่ ; หน้าอื่นรีโหลด
+                                    if ($f.closest('#insurance').length && typeof reopenView === 'function' && typeof ieViewId !== 'undefined') {
+                                        if (typeof loadData === 'function') loadData(typeof page !== 'undefined' ? page : 1); if (typeof summary === 'function') summary(); reopenView(ieViewId);
+                                    } else { location.reload(); }
+                                });
                             } else {
                                 Swal.fire('เกิดข้อผิดพลาด', 'บันทึกการชำระเงินไม่สำเร็จ', 'error');
                             }

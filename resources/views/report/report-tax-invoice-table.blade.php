@@ -150,18 +150,14 @@ function bahtText($number)
             if ($payment_list->discount == 1) {
                 $price = 0-$payment_list->price;
             }
-            if (!$is_vat) {
-                $vat_exempt_amount += $price;   // ไม่ได้จด VAT: ทุกรายการไม่มีภาษี
-            } elseif ($booking_type == 2) {
-                if ($payment_list->is_rent_row || $payment_list->discount == 1 ){
-                    $vat_exempt_amount += $price;
-                }else{
-                    $taxable_amount += $payment_list->before_vat;
-                    $vat_amount += $payment_list->vat;
-                }
-            }else{
-                $taxable_amount += $payment_list->before_vat;
-                $vat_amount += $payment_list->vat;
+            // รายการไหนคิด VAT = ตั้งค่าแยกตามสาขา (Receipt::lineIsVat / VatItem) — ส่วนลดที่คิด VAT หักทั้งมูลค่าและภาษี
+            $line_vat = $receipt->lineIsVat($payment_list, $is_vat);
+            $line_before = $line_vat ? $price / 1.07 : $price;
+            if ($line_vat) {
+                $taxable_amount += $line_before;
+                $vat_amount += $price - $line_before;
+            } else {
+                $vat_exempt_amount += $price;
             }
         @endphp
             <tr>
@@ -169,21 +165,8 @@ function bahtText($number)
                 <td class="text-start">{{ $payment_list->title }}</td>
                 <td>1</td>
                 <td>{{ number_format($price, 2) }}</td>
-                @if (!$is_vat)
-                    <td>{{ number_format($price, 2) }}</td>
-                    <td>-</td>
-                @elseif ($booking_type == 2)
-                    @if ($payment_list->is_rent_row || $payment_list->discount == 1)
-                        <td>{{ number_format($price, 2) }}</td>
-                        <td>-</td>
-                    @else
-                        <td>{{ number_format($payment_list->before_vat, 2) }}</td>
-                        <td>{{ number_format($payment_list->vat, 2) }}</td>
-                    @endif
-                @else
-                    <td>{{ number_format($payment_list->before_vat, 2) }}</td>
-                    <td>{{ number_format($payment_list->vat, 2) }}</td>
-                @endif
+                <td>{{ number_format($line_before, 2) }}</td>
+                <td>{{ $line_vat ? number_format($price - $line_before, 2) : '-' }}</td>
                 <td>{{ number_format($price, 2) }}</td>
             </tr>
         @endforeach

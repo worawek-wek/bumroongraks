@@ -1179,7 +1179,7 @@ $invoiceCode = 'INV'. $year
     {
 
         $data['page_url'] = 'bill';
-        $invoice = RentBill::with(['receipt.payment_list_not_fine', 'receipt.payment_list', 'receipt.user', 'room_for_rent.room.floor.building'])->find($id); // เพิ่ม receipt.payment_list/user ที่ view ใช้ต่อใบเสร็จ กัน N+1
+        $invoice = RentBill::with(['receipt.payment_list_not_fine', 'receipt.payment_list', 'receipt.user', 'cancel_receipt.payment_list', 'cancel_receipt.user', 'cancel_receipt.user_cancel', 'room_for_rent.room.floor.building'])->find($id); // เพิ่ม receipt.payment_list/user ที่ view ใช้ต่อใบเสร็จ กัน N+1
         $this->refreshIncompleteBillUtilities($invoice); // อัปเดตค่าน้ำ/ไฟให้เป็นเลขมิเตอร์ปัจจุบันก่อนแสดง
         $this->refreshAdvanceDeduction($invoice);        // คำนวณยอดหักเงินล่วงหน้าของบิลนี้ใหม่
         DB::commit();
@@ -1310,12 +1310,15 @@ $invoiceCode = 'INV'. $year
                 $re_del->cancel_remark = $request->remark; // เหตุผลการยกเลิก (เก็บแยกจาก remark เดิมของใบเสร็จ)
                 $re_del->save();
 
-                IncomeExpenses::where('ref_receipt_id', $id)->delete();
-                
+                // รายการรายรับของใบเสร็จนี้ "ไม่ลบ" — คงไว้เป็นแถว "ยกเลิกแล้ว" ยอด 0.00 ในหน้ารายรับ-รายจ่าย
+                // (แบบเดียวกับยกเลิกจากหน้ารายรับ-รายจ่าย ; ยอดสรุป/กราฟทุกที่ไม่นับใบเสร็จที่ยกเลิกอยู่แล้ว)
+
                 $rent_bill = RentBill::find($re_del->ref_rent_bill_id);
                 // if(count($rent_bill->receipt) == 0){
+                if ($rent_bill) { // ใบเสร็จบางประเภทไม่มีบิล
                    $rent_bill->ref_status_id = 7;
                    $rent_bill->save();
+                }
 
                     // DB::commit();
                     // return [ 'rent_bill_id' => $rent_bill->id ];

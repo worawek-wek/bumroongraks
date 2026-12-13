@@ -652,30 +652,38 @@
                 }
             });
         }
+        // ยกเลิกใบเสร็จ = ใบเสร็จเป็น "ยกเลิกแล้ว" (เก็บไว้ดูย้อนหลังในใบแจ้งหนี้) + เหตุผล + บิลกลับเป็นค้างชำระ
+        //   เดิมเรียก bill/delete-receipt ซึ่งลบใบเสร็จและรายการรายรับทิ้ง
         function changeDeleteReceipt(receipt_id, invoice_id){
             Swal.fire({
+                target: document.querySelector('.modal.show') || 'body', // วางใน modal ที่เปิดอยู่ → พิมพ์เหตุผลได้ (ไม่โดน focus trap)
                 title: 'ยืนยันการดำเนินการ?',
                 text: 'คุณต้องการ ยกเลิก ใบเสร็จ หรือไม่?',
                 icon: 'warning',
+                input: 'textarea',
+                inputLabel: 'เหตุผลการยกเลิก',
+                inputPlaceholder: 'กรอกเหตุผลการยกเลิก...',
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
                 cancelButtonText: 'ยกเลิก',
                 showDenyButton: false,
+                focusConfirm: false,
                 didOpen: () => {
-                    // โฟกัสที่ปุ่ม confirm
-                    Swal.getConfirmButton().focus();
+                    // ช่องกรอกเหตุผลเป็นตัวแรก — ไม่ต้องย้ายโฟกัสไปปุ่ม
                 }
             }).then((result) => {
                 if (result.isConfirmed) {
                     $.ajax({
                         type: "POST",
-                        url: "{{ $page_url }}/delete-receipt/"+receipt_id,
+                        url: "{{ $page_url }}/cancel-receipt/"+receipt_id,
                         data: {
                             _token: "{{ csrf_token() }}",
+                            remark: result.value
                         },
                         success: function(response) {
                             if(response == true){
                                 loadData(page);
+                                if (typeof summary === 'function') summary();
                                 Swal.fire('ยกเลิก ใบเสร็จ เรียบร้อยแล้ว', '', 'success');
                                 view(invoice_id,'table');
                             }

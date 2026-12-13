@@ -22,6 +22,9 @@
                 <th class="text-center">
                     หมายเหตุ
                 </th>
+                <th class="text-center">
+                    รูปภาพ
+                </th>
             </tr>
         </thead>
         <tbody>
@@ -29,7 +32,7 @@
             @forelse ($list_data as $key => $row)
             @if ($fgKey !== trim((string) $row->fg_floor_name))
                 @php $fgKey = trim((string) $row->fg_floor_name); @endphp
-                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 7])
+                @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 8])
             @endif
             <tr class="odd">
                 <td class="text-center">
@@ -39,7 +42,15 @@
                     {{ $row->room_for_rent->room->name ?? '-' }}
                 </td>
                 <td class="text-center">
-                    {{ $row->renter->prefix ?? '' }} {{ $row->renter->name ?? '' }} {{ $row->renter->surname ?? '' }}
+                    @php $vh_renter_name = trim(($row->renter->prefix ?? '').' '.($row->renter->name ?? '').' '.($row->renter->surname ?? '')); @endphp
+                    {{-- กดชื่อ → ดูข้อมูลผู้เช่า (renter/detail ต้องมีสิทธิ์เมนูผู้เช่า 18 + ดูข้อมูลผู้เช่า 57) --}}
+                    @if ($row->ref_room_for_rent_id && $vh_renter_name !== '' && \App\Support\Perm::allowed([\App\Support\Perm::RENTER, \App\Support\Perm::RENTER_VIEW]))
+                        <a href="javascript:void(0)" class="vh-renter-link" onclick="showRenterDetail({{ (int) $row->ref_room_for_rent_id }})" title="ดูข้อมูลผู้เช่า">
+                            <i class="ti ti-user-search me-1"></i>{{ $vh_renter_name }}
+                        </a>
+                    @else
+                        {{ $vh_renter_name }}
+                    @endif
                 </td>
                 <td class="text-center">
                     {{ $row->type->name }}
@@ -52,6 +63,9 @@
                 </td>
                 <td class="text-center">
                     {{ $row->remark }}
+                </td>
+                <td class="text-center text-nowrap">
+                    @include('vehicle.partials.image-cell', ['vehicle' => $row])
                 </td>
             </tr>
             @empty

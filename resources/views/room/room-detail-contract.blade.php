@@ -1356,7 +1356,7 @@
                                     @endphp
                                         <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($receipt_jong->created_at)) !!}<br>
                                         <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $payment_chanel[$receipt_jong->payment_channel] }}<br>
-                                        <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ $receipt_jong->user->name }}<br>
+                                        <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ optional($receipt_jong->user)->name ?? "-" }}<br>
                                         &nbsp;
                         </td>
                         
@@ -1413,10 +1413,24 @@
             <div class="modal-footer rounded-0 justify-content-start mt-2 pb-0">
                 <button type="button" class="btn btn-label-primary waves-effect" onclick="printPdf({{$receipt_jong->id}})"><span
                         class="ti-sm ti ti-printer me-2"></span>พิมพ์ใบเสร็จรับเงิน</button>
+                {{-- ค่าจองรายเดือน: ยกเลิกได้แม้เข้าพักแล้ว → ยอดมัดจำกลับเป็นค้างชำระ ชำระใหม่ได้ (Perm::isUncancellableReceipt / สิทธิ์ 37) --}}
+                @unless (\App\Support\Perm::deniedReceipt($receipt_jong, 'cancel'))
+                    <button type="button" class="btn btn-danger ms-auto" onclick="changeDeleteReceipt({{ $receipt_jong->id }}, {{ $receipt_jong->ref_rent_bill_id ?: 'null' }})">
+                        <i class="ti ti-x me-1"></i>ยกเลิกใบเสร็จ
+                    </button>
+                @endunless
             </div>
             {{--  --}}
         </x-receipt-card>
     @endif
+    {{-- ใบเสร็จค่าจองที่ยกเลิกแล้ว (การ์ดแดง พับไว้) --}}
+    @foreach ($receipt_jong_cancelled ?? [] as $rj_cancelled)
+        <x-receipt-card :receipt="$rj_cancelled" title="ใบเสร็จค่าจองห้อง (ยกเลิกแล้ว)" :open="false" color="danger" note="ยกเลิกแล้ว" class="receipt-card-cancelled">
+            @include('partials.receipt-detail', ['receipt' => $rj_cancelled, 'room' => null])
+        </x-receipt-card>
+    @endforeach
+    {{-- ค่าจองรายเดือนที่ใบเสร็จถูกยกเลิก → ชำระค่าจองใหม่ (ผ่าน bill/payment_bill) --}}
+    @include('room.partials.occupancy-balance-pay', ['occupancy' => \App\Models\Occupancy::find($room->ref_occupancy_id), 'obp_types' => [3]])
 <iframe id="print-iframe" style="display: none;"></iframe>                   
 <script>
         // เพิ่งชำระเงินสำเร็จ (ตั้ง window.openReceiptSection ไว้ก่อนโหลด partial นี้ใหม่) → กางใบเสร็จของส่วนนั้นให้เห็นเลย

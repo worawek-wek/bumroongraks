@@ -345,6 +345,12 @@
                                     <label class="form-label">หมายเหตุ</label>
                                     <textarea name="remark" class="form-control" rows="2"></textarea>
                                 </div>
+                                <div class="col-12">
+                                    <label class="form-label" for="av_images">รูปภาพรถ</label>
+                                    <input type="file" name="images[]" id="av_images" class="form-control" accept="image/*" multiple>
+                                    <small class="text-muted">เลือกได้หลายรูป (สูงสุด {{ \App\Models\Vehicle::MAX_IMAGES }} รูป รูปละไม่เกิน 4MB)</small>
+                                    <div id="av_images_preview" class="vh-preview mt-2"></div>
+                                </div>
                             </div>
                         @else
                             <div class="text-center text-muted py-4">
@@ -365,6 +371,53 @@
             </div>
         </div>
     </div>
+
+    <!-- Modal รูปภาพรถ (ดู / เพิ่ม / ลบ) -->
+    <div class="modal fade modalHeadDecor" id="vehicleImagesModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="ti ti-photo me-1"></i> รูปภาพรถ <span id="vi_plate"></span></h5>
+                    <button type="button" class="btn-close me-3" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="vi_gallery" class="vh-gallery"></div>
+                    <form id="vi_form" class="mt-3 pt-3 border-top" autocomplete="off">
+                        <label class="form-label" for="vi_images">เพิ่มรูปภาพ</label>
+                        <div class="d-flex gap-2">
+                            <input type="file" name="images[]" id="vi_images" class="form-control" accept="image/*" multiple>
+                            <button type="submit" class="btn btn-primary text-nowrap" id="vi_submit"><i class="ti ti-upload me-1"></i> อัปโหลด</button>
+                        </div>
+                        <small class="text-muted">เลือกได้หลายรูป (รวมไม่เกิน <span id="vi_max">{{ \App\Models\Vehicle::MAX_IMAGES }}</span> รูปต่อคัน รูปละไม่เกิน 4MB)</small>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ดูรายละเอียดผู้เช่า (เนื้อหาโหลดจาก renter/detail/{room_for_rent_id} — แบบเดียวกับเมนูผู้เช่า) -->
+    <div class="modal fade" id="renterDetailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg" role="document">
+            <div class="modal-content border-0" style="border-radius: 14px; overflow: hidden;">
+                <div class="modal-body p-0" id="renterDetailBody"></div>
+                <div class="modal-footer justify-content-center py-2" style="background: #f8f9fb;">
+                    <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">ปิด</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <style>
+        .vh-thumb { width: 44px; height: 44px; object-fit: cover; border: 1px solid #dbdade; border-radius: 6px; cursor: zoom-in; }
+        .vh-renter-link { font-weight: 500; }
+        .vh-preview { display: flex; flex-wrap: wrap; gap: 8px; }
+        .vh-preview img { width: 90px; height: 90px; object-fit: cover; border: 1px solid #dbdade; border-radius: 6px; }
+        .vh-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+        .vh-gallery .vh-item { position: relative; border: 1px solid #dbdade; border-radius: 8px; overflow: hidden; background: #f8f7fa; }
+        .vh-gallery .vh-item img { width: 100%; height: 150px; object-fit: cover; display: block; cursor: zoom-in; }
+        .vh-gallery .vh-del { position: absolute; top: 6px; right: 6px; padding: 2px 6px; }
+        .vh-gallery-empty { grid-column: 1 / -1; text-align: center; color: #a5a3ae; padding: 30px 0; border: 1px dashed #dbdade; border-radius: 8px; }
+    </style>
 
     @include('layout/inc_js')
     <script src="assets/vendor/libs/select2/select2.js"></script>
@@ -405,6 +458,7 @@
     $('#addVehicleModal').on('hidden.bs.modal', function() {
         var form = document.getElementById('addVehicleForm');
         if (form) form.reset();
+        $('#av_images_preview').empty();
         $('#av_renter').empty().append('<option value="">เลือกผู้เช่า</option>').prop('disabled', true);
     });
 
@@ -414,7 +468,9 @@
         $.ajax({
             type: 'POST',
             url: '{{ route('vehicle.store') }}',
-            data: $(this).serialize(),
+            data: new FormData(this), // FormData = ส่งรูปภาพไปด้วย
+            processData: false,
+            contentType: false,
             success: function(res) {
                 $btn.prop('disabled', false);
                 if (res && res.status) {
@@ -430,7 +486,7 @@
                 var msg = 'บันทึกไม่สำเร็จ';
                 if (xhr.responseJSON) {
                     if (xhr.responseJSON.message && !xhr.responseJSON.errors) msg = xhr.responseJSON.message;
-                    if (xhr.responseJSON.errors) msg = 'กรุณากรอกข้อมูลให้ครบ';
+                    if (xhr.responseJSON.errors) msg = Object.values(xhr.responseJSON.errors)[0][0] || 'กรุณากรอกข้อมูลให้ครบ';
                 }
                 Swal.fire({ icon: 'error', title: msg });
             }
@@ -481,6 +537,90 @@
         // alert(page);
     }
     
+    // ===== พรีวิวรูปในฟอร์มเพิ่มยานพาหนะ =====
+    $('#av_images').on('change', function () {
+        var $box = $('#av_images_preview').empty();
+        Array.from(this.files || []).forEach(function (file) {
+            $box.append($('<img>').attr({ src: URL.createObjectURL(file), title: file.name }));
+        });
+    });
+
+    // ===== รูปภาพรถ (ดู / เพิ่ม / ลบ) =====
+    var viVehicleId = null;
+    var viChanged = false;
+
+    function viRender(res) {
+        $('#vi_plate').text(res.car_registration ? '(' + res.car_registration + ')' : '');
+        $('#vi_max').text(res.max);
+        var $g = $('#vi_gallery').empty();
+        if (!res.images.length) {
+            $g.append('<div class="vh-gallery-empty"><i class="ti ti-photo-off" style="font-size:26px"></i><br>ยังไม่มีรูปภาพ</div>');
+            return;
+        }
+        res.images.forEach(function (img, i) {
+            var $item = $('<div class="vh-item">');
+            $item.append($('<a>').attr({ href: img.url, 'data-image-viewer': 'รูปรถ ' + (res.car_registration || '') + ' (' + (i + 1) + '/' + res.images.length + ')' })
+                .append($('<img>').attr({ src: img.url, alt: 'รูปรถ' })));
+            $item.append($('<button type="button" class="btn btn-sm btn-danger vh-del" title="ลบรูปนี้"><i class="ti ti-trash"></i></button>')
+                .on('click', function () { viDelete(img.name); }));
+            $g.append($item);
+        });
+    }
+
+    function openVehicleImages(id) {
+        viVehicleId = id;
+        viChanged = false;
+        $('#vi_gallery').html('<div class="text-center py-4 w-100"><div class="spinner-border text-info"></div></div>');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('vehicleImagesModal')).show();
+        $.get('{{ url($page_url) }}/' + id + '/images').done(viRender).fail(function (xhr) {
+            $('#vi_gallery').html('<div class="vh-gallery-empty text-danger">' + ((xhr.responseJSON && xhr.responseJSON.message) || 'โหลดรูปไม่สำเร็จ') + '</div>');
+        });
+    }
+
+    function viDelete(name) {
+        Swal.fire({ title: 'ลบรูปนี้?', icon: 'warning', showCancelButton: true, confirmButtonText: 'ลบ', cancelButtonText: 'ยกเลิก' }).then(function (r) {
+            if (!r.isConfirmed) return;
+            $.post('{{ url($page_url) }}/' + viVehicleId + '/images/delete', { _token: '{{ csrf_token() }}', name: name })
+                .done(function (res) { viChanged = true; viRender(res); })
+                .fail(function (xhr) { Swal.fire((xhr.responseJSON && xhr.responseJSON.message) || 'ลบไม่สำเร็จ', '', 'error'); });
+        });
+    }
+
+    $('#vi_form').on('submit', function (e) {
+        e.preventDefault();
+        if (!$('#vi_images')[0].files.length) { Swal.fire('กรุณาเลือกรูปภาพ', '', 'warning'); return; }
+        var fd = new FormData(this);
+        fd.append('_token', '{{ csrf_token() }}');
+        var $btn = $('#vi_submit').prop('disabled', true);
+        $.ajax({ type: 'POST', url: '{{ url($page_url) }}/' + viVehicleId + '/images', data: fd, processData: false, contentType: false })
+            .done(function (res) { viChanged = true; viRender(res); $('#vi_form')[0].reset(); })
+            .fail(function (xhr) {
+                var j = xhr.responseJSON || {};
+                Swal.fire((j.errors && Object.values(j.errors)[0][0]) || j.message || 'อัปโหลดไม่สำเร็จ', '', 'error');
+            })
+            .always(function () { $btn.prop('disabled', false); });
+    });
+
+    // ปิดหน้าต่างรูป → โหลดตารางใหม่ให้รูปย่อ/จำนวนรูปตรง
+    $('#vehicleImagesModal').on('hidden.bs.modal', function () {
+        $('#vi_form')[0].reset();
+        if (viChanged) { loadCurrentData(current_page); loadOldData(old_page); }
+    });
+
+    // ===== ดูข้อมูลผู้เช่า (renter/detail — แบบเดียวกับเมนูผู้เช่า) =====
+    function showRenterDetail(room_for_rent_id) {
+        $('#renterDetailBody').html('<div class="text-center py-5"><div class="spinner-border text-info" role="status"></div></div>');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('renterDetailModal')).show();
+        $.ajax({
+            type: 'GET',
+            url: '{{ url('renter/detail') }}/' + room_for_rent_id,
+            success: function (html) { $('#renterDetailBody').html(html); },
+            error: function (xhr) {
+                $('#renterDetailBody').html('<div class="text-center text-danger py-5">' + ((xhr.responseJSON && xhr.responseJSON.message) || 'โหลดข้อมูลไม่สำเร็จ') + '</div>');
+            }
+        });
+    }
+
     function current_export_excel(){
         var searchCurrentData = {};
 

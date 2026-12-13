@@ -243,7 +243,8 @@
                                                     <label for="exampleFormControlSelect1" class="form-label">คำนำหน้า</label>
                                                     <select name="prefix" class="form-select" id="exampleFormControlSelect1"
                                                         aria-label="Default select example">
-                                                        <option @if (@$room->room_for_rent_reserve->prefix == 'บริษัท') selected @endif  value="บริษัท" selected>บริษัท</option>
+                                                        <option value="" @selected(blank(@$room->room_for_rent_reserve->prefix))>ไม่ระบุ</option>
+                                                        <option @if (@$room->room_for_rent_reserve->prefix == 'บริษัท') selected @endif  value="บริษัท">บริษัท</option>
                                                         <option @if (@$room->room_for_rent_reserve->prefix == 'นาย') selected @endif  value="นาย">นาย</option>
                                                         <option @if (@$room->room_for_rent_reserve->prefix == 'นางสาว') selected @endif  value="นางสาว">นางสาว</option>
                                                         <option @if (@$room->room_for_rent_reserve->prefix == 'นาง') selected @endif  value="นาง">นาง</option>

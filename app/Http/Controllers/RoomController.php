@@ -752,12 +752,12 @@ class RoomController extends Controller
             "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
         ];
         $data['month_thai'] = $month_thai;
-        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
+        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first(); // ไม่เอาใบที่ยกเลิก (ค่าจองรายเดือนยกเลิก/ชำระใหม่ได้)
         if(!$data['receipt']){
             // ห้องที่ย้ายมา: ยกใบเสร็จค่าจอง (type 3) ของผู้เช่าเดิมผ่านประวัติย้ายห้อง มาอ้างอิงในฟอร์มทำสัญญา
             $mvHis = RoomMoveHistorie::where('new_room_id', $id)->orderBy('id','desc')->first();
             if($mvHis){
-                $data['receipt'] = Receipt::where('ref_occupancy_id', $mvHis->ref_occupancy_id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
+                $data['receipt'] = Receipt::where('ref_occupancy_id', $mvHis->ref_occupancy_id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first();
             }
         }
         $data['room'] = $room;
@@ -865,9 +865,9 @@ class RoomController extends Controller
                 $room = Room::where('id', $occupancy->ref_room_id)->update(['status' => 0]);
             }
             
-                if($request->deposit_reserve_refund == 1){
+                if($request->deposit_reserve_refund == 1 && Receipt::where('ref_type_id', 3)->where('ref_occupancy_id', $occupancy_id)->where('ref_status_id', '!=', 0)->exists()){ // คืนเงินเฉพาะเมื่อมีใบเสร็จค่าจองที่ยังใช้ได้
 
-                    $re = Receipt::where('ref_type_id', 3)->where('ref_occupancy_id', $occupancy_id)->where('ref_room_id',$occupancy->ref_room_id)->first();
+                    $re = Receipt::where('ref_type_id', 3)->where('ref_occupancy_id', $occupancy_id)->where('ref_room_id',$occupancy->ref_room_id)->where('ref_status_id', '!=', 0)->orderBy('id')->first(); // ใบที่ยังใช้ได้ (ใบที่ยกเลิกแล้วไม่ต้องคืนเงิน)
 
                     $receipt = new Receipt;
                     $receipt->receipt_number =  $this->generateReceiptCode();
@@ -1053,7 +1053,7 @@ class RoomController extends Controller
                 if($r_f_r->ref_renter_id){
                     $renter = Renter::find($r_f_r->ref_renter_id);
                     if($renter){
-                        if($request->filled('prefix'))            $renter->prefix = $request->prefix;
+                        if($request->has('prefix'))               $renter->prefix = $request->prefix ?: null; // ว่าง = ไม่ระบุคำนำหน้า
                         if($request->filled('name'))              $renter->name = $request->name;
                         if($request->has('surname'))              $renter->surname = $request->surname;
                         if($request->has('salary'))               $renter->salary = $request->salary;
@@ -1334,7 +1334,7 @@ class RoomController extends Controller
             // $data['contract'] = $contract;
         }
         
-        $data['receipt'] = Receipt::where('ref_room_id', $room->id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
+        $data['receipt'] = Receipt::where('ref_room_id', $room->id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first(); // ไม่เอาใบที่ยกเลิก
 
         $province = Province::find($contract->ref_province_id)->name_in_thai ?? '';
         $district = District::find($contract->ref_district_id)->name_in_thai ?? '';
@@ -1983,7 +1983,9 @@ $invoiceCode = 'INV'. $year
                                 ->orderBy('contracts.created_at', 'desc') // หรือใช้ 'id' ตามที่ต้องการ
                                 ->first();
         $room = Room::find($contract->ref_room_id);
-        $receipt_reservation = Receipt::where('receipt_number', $contract->receipt_no)->where('ref_type_id', 3)->first(); // ใบเสร็จค่าจองห้อง
+        $receipt_reservation = Receipt::where('ref_type_id', 3)->where('ref_status_id', '!=', 0) // ใบเสร็จค่าจองห้อง (ที่ยังไม่ยกเลิก)
+                                ->where(function ($q) use ($contract) { $q->where('receipt_number', $contract->receipt_no)->when($contract->ref_occupancy_id, fn ($q2) => $q2->orWhere('ref_occupancy_id', $contract->ref_occupancy_id)); })
+                                ->orderBy('id', 'DESC')->first();
         $receipt_security_deposit = Receipt::where('ref_contract_id', $contract->contract_id)->where('ref_type_id', 2)->get();  // ใบเสร็จค่าประกันทั้งหมด
         
         $data['rent_bill'] = RentBill::find($request->rent_bill_id);
@@ -2769,10 +2771,22 @@ $invoiceCode = 'INV'. $year
         return $final;
     }
     // บันทึก ย้ายออก
+    /** บิลค่าจองรายเดือน (type 3) ของการเข้าพักนี้ที่ยังค้างชำระ (ใบเสร็จถูกยกเลิกแล้วยังไม่ชำระใหม่) — null = ไม่มี */
+    public static function unpaidBookingBill($occupancy_id): ?RentBill
+    {
+        if (!$occupancy_id) return null;
+        return RentBill::with(['payment_list', 'receipt.payment_list'])
+            ->where('ref_occupancy_id', $occupancy_id)->where('ref_type_id', 3)->whereNotIn('ref_status_id', [1, 3])
+            ->get()->first(fn ($b) => $b->balance_amount > 0.009);
+    }
     public function move_out_submit(Request $request)
     {
         \App\Support\Perm::authorize(\App\Support\Perm::MOVE_OUT_PAY, "ยืนยันการชำระเงินใบเสร็จย้ายออก");
         // return $request;
+        // ค่าจองรายเดือนที่ใบเสร็จถูกยกเลิกแล้วยังไม่ชำระใหม่ → ต้องชำระก่อนย้ายออก (กล่อง "ชำระค่าจองใหม่" ด้านบนแท็บย้ายออก)
+        if ($unpaid_booking = self::unpaidBookingBill(optional(Room::find($request->room_id))->ref_occupancy_id)) {
+            return response()->json(['errors' => ['booking' => ['ยังมีค่าจองห้องค้างชำระ '.number_format($unpaid_booking->balance_amount, 2).' บาท (ใบเสร็จค่าจองถูกยกเลิก) กรุณาชำระค่าจองก่อนย้ายออก']]], 422);
+        }
         try{
             $room = Room::find($request->room_id);
             $moved_out_occupancy_id = $room->ref_occupancy_id; // occupancy ของผู้เช่าที่กำลังย้ายออก
@@ -3715,12 +3729,12 @@ $invoiceCode = 'INV'. $year
             }
         }
         
-        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
+        $data['receipt'] = Receipt::where('ref_room_id', $id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first(); // ไม่เอาใบที่ยกเลิก (ค่าจองรายเดือนยกเลิก/ชำระใหม่ได้)
         if(!$data['receipt']){
             // ห้องที่ย้ายมา: ยกใบเสร็จค่าจอง (type 3) ของผู้เช่าเดิมผ่านประวัติย้ายห้อง
             $mvHis = RoomMoveHistorie::where('new_room_id', $id)->orderBy('id','desc')->first();
             if($mvHis){
-                $data['receipt'] = Receipt::where('ref_occupancy_id', $mvHis->ref_occupancy_id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
+                $data['receipt'] = Receipt::where('ref_occupancy_id', $mvHis->ref_occupancy_id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first();
             }
         }
 
@@ -3846,8 +3860,10 @@ $invoiceCode = 'INV'. $year
 
         $receipt_jong = Receipt::where('ref_occupancy_id', $room->ref_occupancy_id)
                             ->where('ref_type_id', 3)
+                            ->where('ref_status_id', '!=', 0) // ใบที่ยังใช้ได้ (ค่าจองรายเดือนยกเลิก/ชำระใหม่ได้)
                             ->orderBy('id',"DESC")
                             ->first(); // ใบเสร็จ
+        $receipt_jong_cancelled = Receipt::where('ref_occupancy_id', $room->ref_occupancy_id)->where('ref_type_id', 3)->where('ref_status_id', 0)->orderBy('id', 'DESC')->get(); // ใบที่ยกเลิกแล้ว (การ์ดแดง)
         
         $rent_bill = RentBill::where('ref_type_id', 2)->where('ref_contract_id', $contract->contract_id)->first();;
 
@@ -3856,6 +3872,7 @@ $invoiceCode = 'INV'. $year
         $data['contract'] = $contract;
         $data['all_receipts'] = $all_receipts;
         $data['receipt_jong'] = $receipt_jong;
+        $data['receipt_jong_cancelled'] = $receipt_jong_cancelled;
         $data['rent_bill'] = $rent_bill;
         $data['service'] = Service::where('ref_branch_id', session("branch_id"))->get();
         $data['discount'] = Discount::where('ref_branch_id', session("branch_id"))->get();
@@ -4239,7 +4256,7 @@ $invoiceCode = 'INV'. $year
             //    → ถ้าบิลเดือนล่าสุดยังไม่สมบูรณ์ ก็ยังย้ายห้องได้ นับเฉพาะบิลที่ออกแล้วและยังค้างชำระ
             $outstanding = RentBill::where('ref_room_id', $old_room_id)
                                     ->where('ref_occupancy_id', $old_occupancy_id)
-                                    ->whereIn('ref_type_id', [1, 2])
+                                    ->whereIn('ref_type_id', [1, 2, 3]) // 3 = ค่าจองรายเดือนที่ยกเลิกใบเสร็จแล้วยังไม่ชำระใหม่
                                     ->whereNotIn('ref_status_id', [1, 3])
                                     ->get()
                                     ->first(function ($bill) {
@@ -6120,6 +6137,7 @@ $invoiceCode = 'INV'. $year
             if(@$request->renter_id){
                 $renter = Renter::find($request->renter_id);
 
+                $vehicle_images = Vehicle::imagesByPlate(Vehicle::where('ref_room_for_rent_id', $request->room_for_rent_id)); // รูปรถเดิม (ย้ายให้แถวใหม่ตามทะเบียน)
                 Vehicle::where('ref_room_for_rent_id', $request->room_for_rent_id)->delete();
 
             }else{
@@ -6186,6 +6204,7 @@ $invoiceCode = 'INV'. $year
                 $vehi->car_registration = $vehicle['car_registration'];
                 $vehi->detail = $vehicle['detail'];
                 $vehi->remark = "-";
+                Vehicle::keepImages($vehi, $vehicle_images ?? []);
                 $vehi->save();
             }
 

@@ -24,6 +24,12 @@
   position: static !important;
 }
 </style>
+{{-- ค่าจองรายเดือนที่ใบเสร็จถูกยกเลิกแล้วยังไม่ชำระใหม่ → ต้องชำระก่อนย้ายออก --}}
+@php $mo_booking_occ = \App\Models\Occupancy::find(optional($room ?? null)->ref_occupancy_id); @endphp
+@if ($mo_booking_occ && \App\Http\Controllers\RoomController::unpaidBookingBill($mo_booking_occ->id))
+    <div class="alert alert-danger m-2 mb-0" id="move_out_booking_unpaid"><i class="ti ti-alert-triangle me-1"></i>ยังมีค่าจองห้องค้างชำระ (ใบเสร็จค่าจองถูกยกเลิก) — ต้องชำระก่อนจึงจะย้ายออกได้</div>
+    @include('room.partials.occupancy-balance-pay', ['occupancy' => $mo_booking_occ, 'obp_types' => [3], 'obp_prefix' => 'mo'])
+@endif
                             @php
                                 // ห้องที่ยังไม่มีสัญญา (เข้าพักแล้วรอทำสัญญา) จะไม่มี $move_contract → แสดง "-" แทน ไม่ให้หน้าพัง
                                 $move_contract_date = optional($move_contract)->contract_date;

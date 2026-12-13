@@ -10,9 +10,12 @@
         $ev_is_transfer = (int) $ev_receipt->payment_channel == 2;
         $ev_channel_label = [3 => 'บัตรเครดิต', 4 => 'Agoda', 5 => 'Expedia', 6 => 'Airbnb'][(int) $ev_receipt->payment_channel] ?? 'บัตรเครดิต';
         $ev_bank = $ev_receipt->bank;
-        $ev_slip = $ev_receipt->evidence_of_money_transfer;
+        // สลิปหลายรูป (evidence_files) ถอยไปรูปเดียว (evidence_of_money_transfer) — ดู Receipt::getEvidenceListAttribute
+        $ev_all = $ev_receipt->evidence_list;
+        $ev_slip = $ev_all[0] ?? null;
         // ใบเสร็จเก่าบางใบมีชื่อไฟล์ใน DB แต่ไม่มีไฟล์จริง (บั๊กเดิมที่ไม่ได้ย้ายไฟล์) — กันรูปแตก
-        $ev_slip_exists = $ev_slip && file_exists(public_path('upload/receipt/'.$ev_slip));
+        $ev_slips = array_values(array_filter($ev_all, fn ($s) => file_exists(public_path('upload/receipt/'.$s))));
+        $ev_slip_exists = count($ev_slips) > 0;
     @endphp
     <div class="receipt-evidence mt-4">
         <div class="receipt-evidence-head">
@@ -54,10 +57,14 @@
             <div class="receipt-evidence-slip">
                 @if ($ev_slip_exists)
                     {{-- popup เป็น lightbox ของตัวเอง ไม่ใช้ modal ของ Bootstrap เพราะหน้าที่แสดงใบเสร็จส่วนใหญ่อยู่ใน modal อยู่แล้ว (modal ซ้อน modal จะจอดำ) --}}
-                    <a href="{{ url('/upload/receipt/'.$ev_slip) }}"
-                       onclick="return openReceiptSlip(this.href, '{{ $ev_receipt->receipt_number }}')">
-                        <img src="{{ url('/upload/receipt/'.$ev_slip) }}" alt="สลิปการโอนเงิน">
+                    <div class="receipt-evidence-thumbs {{ count($ev_slips) > 1 ? 'is-multi' : '' }}">
+                    @foreach ($ev_slips as $ev_i => $ev_s)
+                    <a href="{{ url('/upload/receipt/'.$ev_s) }}"
+                       onclick="return openReceiptSlip(this.href, '{{ $ev_receipt->receipt_number }}{{ count($ev_slips) > 1 ? ' ('.($ev_i + 1).'/'.count($ev_slips).')' : '' }}')">
+                        <img src="{{ url('/upload/receipt/'.$ev_s) }}" alt="สลิปการโอนเงิน {{ $ev_i + 1 }}">
                     </a>
+                    @endforeach
+                    </div>
                     <div class="receipt-evidence-hint">
                         <i class="ti ti-zoom-in"></i> คลิกที่รูปเพื่อดูขนาดเต็ม
                     </div>
@@ -116,6 +123,9 @@
             border-radius: 6px;
             cursor: zoom-in;
         }
+        .receipt-evidence-thumbs.is-multi { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+        .receipt-evidence-thumbs.is-multi img { width: 84px; height: 84px; object-fit: cover; }
+        .receipt-evidence-slip:has(.is-multi) { flex-basis: 280px; }
         .receipt-evidence-hint {
             font-size: 12px;
             color: #a5a3ae;

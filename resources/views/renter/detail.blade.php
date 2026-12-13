@@ -220,6 +220,16 @@
                                         @if ($vehicle->detail)
                                             <small>{{ $vehicle->detail }}</small>
                                         @endif
+                                        @php $rd_vh_imgs = \App\Models\Vehicle::hasImagesColumn() ? $vehicle->image_list : []; @endphp
+                                        @if (count($rd_vh_imgs))
+                                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                                @foreach ($rd_vh_imgs as $rd_i => $rd_img)
+                                                    <a href="{{ url(\App\Models\Vehicle::IMAGE_DIR.$rd_img) }}" data-image-viewer="รูปรถ {{ $vehicle->car_registration }} ({{ $rd_i + 1 }}/{{ count($rd_vh_imgs) }})">
+                                                        <img src="{{ url(\App\Models\Vehicle::IMAGE_DIR.$rd_img) }}" alt="รูปรถ" style="width:40px;height:40px;object-fit:cover;border:1px solid #dbdade;border-radius:4px;cursor:zoom-in;">
+                                                    </a>
+                                                @endforeach
+                                            </div>
+                                        @endif
                                     </div>
                                 @endforeach
                             </div>

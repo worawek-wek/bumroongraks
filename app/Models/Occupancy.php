@@ -26,7 +26,7 @@ class Occupancy extends Model
     }
     public function receipt_reserve_bill()
     {
-        return $this->hasOne('App\Models\Receipt', 'ref_occupancy_id', 'id')->where('ref_type_id', 3);
+        return $this->hasOne('App\Models\Receipt', 'ref_occupancy_id', 'id')->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->latest('id'); // ใบที่ยังใช้ได้ล่าสุด (ค่าจองรายเดือนยกเลิกแล้วชำระใหม่ได้)
     }
     public function room_for_rent()
     {

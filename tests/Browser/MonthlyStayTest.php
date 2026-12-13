@@ -191,15 +191,25 @@ class MonthlyStayTest extends DuskTestCase
             $refundReceipt = DB::table('receipts')->where('ref_contract_id', $contract->id)->where('ref_type_id', 6)->where('ref_status_id', 5)->first();
             $refundIe = $refundReceipt ? DB::table('income_expenses')->where('ref_receipt_id', $refundReceipt->id)->first() : null;
 
+            // ปุ่มพิมพ์ / ยกเลิก / แก้ไข อยู่ในหน้าต่างรายละเอียด (ตารางไม่มีช่อง "จัดการ")
             $browser->visit('/income-expenses')
-                ->waitUntil('typeof jQuery !== "undefined" && typeof bootstrap !== "undefined" && typeof editMoveOutReceipt === "function"', 15)
-                ->waitUntil("document.querySelector('button[onclick=\"editMoveOutReceipt({$moIe->id})\"]') !== null", 20)
+                ->waitUntil('typeof jQuery !== "undefined" && typeof bootstrap !== "undefined" && typeof editMoveOutReceipt === "function" && typeof reopenView === "function"', 15)
                 ->pause(500);
-            $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('button[onclick=\"cancelReceipt({$moIe->id})\"]') !== null;"), 'ใบเสร็จย้ายออก (ย้ายออกแล้ว) ต้องไม่มีปุ่มยกเลิก');
+            $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('#DataTables_Table_0 button[onclick^=\"cancelReceipt\"], #DataTables_Table_0 button[onclick^=\"editMoveOutReceipt\"]') !== null;"), 'ตารางต้องไม่มีปุ่มจัดการแล้ว');
+            $openView = function ($id) use ($browser) {
+                $browser->script("$('#view').empty(); reopenView({$id});");
+                $browser->waitFor('#insurance.show #ie_view_actions', 15)->pause(300);
+            };
+            $openView($moIe->id);
+            $browser->assertPresent('#ie_btn_print')->assertPresent('#ie_btn_edit')->assertSeeIn('#insurance', 'ใบเสร็จย้ายออก');
+            $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('#ie_btn_cancel') !== null;"), 'ใบเสร็จย้ายออก (ย้ายออกแล้ว) ต้องไม่มีปุ่มยกเลิก');
             if ($refundIe) {
-                $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('button[onclick=\"cancelReceipt({$refundIe->id})\"]') !== null;"), 'ใบเสร็จคืนเงินประกัน (ย้ายออกแล้ว) ต้องไม่มีปุ่มยกเลิก');
-                $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('button[onclick=\"editMoveOutReceipt({$refundIe->id})\"]') !== null;"), 'ใบเสร็จคืนเงินประกันไม่มีปุ่มแก้ไข');
+                $openView($refundIe->id);
+                $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('#ie_btn_cancel') !== null;"), 'ใบเสร็จคืนเงินประกัน (ย้ายออกแล้ว) ต้องไม่มีปุ่มยกเลิก');
+                $this->assertFalse((bool) $browser->driver->executeScript("return document.querySelector('#ie_btn_edit') !== null;"), 'ใบเสร็จคืนเงินประกันไม่มีปุ่มแก้ไข');
             }
+            $browser->script("bootstrap.Modal.getOrCreateInstance(document.getElementById('insurance')).hide();");
+            $browser->waitUntilMissing('#insurance.show', 10)->pause(300);
             $this->assertSame([], $this->jsErrorsOf($browser), 'JS error หน้ารายรับ-รายจ่าย');
 
             // เปิดแก้ไข แล้วใช้ 3 ปุ่มเหมือนแท็บย้ายออก:
@@ -209,8 +219,10 @@ class MonthlyStayTest extends DuskTestCase
             $meterTotal = 5 * (float) $rates->water_baht_per_unit + 20 * (float) $rates->ele_baht_per_unit;
             $expected = 700 + 300 - 100 - 50 + $meterTotal;
 
-            $browser->script("editMoveOutReceipt({$moIe->id});");
-            $browser->waitFor('#moveOutEditModal.show #moe_table tbody tr', 15)->pause(500);
+            // เปิดจากปุ่ม "แก้ไขใบเสร็จ" ในหน้าต่างรายละเอียด
+            $openView($moIe->id);
+            $browser->click('#ie_btn_edit');
+            $browser->waitFor('#moveOutEditModal.show #moe_table tbody tr', 15)->waitUntilMissing('#insurance.show', 10)->pause(500);
             $browser->assertSeeIn('#moveOutEditModal', 'ค่าน้ำ-ค่าไฟฟ้าสุดท้าย')->assertSeeIn('#moveOutEditModal', 'เพิ่มส่วนลด')->assertSeeIn('#moveOutEditModal', 'เพิ่มรายการ');
             $browser->script(<<<'JS'
                 $('#moe_table tbody tr').each(function () {
@@ -247,9 +259,12 @@ class MonthlyStayTest extends DuskTestCase
             $this->assertEqualsWithDelta($expected, (float) $ieAfter->amount, 0.01, 'ยอดรายรับต้องตามใบเสร็จที่แก้');
 
             // เปิดแก้ไขอีกครั้ง: เลขมิเตอร์ตั้งต้นต้องอ่านจากรายการค่าน้ำ/ค่าไฟที่บันทึกไว้
+            // บันทึกแล้วเปิดหน้าต่างรายละเอียดให้อีกครั้ง (เห็นยอดใหม่)
+            $browser->waitFor('#insurance.show #ie_view_actions', 15)->pause(500);
+            $browser->assertSeeIn('#insurance', number_format($expected, 2));
             $browser->script('Swal.close();');
             $browser->waitUntilMissing('.swal2-container', 10);
-            $browser->script("editMoveOutReceipt({$moIe->id});");
+            $browser->click('#ie_btn_edit');
             $browser->waitFor('#moveOutEditModal.show #moe_table tbody tr', 15)->pause(500)->click('#moe_add_meter')->pause(300);
             $browser->assertValue('#moe_water_old', '10')->assertValue('#moe_water_new', '15')->assertValue('#moe_ele_new', '120');
             $browser->script("bootstrap.Modal.getOrCreateInstance(document.getElementById('moveOutEditModal')).hide();");

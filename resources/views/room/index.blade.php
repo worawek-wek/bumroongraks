@@ -1448,7 +1448,7 @@
                 type: "GET",
                 url: "{{ $page_url }}/get-room-rental-move-out/"+id,
                 success: function(data) {
-                    $("#renter_name").val(data.renter.prefix+' '+data.renter.name+' '+data.renter.surname)
+                    $("#renter_name").val([data.renter.prefix, data.renter.name, data.renter.surname].filter(Boolean).join(' ')) // ไม่มีคำนำหน้า → ไม่ขึ้น "null"
                     $("#renter_address").val(data.renter_address)
                     $("#renter_phone").val(data.renter.phone)
                     $("#renter_id_card_number").val(data.renter.id_card_number)

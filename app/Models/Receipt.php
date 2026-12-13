@@ -296,18 +296,20 @@ class Receipt extends Model
     }
     // ===== ภาษีมูลค่าเพิ่ม (ใบเสร็จรับเงิน/ใบกำกับภาษี + รายงานใบกำกับภาษี — กติกาเดียวกัน) =====
     //   ราคาในใบเสร็จรวม VAT แล้ว -> ถอด VAT 7% (ราคา / 1.07)
-    //   รายเดือน (booking_type 2): ค่าเช่าห้อง + ส่วนลด = ยกเว้นภาษี
+    //   รายการไหนคิด VAT = ตั้งค่าแยกตามสาขา (VatItem — ตั้งค่าบิล > รายการที่คิด VAT) แยก รายเดือน / รายวัน
+    //   ค่าเริ่มต้น: รายเดือน ค่าเช่าห้อง + ส่วนลด = ยกเว้นภาษี / รายวัน คิดทุกรายการ
     //   $is_vat = false (สาขาไม่ได้จด VAT) -> ทุกรายการยกเว้น, VAT = 0
     // คืน ['exempt' => ยกเว้นภาษี, 'taxable' => มูลค่าก่อน VAT ของส่วนที่มีภาษี, 'value' => exempt + taxable, 'vat', 'total']
     public function taxAmounts($is_vat = true)
     {
-        $booking_type = optional(optional($this->invoice)->occupancy)->booking_type ?? optional($this->occupancy)->booking_type;
+        $booking_type = $this->bookingTypeForTax();
+        $branch_id = $this->branchIdForTax();
 
         $exempt = 0; $taxable = 0; $total = 0;
         foreach ($this->payment_list as $pl) {
             $price = $pl->discount == 1 ? 0 - $pl->price : $pl->price;
             $total += $price;
-            if (!$is_vat || ($booking_type == 2 && ($pl->is_rent_row || $pl->discount == 1))) {
+            if (!$is_vat || !VatItem::isVat($pl, $branch_id, $booking_type)) {
                 $exempt += $price;
             } else {
                 $taxable += $price / 1.07;
@@ -318,6 +320,46 @@ class Receipt extends Model
         $total = round($total, 2);
         $vat = round($total - $exempt - $taxable, 2); // VAT = ส่วนต่าง -> มูลค่า + VAT เท่ากับยอดรับเงินพอดี (ไม่เพี้ยน 0.01)
         return ['exempt' => $exempt, 'taxable' => $taxable, 'value' => round($exempt + $taxable, 2), 'vat' => $vat, 'total' => $total];
+    }
+
+    // ชื่อไฟล์สลิปทุกรูปของใบเสร็จ (upload/receipt) — evidence_files (JSON, หลายรูป) ถอยไป evidence_of_money_transfer (รูปเดียวแบบเดิม)
+    //   คอลัมน์ evidence_files: database/sql/receipt_evidence_files.sql
+    public function getEvidenceListAttribute(): array
+    {
+        $files = json_decode((string) ($this->attributes['evidence_files'] ?? ''), true);
+        if (is_array($files) && $files) {
+            return array_values(array_filter($files, 'is_string'));
+        }
+        $one = (string) ($this->attributes['evidence_of_money_transfer'] ?? '');
+        return $one !== '' ? [$one] : [];
+    }
+
+    // ตั้งสลิปจากรายชื่อไฟล์ (รูปแรก = evidence_of_money_transfer, หลายรูป = evidence_files)
+    public function setEvidenceNames(array $names): void
+    {
+        $names = array_values(array_filter($names));
+        $this->evidence_of_money_transfer = $names[0] ?? '';
+        if (\Illuminate\Support\Facades\Schema::hasColumn('receipts', 'evidence_files')) {
+            $this->evidence_files = count($names) > 1 ? json_encode($names, JSON_UNESCAPED_UNICODE) : null;
+        }
+    }
+
+    // 2 = รายเดือน / 1 = รายวัน (อ้างจากการเข้าพักของใบแจ้งหนี้ ถอยไปของใบเสร็จ)
+    public function bookingTypeForTax()
+    {
+        return optional(optional($this->invoice)->occupancy)->booking_type ?? optional($this->occupancy)->booking_type;
+    }
+
+    // สาขาของใบเสร็จ (ห้อง → ชั้น → อาคาร) ถอยไปสาขาที่เลือกอยู่
+    public function branchIdForTax()
+    {
+        return optional(optional(optional($this->room)->floor)->building)->ref_branch_id ?: session('branch_id');
+    }
+
+    // รายการนี้ของใบเสร็จคิด VAT ไหม (ใช้แสดงต่อแถวในรายงานใบกำกับภาษี — กติกาเดียวกับ taxAmounts)
+    public function lineIsVat(PaymentList $pl, $is_vat = true): bool
+    {
+        return $is_vat && VatItem::isVat($pl, $this->branchIdForTax(), $this->bookingTypeForTax());
     }
 
     // ใบเสร็จนี้ออกเป็น "ใบเสร็จรับเงิน/ใบกำกับภาษี" ไหม — สาขาจด VAT + ใบเสร็จบิลค่าเช่า (ref_type_id 1 = ชุดเดียวกับรายงานใบกำกับภาษี)

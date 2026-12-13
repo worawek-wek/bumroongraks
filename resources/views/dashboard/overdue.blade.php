@@ -279,25 +279,32 @@
             });
         }
 
+        // ยกเลิกใบเสร็จ = ใบเสร็จเป็น "ยกเลิกแล้ว" (เก็บไว้ดูย้อนหลังในใบแจ้งหนี้) + เหตุผล + บิลกลับเป็นค้างชำระ
+        //   เดิมเรียก bill/delete-receipt ซึ่งลบใบเสร็จและรายการรายรับทิ้ง
         function changeDeleteReceipt(receipt_id, invoice_id){
             Swal.fire({
+                target: document.querySelector('.modal.show') || 'body', // วางใน modal ที่เปิดอยู่ → พิมพ์เหตุผลได้ (ไม่โดน focus trap)
                 title: 'ยืนยันการดำเนินการ?',
                 text: 'คุณต้องการ ยกเลิก ใบเสร็จ หรือไม่?',
                 icon: 'warning',
+                input: 'textarea',
+                inputLabel: 'เหตุผลการยกเลิก',
+                inputPlaceholder: 'กรอกเหตุผลการยกเลิก...',
                 showCancelButton: true,
                 confirmButtonText: 'ตกลง',
                 cancelButtonText: 'ยกเลิก',
                 showDenyButton: false,
+                focusConfirm: false,
                 didOpen: () => {
-                    Swal.getConfirmButton().focus();
                 }
             }).then((result) => {
                 if (result.isConfirmed) {
                     $.ajax({
                         type: "POST",
-                        url: "/bill/delete-receipt/"+receipt_id,
+                        url: "/bill/cancel-receipt/"+receipt_id,
                         data: {
                             _token: "{{ csrf_token() }}",
+                            remark: result.value
                         },
                         success: function(response) {
                             if(response == true){

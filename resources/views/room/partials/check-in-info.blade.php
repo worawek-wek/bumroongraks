@@ -57,6 +57,7 @@
             <div class="col-sm-2">
                 <label class="form-label">คำนำหน้า</label>
                 <select name="prefix" class="form-select">
+                    <option value="" @selected(blank($ci_prefix))>ไม่ระบุ</option>
                     <option value="บริษัท" @selected($ci_prefix == 'บริษัท')>บริษัท</option>
                     <option value="นาย" @selected($ci_prefix == 'นาย')>นาย</option>
                     <option value="นางสาว" @selected($ci_prefix == 'นางสาว')>นางสาว</option>

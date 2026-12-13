@@ -83,7 +83,7 @@ class VehicleController extends Controller
             'ref_room_for_rent_id' => 'required|integer',
             'ref_type_id'          => 'required|integer',
             'car_registration'     => 'required|string|max:255',
-        ]);
+        ] + self::IMAGE_RULES, self::IMAGE_MESSAGES);
 
         $rfr = \App\Models\RoomForRents::where('id', $request->ref_room_for_rent_id)
                     ->where('status', 1)
@@ -104,7 +104,13 @@ class VehicleController extends Controller
             $vehi->car_registration = trim($request->car_registration);
             $vehi->detail = $request->detail ?? '';
             $vehi->remark = ($request->remark ?? '') !== '' ? $request->remark : '-';
+            $moves = [];
+            if (Vehicle::hasImagesColumn() && $request->hasFile('images')) {
+                $moves = $this->imageNames($request->file('images'));
+                $vehi->setImageNames(array_column($moves, 1));
+            }
             $vehi->save();
+            foreach ($moves as [$file, $name]) $file->move(Vehicle::IMAGE_DIR, $name);
 
             DB::commit();
             return response()->json(['status' => true]);
@@ -113,6 +119,92 @@ class VehicleController extends Controller
             return response()->json(['status' => false, 'message' => 'บันทึกไม่สำเร็จ'], 500);
         }
     }
+    // ===== รูปภาพรถ =====
+    const IMAGE_RULES = [
+        'images'   => 'nullable|array|max:'.Vehicle::MAX_IMAGES,
+        'images.*' => 'image|mimes:jpeg,png,jpg,gif,webp|max:4096',
+    ];
+    const IMAGE_MESSAGES = [
+        'images.max'       => 'แนบรูปได้ไม่เกิน '.Vehicle::MAX_IMAGES.' รูป',
+        'images.*.image'   => 'ไฟล์ที่เลือกต้องเป็นรูปภาพเท่านั้น',
+        'images.*.mimes'   => 'รูปภาพต้องเป็นไฟล์ประเภท: jpeg, png, jpg, gif หรือ webp',
+        'images.*.max'     => 'รูปภาพต้องมีขนาดไม่เกิน 4MB ต่อรูป',
+    ];
+
+    private function imageNames($files): array
+    {
+        $out = [];
+        foreach (array_values(array_filter(is_array($files) ? $files : [$files])) as $i => $file) {
+            $out[] = [$file, 'vehicle_'.date('YmdHis').'_'.rand(1000, 9999).'_'.($i + 1).'.'.strtolower($file->getClientOriginalExtension())];
+        }
+        return $out;
+    }
+
+    // รถของสาขาปัจจุบันเท่านั้น
+    private function findVehicle($id): Vehicle
+    {
+        $vehi = Vehicle::with('room.floor.building')->find($id);
+        abort_unless($vehi && optional(optional(optional($vehi->room)->floor)->building)->ref_branch_id == session('branch_id'), 404, 'ไม่พบข้อมูลยานพาหนะ');
+        abort_unless(Vehicle::hasImagesColumn(), 422, 'ยังไม่ได้เพิ่มคอลัมน์รูปภาพ (database/sql/vehicle_images.sql)');
+        return $vehi;
+    }
+
+    public function images($id)
+    {
+        $vehi = $this->findVehicle($id);
+        return response()->json([
+            'id' => $vehi->id,
+            'car_registration' => $vehi->car_registration,
+            'images' => array_map(fn ($f) => ['name' => $f, 'url' => url(Vehicle::IMAGE_DIR.$f)], $vehi->image_list),
+            'max' => Vehicle::MAX_IMAGES,
+        ]);
+    }
+
+    // เพิ่มรูป (ต่อท้ายรูปเดิม)
+    public function images_upload(Request $request, $id)
+    {
+        $vehi = $this->findVehicle($id);
+        $request->validate(['images' => 'required|'.self::IMAGE_RULES['images'], 'images.*' => self::IMAGE_RULES['images.*']], self::IMAGE_MESSAGES + ['images.required' => 'กรุณาเลือกรูปภาพ']);
+        $current = $vehi->image_list;
+        $moves = $this->imageNames($request->file('images'));
+        if (count($current) + count($moves) > Vehicle::MAX_IMAGES) {
+            return response()->json(['message' => 'รถ 1 คันมีรูปได้ไม่เกิน '.Vehicle::MAX_IMAGES.' รูป (มีอยู่แล้ว '.count($current).' รูป)'], 422);
+        }
+        try {
+            $vehi->setImageNames(array_merge($current, array_column($moves, 1)));
+            $vehi->save();
+            foreach ($moves as [$file, $name]) $file->move(Vehicle::IMAGE_DIR, $name);
+            DB::commit();
+            return $this->images($id);
+        } catch (\Throwable $err) {
+            DB::rollBack();
+            report($err);
+            return response()->json(['message' => 'บันทึกไม่สำเร็จ'], 500);
+        }
+    }
+
+    // ลบรูป 1 รูป
+    public function images_delete(Request $request, $id)
+    {
+        $vehi = $this->findVehicle($id);
+        $name = (string) $request->name;
+        $current = $vehi->image_list;
+        if (!in_array($name, $current, true)) {
+            return response()->json(['message' => 'ไม่พบรูปนี้'], 404);
+        }
+        try {
+            $vehi->setImageNames(array_values(array_diff($current, [$name])));
+            $vehi->save();
+            DB::commit();
+            @unlink(public_path(Vehicle::IMAGE_DIR.$name));
+            return $this->images($id);
+        } catch (\Throwable $err) {
+            DB::rollBack();
+            report($err);
+            return response()->json(['message' => 'ลบไม่สำเร็จ'], 500);
+        }
+    }
+
     public function current_datatable(Request $request)
     {
         $results = Vehicle::orderBy('vehicles.id','DESC')
@@ -181,6 +273,8 @@ class VehicleController extends Controller
                             // ->whereHas('renter.room_for_rent.room', function ($query) {
                             //     $query->whereIn('rooms.status', [0]);
                             // });
+        // join vehicle_types แล้วไม่ select → id ของแถวกลายเป็น id ประเภทรถ (ปุ่มรูปภาพจะชี้ผิดคัน)
+        $results = $results->select('vehicles.*', 'vehicle_types.name');
 
         if (@$request->car_registration) {
             $results = $results->where('vehicles.car_registration', 'LIKE', '%' . $request->car_registration . '%');

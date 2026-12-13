@@ -471,6 +471,9 @@ Route::middleware(['auth', 'db.upgrade'])->group(function() {
     Route::controller(VehicleController::class)->group(function() {                   //////////////////////////
         Route::get('vehicle', 'index')->middleware('perm:19')->name('vehicle');    //////////////////////////
         Route::post('vehicle/store', 'store')->middleware('perm:19')->name('vehicle.store');
+Route::get('vehicle/{id}/images', 'images')->whereNumber('id')->middleware('perm:19')->name('vehicle.images');    // รูปรถ
+Route::post('vehicle/{id}/images', 'images_upload')->whereNumber('id')->middleware('perm:19')->name('vehicle.images.upload');
+Route::post('vehicle/{id}/images/delete', 'images_delete')->whereNumber('id')->middleware('perm:19')->name('vehicle.images.delete');
         Route::get('vehicle/current/datatable', 'current_datatable')->middleware('perm:19')->name('vehicle.current-datatable');    //////////////////////////
         Route::get('vehicle/old/datatable', 'old_datatable')->middleware('perm:19')->name('vehicle.old-datatable');    //////////////////////////
         Route::get('vehicle/current/export/excel', 'current_export_excel')->middleware('perm:19')->name('vehicle.current-export-excel');    //////////////////////////
@@ -549,6 +552,9 @@ Route::middleware(['auth', 'db.upgrade'])->group(function() {
         Route::post('income-expenses', 'store')->middleware('perm:15')->name('income-expenses.insert');    //////////////////////////
         Route::get('income-expenses/datatable', 'datatable')->middleware('perm:15')->name('income-expenses.datatable');    //////////////////////////
         Route::post('income-expenses/cancel-receipt/{id}', 'cancel_receipt')->middleware('perm:15')->name('income-expenses.cancel-receipt');    //////////////////////////
+        Route::get('income-expenses/{id}/edit-income', 'edit_income')->whereNumber('id')->middleware('perm:15')->name('income-expenses.edit-income');      // แก้ไขรายรับที่เพิ่มเอง (ข้อมูลเติมฟอร์ม)
+        Route::post('income-expenses/update-income/{id}', 'update_income')->whereNumber('id')->middleware('perm:15')->name('income-expenses.update-income'); // บันทึกการแก้ไขรายรับที่เพิ่มเอง
+        Route::post('income-expenses/cancel-bill-receipt/{receipt_id}', 'cancel_bill_receipt')->middleware('perm:15')->name('income-expenses.cancel-bill-receipt');    // ยกเลิกจากการ์ดใบเสร็จ (หน้าต่างแบบบิลค่าเช่า)
 // แก้ไขใบเสร็จย้ายออก (แก้รายการบิล + ใบเสร็จเลขเดิม + ยอดรายรับ-รายจ่าย ไม่ต้องชำระใหม่)
 Route::get('income-expenses/move-out-receipt/{id}', 'move_out_receipt_form')->middleware('perm:15')->name('income-expenses.move-out-receipt');
 Route::post('income-expenses/move-out-receipt/{id}', 'move_out_receipt_update')->middleware('perm:15')->name('income-expenses.move-out-receipt.update');

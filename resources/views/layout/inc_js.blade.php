@@ -563,7 +563,8 @@
                 var list = document.querySelectorAll(SLIP);
                 for (var i = 0; i < list.length; i++) {
                     var el = list[i];
-                    var need = !el.disabled && !isHidden(el) && slipChannelSelected(el);
+                    // data-existing-slips = จำนวนสลิปเดิมที่ยังเก็บไว้ (ฟอร์มแก้ไข) → มีแล้ว ไม่ต้องแนบใหม่
+                    var need = !el.disabled && !isHidden(el) && slipChannelSelected(el) && !(parseInt(el.dataset.existingSlips || '0', 10) > 0);
                     el.required = need;
                     el.setCustomValidity(need && !el.files.length ? MSG : '');
                 }

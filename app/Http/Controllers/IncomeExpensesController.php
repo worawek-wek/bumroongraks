@@ -177,6 +177,42 @@ class IncomeExpensesController extends Controller
 
         return $this->applyRoomAndDateFilter($results, $request);
     }
+    // ===== สลิปหลายรูป (ช่องทางการชำระเงิน) =====
+    //   input name="evidence_of_money_transfer[]" multiple (ฟอร์มเก่าที่ส่งรูปเดียวก็รับได้)
+    const MAX_SLIPS = 10;
+
+    private function slipUploads(Request $request, string $field): array
+    {
+        $files = $request->file($field);
+        if (!$files) return [];
+        return array_values(array_filter(is_array($files) ? $files : [$files]));
+    }
+
+    private function slipRules(Request $request, string $field, string $label, array &$rules, array &$msgs): void
+    {
+        $files = $request->file($field);
+        if (!$files) return;
+        $key = is_array($files) ? $field.'.*' : $field;
+        if (is_array($files)) {
+            $rules[$field] = 'array|max:'.self::MAX_SLIPS;
+            $msgs[$field.'.max'] = "$label แนบได้ไม่เกิน ".self::MAX_SLIPS.' รูป';
+        }
+        $rules[$key] = 'image|mimes:jpeg,png,jpg,gif,webp|max:2048';
+        $msgs[$key.'.image'] = "$label ต้องเป็นรูปภาพเท่านั้น";
+        $msgs[$key.'.mimes'] = "$label ต้องเป็นไฟล์ประเภท: jpeg, png, jpg, gif หรือ webp";
+        $msgs[$key.'.max'] = "$label ต้องมีขนาดไม่เกิน 2MB ต่อรูป";
+    }
+
+    // ตั้งชื่อไฟล์ใหม่ให้ทุกรูป → [[file, name], ...]
+    private function slipNames(array $files, string $suffix = ''): array
+    {
+        $out = [];
+        foreach ($files as $i => $file) {
+            $out[] = [$file, pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME).rand().$suffix.'_'.($i + 1).'.'.$file->getClientOriginalExtension()];
+        }
+        return $out;
+    }
+
     public function store(Request $request)
     {
         Perm::authorize((int) $request->type === 2 ? Perm::EXPENSE_EDIT : Perm::INCOME_EDIT, (int) $request->type === 2 ? 'เพิ่มรายจ่าย' : 'เพิ่มรายรับ');
@@ -259,23 +295,15 @@ class IncomeExpensesController extends Controller
                 $insert_income_expenses->payment_voucher = $payment_voucher;
             }
             // 1.3 สลิป โอนเงิน (2) / บัตรเครดิต (3) — เก็บไว้ที่ใบเสร็จ เหมือนฟอร์มชำระเงินอื่น
-            $slip_name = '';
-            if(in_array((int) $request->payment_channel, [2, 3, 4, 5, 6]) && $request->hasFile('evidence_of_money_transfer')){ // 4-6 = Agoda / Expedia / Airbnb
-                    $request->validate([
-                        'evidence_of_money_transfer' => 'required|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
-                    ],[
-                        'evidence_of_money_transfer.required' => 'กรุณาเลือกรูปภาพ',
-                        'evidence_of_money_transfer.image' => 'ไฟล์ที่เลือกต้องเป็นรูปภาพเท่านั้น',
-                        'evidence_of_money_transfer.mimes' => 'รูปภาพต้องเป็นไฟล์ประเภท: jpeg, png, jpg, gif หรือ webp',
-                        'evidence_of_money_transfer.max' => 'ขนาดไฟล์รูปภาพต้องไม่เกิน 2MB',
-                    ]);
-                $s_file = $request->file('evidence_of_money_transfer');
-                $nameExtension = $s_file->getClientOriginalName();
-                $extension = pathinfo($nameExtension, PATHINFO_EXTENSION);
-                $img_name = pathinfo($nameExtension, PATHINFO_FILENAME);
-                $s_path = "upload/receipt/";
-                $slip_name = $img_name.rand().'.'.$extension;
+            //     แนบได้หลายรูป (evidence_of_money_transfer[]) — รูปแรกเก็บที่ evidence_of_money_transfer, ทุกรูปที่ evidence_files
+            $slips = [];
+            if(in_array((int) $request->payment_channel, [2, 3, 4, 5, 6]) && $this->slipUploads($request, 'evidence_of_money_transfer')){ // 4-6 = Agoda / Expedia / Airbnb
+                $rules = []; $msgs = [];
+                $this->slipRules($request, 'evidence_of_money_transfer', 'สลิป', $rules, $msgs);
+                $request->validate($rules, $msgs);
+                $slips = $this->slipNames($this->slipUploads($request, 'evidence_of_money_transfer'));
             }
+            $slip_names = array_column($slips, 1);
             //////////////////////////////////////////////////////////////////////////////////////////////////////////////
             $insert_income_expenses->ref_user_id  =  Auth::id();
             $insert_income_expenses->save();
@@ -296,7 +324,7 @@ class IncomeExpensesController extends Controller
                 $receipt->payment_date  =  $date;
                 $receipt->amount  =  0;
                 $receipt->ref_type_id  =  0;
-                $receipt->evidence_of_money_transfer  =  $slip_name;
+                $receipt->setEvidenceNames($slip_names);
                 $receipt->ref_user_id =  Auth::id();
                 $receipt->save();
                 
@@ -336,7 +364,7 @@ class IncomeExpensesController extends Controller
                 $receipt->payment_date  =  $date;
                 $receipt->amount  =  0;
                 $receipt->ref_type_id  =  0;
-                $receipt->evidence_of_money_transfer  =  $slip_name;
+                $receipt->setEvidenceNames($slip_names);
                 $receipt->ref_user_id =  Auth::id();
                 $receipt->save();
                 
@@ -353,7 +381,7 @@ class IncomeExpensesController extends Controller
             }
             if(@$p_file) $p_file->move($p_path, $proof_of_payment);
             if(@$v_file) $v_file->move($v_path, $payment_voucher);
-            if(@$s_file) $s_file->move($s_path, $slip_name);
+            foreach ($slips as [$s_file, $s_name]) $s_file->move("upload/receipt/", $s_name);
             
             DB::commit();
             return 1;
@@ -391,27 +419,24 @@ class IncomeExpensesController extends Controller
             1 => ['amount' => $a1, 'channel' => (int) $request->payment_channel, 'bank' => $request->ref_bank_id, 'slip' => 'evidence_of_money_transfer'],
             2 => ['amount' => round($total - $a1, 2), 'channel' => (int) $request->payment_channel_2, 'bank' => $request->ref_bank_id_2, 'slip' => 'evidence_of_money_transfer_2'],
         ];
-        // ตรวจสลิปทั้ง 2 ใบก่อนเขียนข้อมูล
+        // ตรวจสลิปทั้ง 2 ใบก่อนเขียนข้อมูล (แต่ละใบแนบได้หลายรูป)
+        $rules = []; $msgs = [];
         foreach ($parts as $no => $p) {
-            if (in_array($p['channel'], [2, 3, 4, 5, 6]) && $request->hasFile($p['slip'])) {
-                $request->validate([
-                    $p['slip'] => 'image|mimes:jpeg,png,jpg,gif,webp|max:2048',
-                ], [
-                    $p['slip'].'.image' => "สลิปใบเสร็จที่ $no ต้องเป็นรูปภาพเท่านั้น",
-                    $p['slip'].'.mimes' => "สลิปใบเสร็จที่ $no ต้องเป็นไฟล์ประเภท: jpeg, png, jpg, gif หรือ webp",
-                    $p['slip'].'.max' => "สลิปใบเสร็จที่ $no ต้องมีขนาดไม่เกิน 2MB",
-                ]);
+            if (in_array($p['channel'], [2, 3, 4, 5, 6])) {
+                $this->slipRules($request, $p['slip'], "สลิปใบเสร็จที่ $no", $rules, $msgs);
             }
         }
+        if ($rules) $request->validate($rules, $msgs);
 
         try {
             $moves = [];
             foreach ($parts as $no => $p) {
-                $slip_name = '';
-                if (in_array($p['channel'], [2, 3, 4, 5, 6]) && $request->hasFile($p['slip'])) {
-                    $file = $request->file($p['slip']);
-                    $slip_name = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME).rand().'_'.$no.'.'.$file->getClientOriginalExtension();
-                    $moves[] = [$file, $slip_name];
+                $slip_names = [];
+                if (in_array($p['channel'], [2, 3, 4, 5, 6])) {
+                    foreach ($this->slipNames($this->slipUploads($request, $p['slip']), '_'.$no) as [$file, $name]) {
+                        $moves[] = [$file, $name];
+                        $slip_names[] = $name;
+                    }
                 }
                 $label = $request->label." (แยกชำระ ใบที่ $no/2)";
 
@@ -447,7 +472,7 @@ class IncomeExpensesController extends Controller
                 $receipt->payment_date = $date;
                 $receipt->amount = $p['amount'];
                 $receipt->ref_type_id = 0;
-                $receipt->evidence_of_money_transfer = $slip_name;
+                $receipt->setEvidenceNames($slip_names);
                 $receipt->ref_user_id = Auth::id();
                 $receipt->save();
 
@@ -507,11 +532,8 @@ class IncomeExpensesController extends Controller
             }
         }
         foreach ($parts as $no => $p) {
-            if (in_array($p['channel'], [2, 3, 4, 5, 6]) && $request->hasFile($p['slip'])) {
-                $rules[$p['slip']] = 'image|mimes:jpeg,png,jpg,gif,webp|max:2048';
-                $msgs[$p['slip'].'.image'] = "สลิปใบที่ $no ต้องเป็นรูปภาพเท่านั้น";
-                $msgs[$p['slip'].'.mimes'] = "สลิปใบที่ $no ต้องเป็นไฟล์ประเภท: jpeg, png, jpg, gif หรือ webp";
-                $msgs[$p['slip'].'.max'] = "สลิปใบที่ $no ต้องมีขนาดไม่เกิน 2MB";
+            if (in_array($p['channel'], [2, 3, 4, 5, 6])) {
+                $this->slipRules($request, $p['slip'], "สลิปใบที่ $no", $rules, $msgs);
             }
         }
         if ($rules) $request->validate($rules, $msgs);
@@ -529,11 +551,12 @@ class IncomeExpensesController extends Controller
                 }
             }
             foreach ($parts as $no => $p) {
-                $slip_name = '';
-                if (in_array($p['channel'], [2, 3, 4, 5, 6]) && $request->hasFile($p['slip'])) {
-                    $file = $request->file($p['slip']);
-                    $slip_name = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME).rand().'_'.$no.'.'.$file->getClientOriginalExtension();
-                    $moves[] = [$file, 'upload/receipt/', $slip_name];
+                $slip_names = [];
+                if (in_array($p['channel'], [2, 3, 4, 5, 6])) {
+                    foreach ($this->slipNames($this->slipUploads($request, $p['slip']), '_'.$no) as [$file, $name]) {
+                        $moves[] = [$file, 'upload/receipt/', $name];
+                        $slip_names[] = $name;
+                    }
                 }
                 $label = $request->label." (แยกจ่าย ใบที่ $no/2)";
 
@@ -571,7 +594,7 @@ class IncomeExpensesController extends Controller
                 $receipt->payment_date = $date;
                 $receipt->amount = 0; // เหมือนการเพิ่มรายจ่ายปกติ (ยอดอยู่ที่ income_expenses.amount + payment_list)
                 $receipt->ref_type_id = 0;
-                $receipt->evidence_of_money_transfer = $slip_name;
+                $receipt->setEvidenceNames($slip_names);
                 $receipt->ref_user_id = Auth::id();
                 $receipt->save();
 
@@ -587,6 +610,156 @@ class IncomeExpensesController extends Controller
                 $pay_list->save();
             }
             foreach ($moves as [$file, $path, $name]) $file->move($path, $name);
+
+            DB::commit();
+            return 1;
+        } catch (\Throwable $err) {
+            DB::rollBack();
+            report($err);
+            return response()->json(['message' => 'บันทึกไม่สำเร็จ'], 500);
+        }
+    }
+
+    /**
+     * รายรับที่เพิ่มเองจากปุ่ม "เพิ่มรายรับ" (ใบเสร็จ ref_type_id 0) ที่ยังไม่ยกเลิก ในสาขาที่เลือก — null = แก้ไม่ได้
+     */
+    private function editableIncome($id): ?IncomeExpenses
+    {
+        $ie = IncomeExpenses::with(['receipt.payment_list'])->where('ref_branch_id', session('branch_id'))->find($id);
+        if (!$ie || (int) $ie->type !== 1 || !$ie->receipt) return null;
+        if ((int) $ie->receipt->ref_type_id !== 0 || (string) $ie->receipt->ref_status_id === '0') return null;
+        return $ie;
+    }
+
+    // ข้อมูลรายรับสำหรับเติมฟอร์ม "แก้ไขรายรับ" (ฟอร์มเดียวกับเพิ่มรายรับ)
+    public function edit_income($id)
+    {
+        Perm::authorize(Perm::INCOME_EDIT, 'แก้ไขรายรับ');
+        $ie = $this->editableIncome($id);
+        if (!$ie) {
+            return response()->json(['message' => 'รายการนี้แก้ไขไม่ได้ (แก้ได้เฉพาะรายรับที่เพิ่มเอง และยังไม่ยกเลิก)'], 422);
+        }
+        $r = $ie->receipt;
+        return response()->json([
+            'id' => $ie->id,
+            'receipt_number' => $r->receipt_number,
+            'label' => $ie->label,
+            'time' => $ie->time ? substr($ie->time, 0, 5) : date('H:i'),
+            'date' => $ie->date ? date('d/m/Y', strtotime($ie->date)) : date('d/m/Y'),
+            'ref_category_id' => $ie->ref_category_id,
+            'ref_room_id' => (int) $ie->ref_room_id,
+            'name' => $ie->name,
+            'address' => $ie->address,
+            'id_card_number' => $ie->id_card_number,
+            'branch' => $ie->branch,
+            'phone' => $ie->phone,
+            'remark' => $ie->remark,
+            'payment_channel' => (int) ($r->payment_channel ?: $ie->payment_channel ?: 1),
+            'ref_bank_id' => $r->ref_bank_id,
+            'items' => $r->payment_list->where('document_type', 2)->values()->map(fn ($p) => [
+                'title' => $p->title, 'price' => (float) $p->price, 'discount' => (int) $p->discount,
+            ]),
+            'slips' => collect($r->evidence_list)->map(fn ($n) => ['name' => $n, 'url' => asset('upload/receipt/'.$n)])->values(),
+        ]);
+    }
+
+    // บันทึกการแก้ไขรายรับที่เพิ่มเอง: ข้อมูลรายรับ + รายการในใบเสร็จ + ช่องทาง/บัญชี/สลิป (เลขใบเสร็จเดิม)
+    public function update_income(Request $request, $id)
+    {
+        Perm::authorize(Perm::INCOME_EDIT, 'แก้ไขรายรับ');
+        $ie = $this->editableIncome($id);
+        if (!$ie) {
+            return response()->json(['errors' => ['id' => ['รายการนี้แก้ไขไม่ได้ (แก้ได้เฉพาะรายรับที่เพิ่มเอง และยังไม่ยกเลิก)']]], 422);
+        }
+        $request->validate([
+            'label' => 'required|string|max:500',
+            'date' => 'required|date_format:d/m/Y',
+            'payment_channel' => 'required|in:1,2,3,4,5,6',
+            'payment_sd_list.title' => 'required|array|min:1',
+            'payment_sd_list.title.*' => 'required|string|max:500',
+            'payment_sd_list.price.*' => 'required|numeric|min:0',
+        ], [
+            'label.required' => 'กรุณากรอกรายละเอียด',
+            'date.*' => 'วันที่ไม่ถูกต้อง',
+            'payment_channel.*' => 'กรุณาเลือกช่องทางการชำระเงิน',
+            'payment_sd_list.title.required' => 'กรุณาเพิ่มรายการชำระเงินอย่างน้อย 1 รายการ',
+            'payment_sd_list.title.*.required' => 'กรุณากรอกหัวข้อรายการให้ครบ',
+            'payment_sd_list.price.*.required' => 'กรุณากรอกจำนวนเงินให้ครบ',
+            'payment_sd_list.price.*.numeric' => 'จำนวนเงินต้องเป็นตัวเลข',
+            'payment_sd_list.price.*.min' => 'จำนวนเงินต้องไม่ติดลบ',
+        ]);
+        $list = $request->payment_sd_list;
+        $total = 0;
+        foreach ($list['title'] as $k => $t) {
+            $p = (float) ($list['price'][$k] ?? 0);
+            $total += ((int) ($list['discount'][$k] ?? 0) === 1) ? -$p : $p;
+        }
+        if (round($total, 2) < 0) {
+            return response()->json(['errors' => ['total' => ['ยอดรวมติดลบ (ส่วนลดมากกว่ารายการ)']]], 422);
+        }
+
+        $cat = (string) $request->ref_category_id;
+        if (str_starts_with($cat, 'new:')) {
+            $name = trim(mb_substr($cat, 4));
+            if ($name === '' || mb_strlen($name) > 225) {
+                return response()->json(['errors' => ['ref_category_id' => ['ชื่อหมวดหมู่ไม่ถูกต้อง']]], 422);
+            }
+            $request->merge(['ref_category_id' => Category::findOrCreateByName($name, 1)]);
+        }
+
+        // สลิป: รูปเดิมที่เลือกเก็บไว้ (keep_slips[]) + รูปใหม่ ; เงินสด = ไม่มีสลิป
+        $channel = (int) $request->payment_channel;
+        $needs_slip = in_array($channel, [2, 3, 4, 5, 6], true);
+        $rules = []; $msgs = [];
+        if ($needs_slip) $this->slipRules($request, 'evidence_of_money_transfer', 'สลิป', $rules, $msgs);
+        if ($rules) $request->validate($rules, $msgs);
+        $receipt = $ie->receipt;
+        $old = $receipt->evidence_list;
+        $keep = $needs_slip ? array_values(array_intersect($old, (array) $request->input('keep_slips', []))) : [];
+        $slips = $needs_slip ? $this->slipNames($this->slipUploads($request, 'evidence_of_money_transfer')) : [];
+        $names = array_merge($keep, array_column($slips, 1));
+        if (count($names) > self::MAX_SLIPS) {
+            return response()->json(['errors' => ['slip' => ['สลิปรวมได้ไม่เกิน '.self::MAX_SLIPS.' รูป']]], 422);
+        }
+
+        try {
+            $date = Carbon::createFromFormat('d/m/Y', $request->date)->format('Y-m-d');
+            $ie->label = $request->label;
+            $ie->time = $request->time ?: $ie->time;
+            $ie->date = $date;
+            $ie->ref_category_id = $request->ref_category_id ?: $ie->ref_category_id;
+            $ie->ref_room_id = $request->ref_room_id ?? 0;
+            $ie->name = $request->name;
+            $ie->address = $request->address;
+            $ie->id_card_number = $request->id_card_number;
+            $ie->branch = $request->branch;
+            $ie->phone = $request->phone;
+            $ie->remark = $request->remark;
+            $ie->payment_channel = $channel;
+            $ie->save();
+
+            $receipt->ref_room_id = $request->ref_room_id ?? 0;
+            $receipt->payment_channel = $channel;
+            $receipt->ref_bank_id = $channel === 2 ? ($request->ref_bank_id ?? 0) : 0;
+            $receipt->payment_date = $date;
+            if ((float) $receipt->amount != 0) {
+                $receipt->amount = round($total, 2); // แถวแยกชำระเก็บยอดไว้ที่ใบเสร็จด้วย
+            }
+            $receipt->setEvidenceNames($names);
+            $receipt->save();
+
+            // รายการในใบเสร็จ: แทนที่ทั้งชุด
+            PaymentList::where('ref_payment_id', $receipt->id)->where('document_type', 2)->delete();
+            foreach ($list['title'] as $k => $title) {
+                $pay_list = new PaymentList;
+                $pay_list->title = $title;
+                $pay_list->price = $list['price'][$k] ?? 0;
+                $pay_list->ref_payment_id = $receipt->id;
+                $pay_list->document_type = 2;
+                $pay_list->discount = (int) ($list['discount'][$k] ?? 0) === 1 ? 1 : 0;
+                $pay_list->save();
+            }
+            foreach ($slips as [$s_file, $s_name]) $s_file->move('upload/receipt/', $s_name);
 
             DB::commit();
             return 1;
@@ -620,6 +793,17 @@ class IncomeExpensesController extends Controller
     // ยกเลิกใบเสร็จของรายการรายรับ-รายจ่าย
     // เขียนแยกจาก BillController::cancel_receipt เพราะตัวนั้นวิ่งไปหา RentBill (ใบเสร็จหน้านี้ ref_rent_bill_id = 0)
     // และมันลบแถว IncomeExpenses ทิ้ง ซึ่งหน้านี้ต้องการให้แถวยังอยู่แล้วขึ้นว่ายกเลิกแล้ว
+    // ยกเลิกจากการ์ดใบเสร็จในหน้าต่างแบบบิลค่าเช่า (ส่งเลข receipt) → หารายการรายรับของใบเสร็จนั้น แล้วยกเลิกแบบเดียวกับปุ่มยกเลิกปกติ
+    //   (ไม่ใช้ bill/delete-receipt เพราะลบใบเสร็จ + รายการรายรับทิ้ง)
+    public function cancel_bill_receipt(Request $request, $receipt_id)
+    {
+        $ie = IncomeExpenses::where('ref_branch_id', session('branch_id'))->where('ref_receipt_id', $receipt_id)->first();
+        if (!$ie) {
+            return response()->json(['message' => 'ไม่พบรายการรายรับของใบเสร็จนี้'], 404);
+        }
+        return $this->cancel_receipt($request, $ie->id);
+    }
+
     public function cancel_receipt(Request $request, $id)
     {
         $ie_perm = IncomeExpenses::find($id);
@@ -639,11 +823,22 @@ class IncomeExpensesController extends Controller
             if(\App\Support\Perm::isUncancellableReceipt($receipt)){
                 return response()->json(['message' => \App\Support\Perm::uncancellableMessage($receipt)], 422);
             }
+            // สิทธิ์ยกเลิกการชำระเงินตามประเภทใบเสร็จ (ค่าเช่า / ย้ายออก / ...) — เหมือนปุ่มยกเลิกในเมนูบิล
+            if(\App\Support\Perm::deniedReceipt($receipt, 'cancel')){
+                return response()->json(['message' => \App\Support\Perm::message('ยกเลิกการชำระเงินของใบเสร็จประเภทนี้')], 403);
+            }
 
             $receipt->ref_status_id = 0; // 0 = ยกเลิก (ใช้ค่าเดียวกับ BillController::cancel_receipt)
             $receipt->ref_user_cancel_id = Auth::id();
             $receipt->cancel_remark = $request->remark;
             $receipt->save();
+
+            // ใบเสร็จค่าเช่า: บิลกลับเป็น "ค้างชำระ" (7) เหมือนยกเลิกจากเมนูบิล (BillController::cancel_receipt)
+            //   เดิมไม่ได้ทำ → บิลค้างสถานะ "ชำระแล้ว" ทั้งที่ใบเสร็จถูกยกเลิก (เช่น INV202612000026)
+            //   ใบเสร็จค่าจองรายเดือน (3) ก็เช่นกัน → บิลค่าจองกลับเป็นค้างชำระ ชำระใหม่ได้
+            if (in_array((int) $receipt->ref_type_id, [1, 3], true) && $receipt->ref_rent_bill_id) {
+                \App\Models\RentBill::where('id', $receipt->ref_rent_bill_id)->where('ref_status_id', 5)->update(['ref_status_id' => 7]);
+            }
 
             DB::commit();
             return true;
@@ -857,6 +1052,12 @@ class IncomeExpensesController extends Controller
             'type.in'       => 'ประเภทไม่ถูกต้อง',
         ]);
 
+        // หมวดหมู่รายรับ = สิทธิ์แก้ไขรายรับ (54) / รายจ่าย = สิทธิ์แก้ไขรายจ่าย (56) — แก้หมวดเดิมต้องมีสิทธิ์ของประเภทเดิมด้วย
+        $old_cat = $request->id ? Category::find($request->id) : null;
+        foreach (array_unique(array_filter([(int) $request->type, $old_cat ? (int) $old_cat->type : null])) as $t) {
+            Perm::authorize($t === 2 ? Perm::EXPENSE_EDIT : Perm::INCOME_EDIT, 'จัดการหมวดหมู่'.($t === 2 ? 'รายจ่าย' : 'รายรับ'));
+        }
+
         $name = trim($request->name);
         $duplicate = Category::where('name', $name)
                         ->when($request->id, fn ($q) => $q->where('id', '!=', $request->id))
@@ -888,6 +1089,7 @@ class IncomeExpensesController extends Controller
         if (!$category) {
             return response()->json(['message' => 'ไม่พบหมวดหมู่'], 404);
         }
+        Perm::authorize((int) $category->type === 2 ? Perm::EXPENSE_EDIT : Perm::INCOME_EDIT, 'ลบหมวดหมู่'.((int) $category->type === 2 ? 'รายจ่าย' : 'รายรับ'));
         if (Category::isSystem($category)) {
             return response()->json(['message' => 'หมวดหมู่นี้เป็นหมวดของระบบ ลบไม่ได้ (แก้ไขชื่อได้)'], 422);
         }
@@ -909,8 +1111,11 @@ class IncomeExpensesController extends Controller
     public function show($id)
     {
         $data['page_url'] = 'income-expenses';
-        $data['income_expenses'] = IncomeExpenses::find($id);
-        // return $data['income_expenses'];
+        // เฉพาะสาขาปัจจุบัน + สิทธิ์ดูข้อมูลรายรับ (53) / รายจ่าย (55) ตามประเภทรายการ
+        $ie = IncomeExpenses::with(['receipt.payment_list', 'receipt.invoice.payment_list', 'receipt.user', 'receipt.user_cancel', 'receipt.bank', 'room', 'user', 'category'])
+            ->where('ref_branch_id', session('branch_id'))->findOrFail($id);
+        Perm::authorize((int) $ie->type === 2 ? Perm::EXPENSE_VIEW : Perm::INCOME_VIEW, 'ดูรายละเอียดรายการ');
+        $data['income_expenses'] = $ie;
         return view('income-expenses/view-expenses', $data);
     }
     public function summary_IE(Request $request)

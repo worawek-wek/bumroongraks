@@ -51,8 +51,8 @@
             //     continue;
             // }
             
-            $receipt = \App\Models\Receipt::where('ref_room_id', $item->ref_room_id)->where('ref_type_id', 3)->orderBy('id','DESC')->first();
-            if($receipt->ref_status_id != 5){
+            $receipt = \App\Models\Receipt::where('ref_room_id', $item->ref_room_id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderBy('id','DESC')->first();
+            if(!$receipt || $receipt->ref_status_id != 5){ // ไม่มีใบเสร็จค่าจองที่ใช้ได้ = ข้าม
                continue; 
             }
             $contract = \App\Models\Renter::leftJoin('contracts', 'renters.id', '=', 'contracts.ref_renter_id')

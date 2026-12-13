@@ -9,6 +9,24 @@
     $remark = trim((string) $ie->remark);
     $receipt_remark = trim((string) optional($receipt)->remark);
     $accent = $is_cancelled ? '#6b7280' : ($is_income ? '#16a34a' : '#dc2626');
+
+    // ใบเสร็จที่มาจากเมนูอื่น (ค่าเช่า / ประกัน / จอง / ย้ายออก ฯลฯ) → แสดงแบบเดียวกับเมนูบิลค่าเช่า:
+    //   ใบแจ้งหนี้ (bill.partials.invoice-detail-items) + ใบเสร็จ (partials.receipt-detail)
+    // ใบเสร็จที่เพิ่มจากหน้ารายรับ-รายจ่ายเอง (ref_type_id = 0) → แสดงแบบเดิม
+    $rc_type_titles = [
+        1 => 'ใบเสร็จค่าเช่า', 2 => 'ใบเสร็จเงินประกัน', 3 => 'ใบเสร็จค่าจอง', 4 => 'ใบเสร็จย้ายออก',
+        5 => 'ใบเสร็จหนี้สูญ', 6 => 'ใบเสร็จคืนเงินประกัน', 7 => 'ใบสรุปย้ายออก', 8 => 'ใบเสร็จค่าเช่าล่วงหน้า',
+    ];
+    $rc_type = $receipt ? (int) $receipt->ref_type_id : 0;
+    $is_system = $receipt && isset($rc_type_titles[$rc_type]);
+    $sys_invoice = $is_system ? $receipt->invoice : null;
+    $sys_room = optional(optional($sys_invoice)->room_for_rent)->room ?? optional($receipt)->room;
+
+    // ปุ่มจัดการ (ย้ายมาจากช่อง "จัดการ" ในตาราง)
+    $edit_perm = (int) $ie->type === 2 ? \App\Support\Perm::EXPENSE_EDIT : \App\Support\Perm::INCOME_EDIT; // 54 / 56
+    $can_cancel = $receipt && !$is_cancelled && \App\Support\Perm::allowed($edit_perm) && !\App\Support\Perm::deniedReceipt($receipt, 'cancel');
+    $can_edit_income = $receipt && $is_income && $rc_type === 0 && !$is_cancelled && \App\Support\Perm::allowed(\App\Support\Perm::INCOME_EDIT);
+    $can_edit_move_out =$receipt && $rc_type === 4 && \App\Support\Perm::allowed(\App\Support\Perm::MOVE_OUT_EDIT) && !\App\Models\IncomeExpenses::moveOutEditBlocker($ie);
 @endphp
 <style>
     .ie-view { --ie-accent: {{ $accent }}; }
@@ -32,6 +50,17 @@
     .ie-cancel-badge { font-size: 1.35rem; font-weight: 700; padding: .45rem 1.1rem; border-radius: 10px; margin-right: 2.5rem; }
 </style>
 
+@if ($rc_type === 1 && $sys_invoice && optional($sys_invoice->room_for_rent)->room)
+{{-- ใบเสร็จค่าเช่าห้อง: แสดงเหมือนหน้าต่างบิลค่าเช่าเป๊ะ ๆ (partial เดียวกัน — ไม่รวมฟอร์มชำระเงิน)
+     ปุ่มพิมพ์/ยกเลิกใช้ endpoint เดียวกับเมนูบิล (ฟังก์ชัน ie* ใน income-expenses/index) --}}
+@include('bill.partials.payment-head', [
+    'invoice' => $sys_invoice->loadMissing(['receipt.payment_list', 'receipt.user', 'receipt.user_cancel', 'receipt.bank', 'cancel_receipt.payment_list', 'cancel_receipt.user', 'cancel_receipt.user_cancel', 'room_for_rent.room.floor.building']),
+    'jsPrintInvoice' => 'iePrintInvoice',
+    'jsPrintReceipt' => 'iePrintBillReceipt',
+    'jsCancelReceipt' => 'ieCancelBillReceipt',
+    'jsCancelInvoice' => 'ieCancelInvoice',
+])
+@else
 <div class="modal-header rounded-0">
     <span class="modal-title">
         <span class="h5" style="color: white;">
@@ -54,6 +83,7 @@
             <div class="flex-grow-1" style="min-width: 180px;">
                 <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
                     <span class="badge {{ $is_income ? 'bg-label-success' : 'bg-label-danger' }}">{{ $is_income ? 'รายรับ' : 'รายจ่าย' }}</span>
+                    @if ($is_system)<span class="badge bg-label-primary">{{ $rc_type_titles[$rc_type] }}</span>@endif
                 </div>
                 <div class="h5 mb-0 text-black">{{ $ie->label ?: '-' }}</div>
                 @if ($receipt && $receipt->receipt_number)
@@ -112,6 +142,29 @@
         </div>
     </div>
 
+    @if ($is_system)
+        {{-- แบบเดียวกับเมนูบิลค่าเช่า: ใบแจ้งหนี้ (พับไว้) → ใบเสร็จ --}}
+        @if ($sys_invoice)
+            <x-receipt-card title="ใบแจ้งหนี้" :number="$sys_invoice->invoice_number" :amount="$sys_invoice->total_amount" :open="false" note="ใบแจ้งหนี้ของใบเสร็จนี้">
+                @include('bill.partials.invoice-detail-items', ['invoice' => $sys_invoice, 'withInputs' => false, 'showStatus' => true])
+            </x-receipt-card>
+        @endif
+        <x-receipt-card :receipt="$receipt" :title="$rc_type_titles[$rc_type]" :color="$is_cancelled ? 'danger' : 'success'">
+            @include('partials.receipt-detail', ['receipt' => $receipt, 'room' => $sys_room])
+        </x-receipt-card>
+        {{-- ใบเสร็จค่าจองรายเดือนที่ยกเลิกแล้ว: บิลค่าจองยังค้าง → ชำระค่าจองใหม่ได้ที่นี่เลย ; ชำระใหม่แล้ว → บอกเลขใบเสร็จใบใหม่ --}}
+        @if ($rc_type === 3 && $is_cancelled && $sys_invoice)
+            @php
+                $ie_booking_occ = \App\Models\Occupancy::find($sys_invoice->ref_occupancy_id ?: $receipt->ref_occupancy_id);
+                $ie_new_rb = \App\Models\Receipt::where('ref_rent_bill_id', $sys_invoice->id)->where('ref_type_id', 3)->where('ref_status_id', '!=', 0)->orderByDesc('id')->first();
+            @endphp
+            @if ($ie_new_rb)
+                <div class="alert alert-success mt-3 mb-0"><i class="ti ti-circle-check me-1"></i>ชำระค่าจองใหม่แล้ว — ใบเสร็จเลขที่ <b>{{ $ie_new_rb->receipt_number }}</b></div>
+            @elseif ($ie_booking_occ && \App\Support\Perm::allowed([\App\Support\Perm::MONTH_BOOK_PAY]))
+                @include('room.partials.occupancy-balance-pay', ['occupancy' => $ie_booking_occ, 'obp_types' => [3], 'obp_prefix' => 'ie'])
+            @endif
+        @endif
+    @else
     {{-- หมายเหตุ --}}
     <div class="ie-note mb-3">
         <div class="ie-section-title"><i class="ti ti-notes"></i> หมายเหตุ</div>
@@ -192,4 +245,30 @@
     @endif
     {{-- สลิป โอนเงิน / บัตรเครดิต (เก็บที่ใบเสร็จของรายการ) --}}
     @include('partials.receipt-evidence', ['receipt' => $receipt])
+    @endif
+
+    {{-- ปุ่มจัดการ (เดิมอยู่ช่อง "จัดการ" ในตาราง) --}}
+    @if ($receipt)
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-4 pt-3 border-top" id="ie_view_actions">
+            <button type="button" class="btn btn-label-primary waves-effect" id="ie_btn_print" onclick="printPdfReceipt({{ $ie->id }})">
+                <i class="ti ti-printer me-1"></i>พิมพ์ใบเสร็จ
+            </button>
+            @if ($can_edit_move_out) {{-- ใบเสร็จย้ายออก: แก้ไขรายการได้เลย ไม่ต้องยกเลิก + ชำระใหม่ (สิทธิ์แก้ไขบิลย้ายออก 32) --}}
+                <button type="button" class="btn btn-warning waves-effect" id="ie_btn_edit" onclick="editMoveOutReceipt({{ $ie->id }})">
+                    <i class="ti ti-pencil me-1"></i>แก้ไขใบเสร็จ
+                </button>
+            @endif
+            @if ($can_edit_income) {{-- รายรับที่เพิ่มเองจากปุ่ม "เพิ่มรายรับ": แก้ไขรายการ/ข้อมูลได้ (เลขใบเสร็จเดิม) --}}
+                <button type="button" class="btn btn-warning waves-effect" id="ie_btn_edit_income" onclick="editIncome({{ $ie->id }})">
+                    <i class="ti ti-pencil me-1"></i>แก้ไขรายการ
+                </button>
+            @endif
+            @if ($can_cancel) {{-- สิทธิ์แก้ไขรายรับ 54 / รายจ่าย 56 + สิทธิ์ยกเลิกตามประเภทใบเสร็จ --}}
+                <button type="button" class="btn btn-danger waves-effect ms-auto" id="ie_btn_cancel" onclick="cancelReceipt({{ $ie->id }})">
+                    <i class="ti ti-x me-1"></i>ยกเลิกใบเสร็จ
+                </button>
+            @endif
+        </div>
+    @endif
 </div>
+@endif

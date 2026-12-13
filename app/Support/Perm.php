@@ -216,7 +216,12 @@ class Perm
             return false;
         }
         $type = (int) $receipt->ref_type_id;
-        return $type === 3 || (in_array($type, [4, 6, 7], true) && self::isMovedOutReceipt($receipt));
+        // ใบเสร็จค่าจอง: รายเดือน (booking_type 2) ยกเลิกได้ทุกกรณี แม้เข้าพักแล้ว → ยอดมัดจำกลับเป็นค้างชำระ ชำระใหม่ได้
+        //               รายวัน ยังล็อกไว้ (ใช้ "ยกเลิกการจอง" ที่หน้าห้อง)
+        if ($type === 3) {
+            return self::receiptBookingType($receipt) !== 2;
+        }
+        return in_array($type, [4, 6, 7], true) && self::isMovedOutReceipt($receipt);
     }
 
     // ใบเสร็จนี้อยู่ในสัญญาที่ "ย้ายออกเสร็จแล้ว" หรือไม่ (มีใบเสร็จสรุปย้ายออก type 7 ที่ไม่ถูกยกเลิก หรือ occupancy สถานะ 4)
@@ -234,7 +239,7 @@ class Perm
         return $occ && (int) optional(\App\Models\Occupancy::find($occ))->status === 4;
     }
 
-    const UNCANCELLABLE_MESSAGE = 'ใบเสร็จค่าจองยกเลิกไม่ได้ หากต้องการยกเลิก ให้ใช้ "ยกเลิกการจอง" ที่หน้าห้องแทน';
+    const UNCANCELLABLE_MESSAGE = 'ใบเสร็จค่าจองรายวันยกเลิกไม่ได้ หากต้องการยกเลิก ให้ใช้ "ยกเลิกการจอง" ที่หน้าห้องแทน';
     const MOVED_OUT_UNCANCELLABLE_MESSAGE = 'ห้องนี้ย้ายออกเสร็จแล้ว ใบเสร็จย้ายออก / คืนเงินประกัน ยกเลิกไม่ได้ (ใบเสร็จย้ายออกให้ใช้ "แก้ไข" ที่หน้ารายรับ-รายจ่ายแทน)';
 
     public static function uncancellableMessage(Receipt $receipt): string

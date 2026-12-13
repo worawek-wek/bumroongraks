@@ -82,6 +82,7 @@
             <div class="col-sm-2">
                 <label class="form-label">คำนำหน้า</label>
                 <select name="prefix" class="form-select">
+                    <option value="" @selected(blank(@$r->prefix))>ไม่ระบุ</option>
                     <option value="บริษัท" @selected(@$r->prefix == 'บริษัท')>บริษัท</option>
                     <option value="นาย" @selected(@$r->prefix == 'นาย')>นาย</option>
                     <option value="นางสาว" @selected(@$r->prefix == 'นางสาว')>นางสาว</option>
@@ -324,6 +325,8 @@
     <div class="p-3 px-5">
         @include('room/receipt-paid-list', ['receipts' => @$receipt_reserve ?? collect(), 'empty_text' => 'ยังไม่มีใบเสร็จค่าจอง'])
     </div>
+    {{-- ค่าจองรายเดือนที่ใบเสร็จถูกยกเลิก → ชำระค่าจองใหม่ --}}
+    @include('room.partials.occupancy-balance-pay', ['occupancy' => $occupancy, 'obp_types' => [3]])
 </div>
 
 {{-- ============ ส่วนที่ 3: เช็คอิน / ยกเลิกการจอง ============ --}}
