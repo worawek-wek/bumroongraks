@@ -50,7 +50,7 @@ class MonthlyBookingCancelTest extends DuskTestCase
             $browser->visit('/room/reserve/'.$room->id)->waitFor("#start_stay_date{$room->id}", 20)->pause(800);
             $browser->script(<<<JS
                 $('#reserve_one_room [name=name]').val('{$guest}');
-                $('#reserve_one_room [name=phone]').val('0811111111');
+                $('#reserve_one_room [name=phone]').val('+86 13812345678'); // เบอร์จีน 13 หลัก (ไม่จำกัด 10 หลักแล้ว)
                 $('#reserve_one_room [name=id_card_number]').val('{$idCard}');
                 $('#deposit').val('1000').trigger('input');
                 $('#start_stay_date{$room->id}').datepicker('update', '{$today}').trigger('change');
@@ -64,6 +64,7 @@ class MonthlyBookingCancelTest extends DuskTestCase
             $occ = DB::table('occupancys as o')->join('room_for_rents as rfr', 'rfr.ref_occupancy_id', '=', 'o.id')
                 ->where('rfr.ref_room_id', $room->id)->orderByDesc('o.id')->first(['o.*']);
             $this->assertEquals(2, $occ->booking_type);
+            $this->assertSame('+86 13812345678', DB::table('renters')->join('room_for_rents', 'room_for_rents.ref_renter_id', '=', 'renters.id')->where('room_for_rents.ref_occupancy_id', $occ->id)->value('renters.phone'), 'เบอร์ต่างประเทศต้องบันทึกครบ');
             $bill = DB::table('rent_bills')->where('ref_occupancy_id', $occ->id)->where('ref_type_id', 3)->first();
             $rb1 = $this->activeRb($occ->id);
             $this->assertNotNull($rb1);

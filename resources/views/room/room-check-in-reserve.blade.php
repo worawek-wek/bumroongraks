@@ -99,8 +99,8 @@
             </div>
             <div class="w-100 m-0 p-0"></div> {{-- ขึ้นบรรทัดใหม่หลังแถวชื่อ --}}
             <div class="col-sm-3">
-                <label class="form-label">เบอร์โทรศัพท์</label><span class="text-danger">*</span>
-                <input type="text" name="phone" class="form-control" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ @$r->phone }}" required>
+                <label class="form-label">เบอร์โทรศัพท์</label>
+                <input type="text" name="phone" class="form-control" placeholder="เบอร์โทรศัพท์ (ไม่บังคับ)" maxlength="30" inputmode="tel" value="{{ @$r->phone }}" >
             </div>
             <div class="col-sm-4">
                 <label class="form-label">หมายเลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>

@@ -300,8 +300,8 @@
                                                         </div>
                                                         <div class="w-100 m-0 p-0"></div> {{-- ขึ้นบรรทัดใหม่หลังแถวชื่อ --}}
                                                         <div class="col-sm-3">
-                                                            <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์</label><span class="text-danger">*</span>
-                                                            <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ @$t_phone }}" oninput="this.value=this.value.slice(0,10);" required />
+                                                            <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์</label>
+                                                            <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ไม่บังคับ)" maxlength="30" inputmode="tel" value="{{ @$t_phone }}" />
                                                         </div>
                                                         <div class="col-sm-4">
                                                             <label for="exampleFormControlInput4" class="form-label">เลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>

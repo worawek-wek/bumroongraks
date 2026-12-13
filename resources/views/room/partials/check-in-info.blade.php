@@ -80,7 +80,7 @@
             <div class="col-sm-3">
                 {{-- จองรายวันไม่บังคับเบอร์โทร (เว้นว่าง = คงค่าเดิม เพราะ update_reserve ใช้ filled) --}}
                 <label class="form-label">เบอร์โทรศัพท์</label>
-                <input type="text" name="phone" class="form-control" value="{{ optional($ci_renter)->phone }}" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" oninput="this.value=this.value.slice(0,10);">
+                <input type="text" name="phone" class="form-control" value="{{ optional($ci_renter)->phone }}" placeholder="เบอร์โทรศัพท์ (ไม่บังคับ)" maxlength="30" inputmode="tel">
             </div>
             <div class="col-sm-4">
                 {{-- จองรายวันไม่บังคับเลขบัตร (เว้นว่าง = คงค่าเดิม เพราะ update_reserve ใช้ filled) --}}

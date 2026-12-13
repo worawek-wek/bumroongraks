@@ -267,8 +267,8 @@
                                             @endif
                                             
                                             <div class="col-sm-3">
-                                                <label for="exampleFormControlInput3" class="form-label">เบอร์โทรผู้เข้าพัก<span class="text-danger">*</span></label>
-                                                <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" oninput="this.value=this.value.slice(0,10);" value="{{ @$contract->phone }}" pattern="^\d{9,10}$" required />
+                                                <label for="exampleFormControlInput3" class="form-label">เบอร์โทรผู้เข้าพัก</label>
+                                                <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ไม่บังคับ)" maxlength="30" inputmode="tel" value="{{ @$contract->phone }}" />
                                             </div>
                                             <div class="col-sm-4">
                                                 <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน/Passport ผู้เข้าพัก<span class="text-danger">*</span></label>

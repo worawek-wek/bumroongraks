@@ -318,7 +318,7 @@
                                                         </div>
                                                         <div class="col-sm-3">
                                                             <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์</label>
-                                                            <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ @$t_phone }}" oninput="this.value=this.value.slice(0,10);" />
+                                                            <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ไม่บังคับ)" maxlength="30" inputmode="tel" value="{{ @$t_phone }}" />
                                                         </div>
                                                         <div class="col-sm-5">
                                                             <label for="id_card_image" class="form-label">รูปบัตรประชาชน/หลักฐานผู้จอง</label>

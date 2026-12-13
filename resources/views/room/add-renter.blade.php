@@ -84,8 +84,8 @@
         </div>
         <div class="col-sm-6"></div>
         <div class="col-sm-6">
-            <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)</label><span class="text-danger">*</span>
-            <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ตัวอย่าง. 0815578945)" value="{{ @$renter_edit->renter->phone }}" required/>
+            <label for="exampleFormControlInput3" class="form-label">เบอร์โทรศัพท์</label>
+            <input type="text" name="phone" class="form-control" id="exampleFormControlInput3" placeholder="เบอร์โทรศัพท์ (ไม่บังคับ)" maxlength="30" inputmode="tel" value="{{ @$renter_edit->renter->phone }}" />
         </div>
         <div class="col-sm-6">
             <label for="exampleFormControlInput4" class="form-label">หมายเลขบัตรประชาชน/Passport</label><span class="text-danger">*</span>
