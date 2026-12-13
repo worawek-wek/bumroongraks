@@ -222,8 +222,16 @@
 
 <body>
     @php
-        // แยกสำเนาไป A4 แผ่นใหม่ เมื่อมีรายการมากกว่า 6 รายการ
-        $separate_copy_page = $invoice->payment_list->count() > 8;
+        // สาขาจด VAT แล้ว + บิลค่าเช่า -> ตารางแบบแยก V/N + VAT (pdf/partials/vat-items) และสรุปยอด NON-VAT / VAT Items / VAT
+        $vat_on = $invoice->showsVat($setting_bill);
+        $vat_tax = $vat_on ? $invoice->taxAmounts(true) : null;
+        $vat_titles = [];
+        foreach ($invoice->payment_list as $vt_pl) {
+            $vat_titles[$vt_pl->id] = $vt_pl->title.((strpos($vt_pl->title, 'Water rate') !== false && strpos($vt_pl->title, 'ยูนิต') === false)
+                ? number_format($vt_pl->unit).' - '.($invoice->previous_water_unit ?? 0).' = '.($vt_pl->unit - ($invoice->previous_water_unit ?? 0)).' ยูนิต)' : '');
+        }
+        // แยกสำเนาไป A4 แผ่นใหม่ เมื่อรายการเยอะ (แบบมี VAT มีแถวสรุปเพิ่ม 3 แถว)
+        $separate_copy_page = $invoice->payment_list->count() > ($vat_on ? 5 : 8);
 
         // หัวบิลย่อย (วงเล็บตัวเล็ก) ใต้คำว่า "ใบแจ้งหนี้" — ข้อความชุดเดียวกับใบเสร็จ (pdf/receipt) แก้ให้แก้คู่กัน
         //   ref_type_id: 2 = ค่าประกันห้อง, 3 = ค่าจอง
@@ -298,6 +306,9 @@
             </table>
 
             <div class="full-width">
+                @if ($vat_on)
+                    @include('pdf.partials.vat-items', ['vat_lists' => $invoice->payment_list, 'vat_tax' => $vat_tax, 'vat_titles' => $vat_titles, 'vat_summary' => true])
+                @else
                 <table class="table">
                     <tr>
                         <th width="1px">ลำดับ(#)</th>
@@ -333,6 +344,7 @@
                         </tr>
                     @endforeach
                 </table>
+                @endif
             </div>
 
             <table class="total-table">
@@ -345,7 +357,7 @@
                         (Total amount)
                     </td>
                     <td style="font-size: large;">
-                        {{ number_format($invoice->total_amount) }} บาท
+                        {{ $vat_on ? number_format($vat_tax['total'], 2) : number_format($invoice->total_amount) }} บาท
                     </td>
                 </tr>
             </table>
@@ -436,6 +448,9 @@
             </table>
 
             <div class="full-width">
+                @if ($vat_on)
+                    @include('pdf.partials.vat-items', ['vat_lists' => $invoice->payment_list, 'vat_tax' => $vat_tax, 'vat_titles' => $vat_titles, 'vat_summary' => true])
+                @else
                 <table class="table">
                     <tr>
                         <th width="1px">ลำดับ(#)</th>
@@ -471,6 +486,7 @@
                         </tr>
                     @endforeach
                 </table>
+                @endif
             </div>
 
             <table class="total-table">
@@ -483,7 +499,7 @@
                         (Total amount)
                     </td>
                     <td style="font-size: large;">
-                        {{ number_format($invoice->total_amount) }} บาท
+                        {{ $vat_on ? number_format($vat_tax['total'], 2) : number_format($invoice->total_amount) }} บาท
                     </td>
                 </tr>
             </table>

@@ -25,7 +25,15 @@ class MenuSmokeTest extends DuskTestCase
                 ->filter(fn ($u) => str_starts_with($u, $base.'/'))
                 ->map(fn ($u) => strtok($u, '#'))
                 ->reject(fn ($u) => preg_match('#/(logout|branch/add|pdf/|.*excel|.*export)#', $u))
+                // เว็บจริง: กันลิงก์ที่ชื่อสื่อว่าทำงานเปลี่ยนข้อมูล (แม้เป็น GET) ไว้ก่อน
+                ->when(static::isRemote(), fn ($c) => $c->reject(fn ($u) => preg_match('#(delete|destroy|cancel|import|generate|create|reset|remove|clear|send|approve|confirm)#i', $u)))
                 ->unique()->values();
+
+            if (getenv('E2E_REMOTE_LIST')) { // โหมดดูรายการลิงก์ก่อน (ยังไม่เปิดหน้าใด)
+                fwrite(STDERR, "\n[MenuSmoke] ลิงก์ที่จะเปิด ({$links->count()}):\n".$links->implode("\n")."\n");
+                $this->assertTrue(true);
+                return;
+            }
 
             $this->assertGreaterThan(20, $links->count(), 'อ่านลิงก์เมนูได้น้อยผิดปกติ: '.$links->implode(', '));
 

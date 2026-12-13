@@ -99,12 +99,26 @@
                                 <div class="card mb-3">
                                     <div class="card-header">
                                         <div class="row g-3 justify-content-between">
-                                            <div class="col-sm-12">
+                                            <div class="col">
                                                 <h4 class="mb-0">
                                                     <i class="tf-icons ti ti-sitemap text-main ti-xl" style="margin-right: 10px;"></i>
                                                     บิลค่าเช่า
                                                 </h4>
                                             </div>
+                                            {{-- ทางลัดตั้งค่าบิล (หน้า ตั้งค่า > ตั้งค่าบิล) — สิทธิ์เดียวกับหน้านั้น (perm:21,60) --}}
+                                            @if (\App\Support\Perm::allowed([21, 60]))
+                                                <div class="col-auto">
+                                                    <div class="dropdown">
+                                                        <button type="button" id="bill_setting_btn" class="btn btn-icon btn-label-secondary rounded-pill" data-bs-toggle="dropdown" aria-expanded="false" title="ตั้งค่าบิล">
+                                                            <i class="ti ti-settings"></i>
+                                                        </button>
+                                                        <ul class="dropdown-menu dropdown-menu-end">
+                                                            <li><a class="dropdown-item" href="{{ url('setting/manage-bill') }}">ตั้งค่าหัวบิล</a></li>
+                                                            <li><a class="dropdown-item" href="{{ url('setting/manage-bill') }}#vat">ตั้งค่าบิล VAT</a></li>
+                                                        </ul>
+                                                    </div>
+                                                </div>
+                                            @endif
                                         </div>
                                     </div>
                                     {{-- <div class="card-header row pt-0 g-3">

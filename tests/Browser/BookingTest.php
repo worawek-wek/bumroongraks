@@ -52,6 +52,8 @@ class BookingTest extends DuskTestCase
         return $browser->visit('/room/check-in-detail/'.$occId)
             ->waitFor('#btn_toggle_edit_ci', 15)
             ->pause(500) // หน้า check-in-detail ผูก handler หลัง window load
+            // แบบเปิด Chrome (-Headed) โหลดช้ากว่า: รอ loadingOverlay ปิดก่อน ไม่งั้นมันบังปุ่ม (click intercepted)
+            ->waitUntil("(function(){var o=document.getElementById('loadingOverlay');return !o||getComputedStyle(o).display==='none';})()", 20)
             ->click('#btn_toggle_edit_ci')
             ->waitFor('#cid_end_stay_date');
     }

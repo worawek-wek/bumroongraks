@@ -148,6 +148,20 @@ class RentBill extends Model
     {
         return $this->hasOne('App\Models\StatusRentBill', 'id', 'ref_status_id');
     }
+    // ===== ภาษีมูลค่าเพิ่มในใบแจ้งหนี้ (กติกาเดียวกับใบเสร็จ Receipt::taxAmounts — VatItem::breakdown) =====
+    // แสดงคอลัมน์ V/N + VAT เมื่อสาขาจด VAT แล้ว และเป็นบิลค่าเช่า (ref_type_id 1 — ชุดเดียวกับใบเสร็จที่ออกเป็นใบกำกับภาษี)
+    public function showsVat($setting_bill = null): bool
+    {
+        $setting_bill = $setting_bill ?: Setting_bill::forBranch();
+        return $setting_bill->isVatRegistered() && (int) $this->ref_type_id === 1;
+    }
+
+    public function taxAmounts($is_vat = true): array
+    {
+        $branch_id = optional(optional(optional(optional($this->room_for_rent)->room)->floor)->building)->ref_branch_id ?: session('branch_id');
+        return VatItem::breakdown($this->payment_list, $branch_id, optional($this->occupancy)->booking_type, $is_vat);
+    }
+
     public function payment_list()
     {
         return $this->hasMany('App\Models\PaymentList', 'ref_payment_id', 'id')->where('document_type', 1);

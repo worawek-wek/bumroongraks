@@ -256,6 +256,10 @@
                     </td>
                 </tr>
             </table>
+            @if ($is_tax_invoice)
+                {{-- ใบกำกับภาษี: แยก V/N + VAT ต่อรายการ (ยอดสรุป VAT อยู่ในตารางยอดรวมด้านล่าง) --}}
+                @include('pdf.partials.vat-items', ['vat_lists' => $receipt->payment_list, 'vat_tax' => $tax])
+            @else
             <table class="table">
                 <tr>
                     <th class="col-no">ลำดับ(#)</th>
@@ -298,6 +302,7 @@
                     @endif
                 @endforeach
             </table>
+            @endif
             <table class="total-table">
                 @if ($is_tax_invoice)
                     {{-- แยกยอดภาษีมูลค่าเพิ่ม (ราคารวม VAT แล้ว) --}}

@@ -118,6 +118,34 @@ class VatItem extends Model
         return 'other';
     }
 
+    // แยก VAT ทั้งใบ (ใบแจ้งหนี้ / ใบเสร็จ) — ราคาในบิลรวม VAT แล้ว -> ถอด VAT 7% (ราคา / 1.07)
+    //   คืน lines[payment_list.id] = ['is_vat', 'amount' (ก่อน VAT, ส่วนลดติดลบ), 'vat', 'total'] + ยอดสรุป exempt/taxable/value/vat/total
+    //   $is_vat = false -> ทุกรายการยกเว้นภาษี, VAT = 0
+    public static function breakdown($lists, $branch_id, $booking_type, $is_vat = true): array
+    {
+        $lines = [];
+        $exempt = 0; $taxable = 0; $total = 0;
+        foreach ($lists as $pl) {
+            $price = (int) $pl->discount === 1 ? 0 - $pl->price : (float) $pl->price;
+            $total += $price;
+            $line_vat = $is_vat && self::isVat($pl, $branch_id, $booking_type);
+            if ($line_vat) {
+                $before = $price / 1.07;
+                $taxable += $before;
+                $amount = round($before, 2);
+            } else {
+                $exempt += $price;
+                $amount = round($price, 2);
+            }
+            $lines[$pl->id] = ['is_vat' => $line_vat, 'amount' => $amount, 'vat' => round($price - $amount, 2), 'total' => round($price, 2)];
+        }
+        $exempt = round($exempt, 2);
+        $taxable = round($taxable, 2);
+        $total = round($total, 2);
+        $vat = round($total - $exempt - $taxable, 2); // VAT = ส่วนต่าง -> มูลค่า + VAT เท่ากับยอดเงินพอดี (ไม่เพี้ยน 0.01)
+        return ['lines' => $lines, 'exempt' => $exempt, 'taxable' => $taxable, 'value' => round($exempt + $taxable, 2), 'vat' => $vat, 'total' => $total];
+    }
+
     // รายการนี้คิด VAT ไหม — $booking_type 2 = รายเดือน, อื่น ๆ = รายวัน
     public static function isVat(PaymentList $pl, $branch_id, $booking_type): bool
     {

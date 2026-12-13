@@ -158,4 +158,107 @@ class BillVatTest extends DuskTestCase
             VatItem::forgetCache();
         });
     }
+
+    // บิลค่าเช่ารายเดือนของสาขาเทส ที่มีหลายรายการ (มีทั้งค่าเช่า = N และค่าน้ำ/ไฟ ฯลฯ = V ตามค่าเริ่มต้น)
+    private function monthlyRentBill(): ?\App\Models\RentBill
+    {
+        return \App\Models\RentBill::where('ref_type_id', 1)
+            ->whereHas('room_for_rent.room.floor.building', fn ($q) => $q->where('ref_branch_id', self::BRANCH_ID))
+            ->whereHas('occupancy', fn ($q) => $q->where('booking_type', 2))
+            ->has('payment_list', '>=', 2)
+            ->orderByDesc('id')->first();
+    }
+
+    // V/N ของแต่ละแถวในตาราง VAT แรกของหน้า (ต้นฉบับ)
+    private function vnColumn(Browser $browser): array
+    {
+        return $browser->driver->executeScript(
+            "var t = document.querySelector('.vt-table'); if (!t) return null;"
+            ." return [...t.querySelectorAll('tr')].slice(1).map(r => r.children[1].textContent.trim());"
+        );
+    }
+
+    // ลูกค้าขอ (แบบ Horga): ใบแจ้งหนี้/ใบเสร็จของสาขาจด VAT มีคอลัมน์ V/N + VAT ต่อรายการ และสรุป NON-VAT / VAT Items / VAT
+    public function test_จด_vat_แล้ว_ใบแจ้งหนี้และใบเสร็จมีคอลัมน์_vn()
+    {
+        $bill = $this->monthlyRentBill();
+        if (!$bill) {
+            $this->markTestSkipped('ไม่มีบิลค่าเช่ารายเดือนหลายรายการในสาขาเทส');
+        }
+
+        $this->browse(function (Browser $browser) use ($bill) {
+            $this->loginToBranch($browser);
+            $this->saveBusinessType($browser, 1, 'สำนักงานใหญ่');
+            VatItem::where('ref_branch_id', self::BRANCH_ID)->delete(); // ใช้ค่าเริ่มต้น: รายเดือน ค่าเช่า = N, ที่เหลือ = V
+            VatItem::forgetCache();
+
+            $tax = $bill->taxAmounts(true);
+            $expected = $bill->payment_list->map(fn ($pl) => $tax['lines'][$pl->id]['is_vat'] ? 'V' : 'N')->values()->all();
+
+            // ใบแจ้งหนี้
+            $browser->visit('/pdf/invoice/'.$bill->id)->waitFor('.vt-table', 15)
+                ->assertSee('V/N*')
+                ->assertSee('ภาษี(VAT)')
+                ->assertSee('มูลค่าสินค้าที่ยกเว้นภาษีมูลค่าเพิ่ม (NON-VAT Items)')
+                ->assertSee('มูลค่าสินค้าที่เสียภาษีมูลค่าเพิ่ม (VAT Items)')
+                ->assertSee('ภาษีมูลค่าเพิ่ม 7% (VAT amount)')
+                ->assertSee(number_format($tax['vat'], 2))
+                ->assertSee(number_format($tax['total'], 2));
+            $this->assertSame($expected, $this->vnColumn($browser), 'V/N ในใบแจ้งหนี้ต้องตรงกับรายการที่ตั้งค่าคิด VAT');
+            $this->assertContains('N', $expected, 'ค่าเช่าห้องรายเดือน (ค่าเริ่มต้น) ต้องเป็น N');
+            // ยอดต่อแถวรวมกันได้ยอดสรุป
+            $this->assertEqualsWithDelta($tax['total'], $tax['exempt'] + $tax['taxable'] + $tax['vat'], 0.001);
+            $this->assertEqualsWithDelta($tax['vat'], collect($tax['lines'])->sum('vat'), 0.03);
+            $this->assertNoServerError($browser);
+
+            // ใบเสร็จ/ใบกำกับภาษีของบิลนี้ (ถ้ามี)
+            $receipt = Receipt::where('ref_rent_bill_id', $bill->id)->where('ref_type_id', 1)->where('ref_status_id', '!=', 0)->first();
+            if ($receipt) {
+                $rtax = $receipt->taxAmounts(true);
+                $browser->visit('/pdf/receipt/'.$receipt->id)->waitFor('.vt-table', 15)
+                    ->assertSee('ใบเสร็จรับเงิน/ใบกำกับภาษี')
+                    ->assertSee('V/N*');
+                $this->assertSame(
+                    $receipt->payment_list->map(fn ($pl) => $rtax['lines'][$pl->id]['is_vat'] ? 'V' : 'N')->values()->all(),
+                    $this->vnColumn($browser)
+                );
+            }
+
+            // บุคคลธรรมดา -> ใบแจ้งหนี้แบบเดิม ไม่มีคอลัมน์ V/N
+            $this->saveBusinessType($browser, 0);
+            $browser->visit('/pdf/invoice/'.$bill->id)->waitForText('ใบแจ้งหนี้', 15)
+                ->assertDontSee('V/N*')
+                ->assertDontSee('NON-VAT Items')
+                ->assertMissing('.vt-table');
+        });
+    }
+
+    // หน้าบิลค่าเช่า: ปุ่มฟันเฟือง -> ตั้งค่าหัวบิล / ตั้งค่าบิล VAT (เลื่อนไปที่รายการที่คิด VAT)
+    public function test_ปุ่มฟันเฟืองหน้าบิล_ไปตั้งค่าบิล_vat()
+    {
+        $this->browse(function (Browser $browser) {
+            $this->loginToBranch($browser);
+            $this->saveBusinessType($browser, 1, 'สำนักงานใหญ่');
+
+            $browser->visit('/bill')->waitFor('#bill_setting_btn', 15)
+                ->click('#bill_setting_btn')
+                ->waitForLink('ตั้งค่าหัวบิล')
+                ->assertSeeLink('ตั้งค่าบิล VAT')
+                ->clickLink('ตั้งค่าบิล VAT')
+                ->waitFor('#vat_items_table', 15)
+                ->assertVisible('#vat_items_table');
+            $this->assertStringEndsWith('/setting/manage-bill#vat', $browser->driver->getCurrentURL());
+            // เลื่อนลงมาที่ตารางรายการ VAT แล้ว
+            $browser->waitUsing(5, 200, fn () => (bool) $browser->driver->executeScript(
+                "var r = document.getElementById('vat_items_wrap').getBoundingClientRect(); return r.top < window.innerHeight && r.bottom > 0;"
+            ), 'ไม่เลื่อนไปที่รายการที่คิด VAT');
+
+            $browser->visit('/bill')->waitFor('#bill_setting_btn', 15)
+                ->click('#bill_setting_btn')->waitForLink('ตั้งค่าหัวบิล')
+                ->clickLink('ตั้งค่าหัวบิล')
+                ->waitFor('#type', 15);
+            $this->assertStringEndsWith('/setting/manage-bill', $browser->driver->getCurrentURL());
+            $this->assertSame([], $this->jsErrorsOf($browser));
+        });
+    }
 }

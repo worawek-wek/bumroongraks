@@ -285,6 +285,14 @@
         };
         typeSel.addEventListener('change', syncBranch);
         syncBranch();
+        // มาจากปุ่ม "ตั้งค่าบิล VAT" หน้าบิลค่าเช่า (#vat) -> เลื่อนไปที่รายการที่คิด VAT (ยังไม่จด VAT -> ไปที่ประเภทธุรกิจ)
+        if (location.hash === '#vat') {
+            const target = (vatWrap && vatWrap.style.display !== 'none') ? vatWrap : typeSel;
+            setTimeout(() => {
+                target.scrollIntoView({behavior: 'smooth', block: 'center'});
+                if (target === typeSel) typeSel.focus();
+            }, 300);
+        }
     });
     document.addEventListener("DOMContentLoaded", function () {
         const radios = document.querySelectorAll('input[name="type_doc"]');

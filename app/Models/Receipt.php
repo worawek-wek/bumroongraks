@@ -302,24 +302,7 @@ class Receipt extends Model
     // คืน ['exempt' => ยกเว้นภาษี, 'taxable' => มูลค่าก่อน VAT ของส่วนที่มีภาษี, 'value' => exempt + taxable, 'vat', 'total']
     public function taxAmounts($is_vat = true)
     {
-        $booking_type = $this->bookingTypeForTax();
-        $branch_id = $this->branchIdForTax();
-
-        $exempt = 0; $taxable = 0; $total = 0;
-        foreach ($this->payment_list as $pl) {
-            $price = $pl->discount == 1 ? 0 - $pl->price : $pl->price;
-            $total += $price;
-            if (!$is_vat || !VatItem::isVat($pl, $branch_id, $booking_type)) {
-                $exempt += $price;
-            } else {
-                $taxable += $price / 1.07;
-            }
-        }
-        $exempt = round($exempt, 2);
-        $taxable = round($taxable, 2);
-        $total = round($total, 2);
-        $vat = round($total - $exempt - $taxable, 2); // VAT = ส่วนต่าง -> มูลค่า + VAT เท่ากับยอดรับเงินพอดี (ไม่เพี้ยน 0.01)
-        return ['exempt' => $exempt, 'taxable' => $taxable, 'value' => round($exempt + $taxable, 2), 'vat' => $vat, 'total' => $total];
+        return VatItem::breakdown($this->payment_list, $this->branchIdForTax(), $this->bookingTypeForTax(), $is_vat);
     }
 
     // ชื่อไฟล์สลิปทุกรูปของใบเสร็จ (upload/receipt) — evidence_files (JSON, หลายรูป) ถอยไป evidence_of_money_transfer (รูปเดียวแบบเดิม)

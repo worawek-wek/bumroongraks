@@ -41,8 +41,24 @@ abstract class DuskTestCase extends BaseTestCase
         }
     }
 
+    // โหมดเว็บจริง (tests/Browser/run-remote-smoke.ps1): อนุญาตเฉพาะเทสที่ "อ่านอย่างเดียว" — ไม่มีการบันทึก/แก้ข้อมูล
+    const REMOTE_SAFE_TESTS = [\Tests\Browser\MenuSmokeTest::class];
+
+    protected static function isRemote(): bool
+    {
+        return (bool) getenv('E2E_REMOTE');
+    }
+
     protected function setUp(): void
     {
+        if (static::isRemote()) {
+            parent::setUp();
+            if (!in_array(static::class, self::REMOTE_SAFE_TESTS, true)) {
+                $this->markTestSkipped('โหมดเว็บจริง: รันเฉพาะ smoke test แบบอ่านอย่างเดียว');
+            }
+            Browser::$storeScreenshotsAt = base_path('tests/Browser/screenshots');
+            return;
+        }
         parent::setUp();
         $db = DB::getDatabaseName();
         if (!str_contains($db, 'e2e') || !str_contains((string) config('app.url'), ':8001')) {
@@ -76,6 +92,14 @@ abstract class DuskTestCase extends BaseTestCase
     // login (ข้ามหน้าฟอร์ม) แล้วเลือกสาขา — ไปที่ Dashboard ของสาขา
     protected function loginToBranch(Browser $browser, $branchId = self::BRANCH_ID): Browser
     {
+        if (static::isRemote()) {
+            // เว็บจริง: ล็อกอินผ่านฟอร์มจริง (ไม่มีทางลัด /_dusk/login) ; บัญชี/สาขามาจาก env ที่ runner ตั้งให้ (ไม่เก็บลงไฟล์)
+            $browser->visit('/login')->waitFor('#login-form #email', 20);
+            $browser->type('#email', (string) getenv('E2E_REMOTE_USER'))->type('#password', (string) getenv('E2E_REMOTE_PASS'));
+            $browser->click('#btn-login');
+            $browser->waitUsing(30, 300, fn () => !str_contains($browser->driver->getCurrentURL(), '/login'), 'ล็อกอินเว็บจริงไม่สำเร็จ (เช็คบัญชี/รหัสผ่าน)');
+            return $browser->visit('/dashboard/'.(getenv('E2E_REMOTE_BRANCH') ?: $branchId))->waitFor('.layout-page', 30);
+        }
         return $browser->loginAs(self::USER_ID)
             ->visit('/dashboard/'.$branchId)
             ->waitFor('.layout-page', 15);
