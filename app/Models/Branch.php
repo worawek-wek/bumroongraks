@@ -36,6 +36,12 @@ class Branch extends Model
         return $joined ? explode(self::PHONE_SEPARATOR, $joined) : [];
     }
 
+    // โครงการ (กลุ่มสาขา) — ใช้ตอน export Excel ทั้งโครงการ
+    public function project()
+    {
+        return $this->belongsTo(BranchProject::class, 'ref_project_id');
+    }
+
     public function province()
     {
         return $this->belongsTo(\App\Models\Province::class, 'ref_province_id');

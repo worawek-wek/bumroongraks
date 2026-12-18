@@ -59,11 +59,25 @@ class ExportExcelController extends Controller
         
         $results = User::with(['branch', 'position'])->orderBy('deleted_at','ASC'); // eager load กัน N+1 (เดิม branch / position ยิง query ทีละแถว)
 
-        if($request->ref_branch_id != "null"){
+        // ทั้งโครงการ (?scope=project): พนักงานที่สังกัดสาขาในโครงการ (user_has_branchs) — 1 แถวต่อ 1 สาขาที่สังกัด
+        //   คอลัมน์ "สาขา" เดิมแสดงชื่อสาขาที่สังกัดแถวนั้น ; ตัวเลือกสาขาในหน้า (ถ้าเลือก) กรองเพิ่มเฉพาะสาขานั้น
+        $isProject = $this->exportIsProject();
+        if ($isProject) {
+            $results = User::with(['branch', 'position'])
+                            ->join('user_has_branchs', 'users.id', '=', 'user_has_branchs.ref_user_id')
+                            ->whereIn('user_has_branchs.ref_branch_id', $this->exportBranchIds())
+                            ->select('users.*', 'user_has_branchs.ref_branch_id as export_branch_id')
+                            ->distinct()
+                            ->orderBy('user_has_branchs.ref_branch_id', 'ASC')
+                            ->orderBy('users.deleted_at', 'ASC');
+            if($request->ref_branch_id != "null" && $request->ref_branch_id != ""){
+                $results = $results->where('user_has_branchs.ref_branch_id', $request->ref_branch_id);
+            }
+        }elseif($request->ref_branch_id != "null"){
             $results = $results->where('ref_branch_id', $request->ref_branch_id);
         }
         if($request->ref_position_id != "null"){
-            $results = $results->where('ref_position_id', $request->ref_position_id);
+            $results = $results->where('users.ref_position_id', $request->ref_position_id);
         }
         $results = $results->get();
             // $status_user_leave = [ 0 => "รออนุมัติ", 1 => 'อนุมัติ', 2 => "ไม่อนุมัติ"];
@@ -86,7 +100,7 @@ class ExportExcelController extends Controller
                     ,$total_working_days
                     ,date("d/m/Y",strtotime($row->birthday))
                     ,$row->address
-                    ,$row->branch->branch_name
+                    ,$isProject ? $this->exportBranchName($row->export_branch_id) : $row->branch->branch_name
                     ,$row->position->position_name
                     ,$status
                 ];
@@ -140,7 +154,23 @@ class ExportExcelController extends Controller
             // $results = $results->whereDate('from_date', '>=', $date_from)->whereDate('from_date', '<=', $date_to);
         }
 
-        if($request->ref_branch_id != "null"){
+        // ทั้งโครงการ (?scope=project): เฉพาะการลาของพนักงานที่สังกัดสาขาในโครงการ (user_has_branchs)
+        //   คอลัมน์ "สาขา" เดิมแสดงสาขาในโครงการที่พนักงานสังกัด (หลายสาขาคั่นด้วย ", ") ; ตัวเลือกสาขาในหน้า (ถ้าเลือก) กรองเพิ่ม
+        $isProject = $this->exportIsProject();
+        $projectBranchNames = [];
+        if ($isProject) {
+            $memberships = DB::table('user_has_branchs')
+                                ->whereIn('ref_branch_id', $this->exportBranchIds())
+                                ->when($request->ref_branch_id != "null" && $request->ref_branch_id != "", function ($q) use ($request) {
+                                    $q->where('ref_branch_id', $request->ref_branch_id);
+                                })
+                                ->orderBy('ref_branch_id')
+                                ->get(['ref_user_id', 'ref_branch_id']);
+            foreach ($memberships as $m) {
+                $projectBranchNames[$m->ref_user_id][$m->ref_branch_id] = $this->exportBranchName($m->ref_branch_id);
+            }
+            $results = $results->whereIn('ref_user_id', array_keys($projectBranchNames));
+        }elseif($request->ref_branch_id != "null"){
             $user_id = User::where('ref_branch_id',$request->ref_branch_id)->get("id");
             $user_id = json_decode($user_id, true);
             $user_id = array_column($user_id, 'id');
@@ -222,7 +252,7 @@ class ExportExcelController extends Controller
                         $row->leave_number
                         ,date("d/m/Y",strtotime($row->created_at))
                         ,$row->user->employee_id
-                        ,$row->user->branch->branch_name
+                        ,$isProject ? implode(', ', $projectBranchNames[$row->ref_user_id] ?? []) : $row->user->branch->branch_name
                         ,$row->user->name
                         ,$row->leave->leave_name
                         ,$date_leave

@@ -237,7 +237,7 @@
             if (!validRange()) return;
             const params = new URLSearchParams();
             Object.keys(searchData).forEach(k => { if (searchData[k]) params.append(k, searchData[k]); });
-            window.location.href = '/{{$page_url}}/excel?' + params.toString();
+            window.open('/{{$page_url}}/excel?' + params.toString(), '_self'); // ผ่าน window.open → ถามขอบเขตสาขา/โครงการ (partials.export-scope)
         }
         // ---------- ตัวเลือกเดือน (bootstrap-datepicker โหมดเดือน แบบหน้า analysis/monthly-rent) ----------
         const thMonths = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];

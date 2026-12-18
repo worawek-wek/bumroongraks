@@ -248,8 +248,18 @@ class SettingController extends Controller
         $data['province'] = Province::get();
         $data['district'] = District::get();
         $data['subdistrict'] = Subdistrict::get();
-        $branch = Branch::find(session("branch_id"));
+        $branch = Branch::with('project')->find(session("branch_id"));
         $data['branch'] = $branch;
+
+        // โครงการที่มีอยู่ (เฉพาะที่มีสาขาที่ผู้ใช้มีสิทธิ์) — เลือกเข้าโครงการเดิมได้
+        $data['projects'] = \App\Models\BranchProject::visibleTo(Auth::id())
+                                ->with(['branches' => fn ($q) => $q->orderBy('name')->select('id', 'name', 'ref_project_id')])
+                                ->orderBy('name')->get(['id', 'name']); // + รายชื่อสาขาสมาชิก (แสดงอย่างเดียว)
+        // ลบโครงการได้เมื่อผู้ใช้มีสิทธิ์ทุกสาขาในโครงการ
+        $mineIds = \App\Models\UserHasBranch::where('ref_user_id', Auth::id())->pluck('ref_branch_id')->map(fn ($id) => (int) $id)->all();
+        foreach ($data['projects'] as $pj) {
+            $pj->can_delete = $pj->branches->every(fn ($b) => in_array((int) $b->id, $mineIds, true));
+        }
         return view('setting/setting-dormInfo', $data);
     }
     public function update_branch(Request $request)
@@ -453,10 +463,76 @@ class SettingController extends Controller
         // $array = json_decode($json, true);
 
         // return $array; // ส่งกลับเป็น array
-        
+
         $data['building'] = Building::where('ref_branch_id',session("branch_id"))->get();
         // $data['floor'] = Floor::where('ref_building_id',session("branch_id"))->get();
         return view('setting/setting-roomLayout', $data);
+    }
+
+    /**
+     * บันทึกโครงการของสาขานี้ (แต่ละสาขาเลือกเข้าโครงการเอง)
+     *   project_id = ''    → สาขานี้ออกจากโครงการ
+     *              = id    → เข้าโครงการที่มีอยู่
+     *              = 'new' → สร้างโครงการใหม่ชื่อ name แล้วสาขานี้เข้าโครงการนั้น
+     *   โครงการที่ไม่เหลือสาขาแล้วยังเก็บไว้ (ลบด้วย dorm_info_project_delete)
+     */
+    public function dorm_info_project_save(Request $request)
+    {
+        $branchId = (int) session('branch_id');
+        $projectInput = (string) $request->input('project_id', '');
+        $name = trim((string) $request->input('name'));
+        $project = null;
+
+        if ($projectInput === 'new') {
+            if ($name === '') {
+                return response()->json(['message' => 'กรุณากรอกชื่อโครงการ'], 422);
+            }
+        } elseif ($projectInput !== '') {
+            $project = \App\Models\BranchProject::visibleTo(Auth::id())->whereKey((int) $projectInput)->first();
+            if (!$project) {
+                return response()->json(['message' => 'ไม่พบโครงการที่เลือก'], 422);
+            }
+        }
+
+        try {
+            $current = Branch::findOrFail($branchId);
+            if ($projectInput === 'new') {
+                $project = \App\Models\BranchProject::create(['name' => $name, 'ref_branch_id' => $branchId]);
+            }
+            $current->ref_project_id = $project ? $project->id : null;
+            $current->save();
+
+            DB::commit();
+            return response()->json(['success' => true]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+    }
+
+    /**
+     * ลบโครงการ: ทุกสาขาในโครงการออกจากโครงการ แล้วลบโครงการ
+     *   ลบได้เฉพาะโครงการที่ผู้ใช้เห็น และผู้ใช้มีสิทธิ์ทุกสาขาในโครงการ (กันลบโครงการที่มีสาขาของคนอื่น)
+     */
+    public function dorm_info_project_delete($id)
+    {
+        $project = \App\Models\BranchProject::visibleTo(Auth::id())->whereKey((int) $id)->first();
+        if (!$project) {
+            return response()->json(['message' => 'ไม่พบโครงการ'], 422);
+        }
+        $mine = \App\Models\UserHasBranch::where('ref_user_id', Auth::id())->pluck('ref_branch_id');
+        if (Branch::where('ref_project_id', $project->id)->whereNotIn('id', $mine)->exists()) {
+            return response()->json(['message' => 'ลบไม่ได้ เพราะโครงการนี้มีสาขาที่คุณไม่มีสิทธิ์'], 422);
+        }
+        try {
+            Branch::where('ref_project_id', $project->id)->update(['ref_project_id' => null]);
+            $project->delete();
+            DB::commit();
+            return response()->json(['success' => true]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
     }
     public function insert_all(Request $request)
     {

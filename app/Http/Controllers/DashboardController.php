@@ -104,32 +104,40 @@ class DashboardController extends Controller
     {
         $branch = Branch::find(session('branch_id'));
         // ใช้คำค้นเดียวกับตารางบนหน้าจอ (ปุ่ม Excel ส่ง search มาด้วย) จะได้ export ตรงกับที่เห็น
-        $results = $this->overdue_rooms(session('branch_id'), $request->search);
+        // สาขานี้ / ทั้งโครงการ (?scope=project): overdue_rooms() รับทีละสาขา → วนทุกสาขาแล้วต่อกัน (เรียงตามสาขา)
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
+        $results = collect();
+        foreach ($this->exportBranchIds() as $export_branch_id) {
+            foreach ($this->overdue_rooms($export_branch_id, $request->search) as $room) {
+                $room->export_branch_id = $export_branch_id;
+                $results->push($room);
+            }
+        }
 
         $data =
         [
             [
-                "สาขา $branch->name"
+                $isProject ? $this->exportScopeName() : "สาขา $branch->name"
             ],
             [
                 "ค้างชำระ วันที่ ".date('d/m/Y')
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ชื่อ",
                 "ห้อง",
                 "ค้างชำระ",
                 "จำนวนเงินรวม"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $row){
 
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->room_for_rent?->renter?->fullName() ?? '-',
                         $row->name,
                         $row->total_overdue,
                         $row->total_bill,
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();

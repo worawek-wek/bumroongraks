@@ -281,15 +281,17 @@ class RenterController extends Controller
         //     // return 456;
         // }
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $results = Renter::join('room_for_rents', 'renters.id', '=', 'room_for_rents.ref_renter_id')
                             ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
-                            ->where('renters.ref_branch_id', session("branch_id"))
+                            ->whereIn('renters.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                             ->whereIn('rooms.status', [2])
                             ->whereIn('room_for_rents.status', [1])
                             ->WhereHas('room_for_rent.occupancy', function ($q) {
                                 $q->where('status', 2);
                             })
                             ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id', 'room_for_rents.id as room_for_rent_id', 'room_for_rents.ref_occupancy_id as occupancy_id')
+                            ->when($isProject, fn($q) => $q->orderBy('renters.ref_branch_id', 'asc')) // ทั้งโครงการ: เรียงตามสาขาก่อน
                             ->orderBy('rooms.name', 'asc'); // เรียงตามชื่อห้อง
                             // ->whereHas('room_for_rent.room', function ($query) {
                             //     $query->whereIn('status', [1,2]);
@@ -333,12 +335,12 @@ class RenterController extends Controller
 
         $data = 
         [
-            [ Branch::find(session('branch_id'))->name ],
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูลผู้เช่าปัจจุบัน'],
             [
                 'ข้อมูลผู้เช่าปัจจุบัน วันที่ '.date('d/m/Y')
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ชื่อผู้เช่า",
                 "ห้อง",
                 "เบอร์ติดต่อ",
@@ -347,10 +349,11 @@ class RenterController extends Controller
                 "วันสิ้นสุดสัญญาเช่า",
                 "อายุสัญญา",
                 "หมายเหตุ"
-            ]
+            ])
         ];
         foreach($results as $row){
-            $data[] = $this->renterExcelRow($row, $contracts[$row->occupancy_id] ?? null);
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->ref_branch_id)] : [],
+                                  $this->renterExcelRow($row, $contracts[$row->occupancy_id] ?? null));
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -378,9 +381,10 @@ class RenterController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $results = Renter::join('room_for_rents', 'renters.id', '=', 'room_for_rents.ref_renter_id')
                             ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
-                            ->where('renters.ref_branch_id', session("branch_id"))
+                            ->whereIn('renters.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                             // ->whereIn('rooms.status', [0])
                             ->whereIn('room_for_rents.status', [0])
                             ->select('renters.*', 'rooms.name as room_name', 'rooms.id as room_id', 'room_for_rents.id as room_for_rent_id', 'room_for_rents.ref_occupancy_id as occupancy_id')
@@ -396,6 +400,7 @@ class RenterController extends Controller
                                     ->limit(1),
                                 'move_out_date'
                             )
+                            ->when($isProject, fn($q) => $q->orderBy('renters.ref_branch_id', 'asc')) // ทั้งโครงการ: เรียงตามสาขาก่อน
                             ->orderBy('rooms.name', 'asc'); // เรียงตามชื่อห้อง
         if(@$request->search){
 
@@ -438,12 +443,12 @@ class RenterController extends Controller
 
         $data = 
         [
-            [ Branch::find(session('branch_id'))->name ],
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูลผู้เช่าเก่า'],
             [
                 'ข้อมูลผู้เช่าเก่า วันที่ '.date('d/m/Y')
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ชื่อผู้เช่า",
                 "ห้อง",
                 "เบอร์ติดต่อ",
@@ -453,10 +458,11 @@ class RenterController extends Controller
                 "อายุสัญญา",
                 "วันที่ย้ายออก",
                 "หมายเหตุ"
-            ]
+            ])
         ];
         foreach($results as $row){
-            $data[] = $this->renterExcelRow($row, $contracts[$row->occupancy_id] ?? null, true);
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->ref_branch_id)] : [],
+                                  $this->renterExcelRow($row, $contracts[$row->occupancy_id] ?? null, true));
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();

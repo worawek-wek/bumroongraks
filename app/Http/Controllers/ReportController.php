@@ -71,8 +71,10 @@ class ReportController extends Controller
     // ข้อมูลรายงานภาพรวม 1 แถว = 1 ห้อง ต่อ 1 เดือน (ใช้ร่วมกันทั้งหน้าจอ / PDF / Excel)
     //   รวมตามห้อง+เดือน ไม่ใช้ occupancy เพราะใบคืนเงินประกัน (type 6) เก็บ ref_occupancy_id = 0 และใบจองไม่มีสัญญา
     //   บิลค่าเช่า ใช้เดือนของบิล (เฉพาะบิลที่ชำระครบ) / ใบอื่นใช้ receipts.created_at เพราะ payment_date ไม่น่าเชื่อถือ
-    public static function overviewRows(Request $request)
+    //   $branchIds: null = สาขาปัจจุบัน (หน้าจอ/PDF) ; Excel ส่ง exportBranchIds() (สาขานี้ / ทั้งโครงการ)
+    public static function overviewRows(Request $request, ?array $branchIds = null)
     {
+        $branchIds = $branchIds ?? [(int) session("branch_id")];
         $has_month = !empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month);
         [$year, $month] = $has_month ? explode('-', $request->month) : [null, null];
 
@@ -86,7 +88,7 @@ class ReportController extends Controller
                                 ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
                                 ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $branchIds)
                                 ->where('receipts.ref_status_id', '!=', 0) // ไม่นับใบเสร็จยกเลิก
                                 ->where(function ($q) use ($has_month, $year, $month) {
                                     $q->where(function ($rent) use ($has_month, $year, $month) {
@@ -106,7 +108,7 @@ class ReportController extends Controller
                                 ->orderBy('rooms.id', 'ASC')
                                 ->orderBy('receipts.id', 'ASC')
                                 ->select('receipts.*', 'rent_bills.year as bill_year', 'rent_bills.month as bill_month', 'rent_bills.water_amount', 'rent_bills.electricity_amount', 'rooms.name as room_name',
-                                    'buildings.id as fg_building_id', 'floors.name as fg_floor_name')
+                                    'buildings.id as fg_building_id', 'floors.name as fg_floor_name', 'buildings.ref_branch_id as export_branch_id')
                                 ->get();
 
         $rows = [];
@@ -123,6 +125,7 @@ class ReportController extends Controller
                 $rows[$key] = (object) [
                     'room_name' => $receipt->room_name, 'period' => $period,
                     'fg_floor_name' => $receipt->fg_floor_name, 'fg_building_id' => $receipt->fg_building_id, // จัดกลุ่มชั้น (ใช้เฉพาะหน้าจอ)
+                    'export_branch_id' => $receipt->export_branch_id, // คอลัมน์สาขา (Excel ทั้งโครงการ)
                     'rent' => 0, 'water' => 0, 'electricity' => 0, 'car_parking' => 0, 'motorcycle_parking' => 0,
                     'common_fee' => 0, 'electricity_over' => 0,
                     'booking' => 0, 'booking_refund' => 0,
@@ -535,10 +538,11 @@ class ReportController extends Controller
     private function taxInvoiceQuery(Request $request)
     {
         $receiptDate = 'DATE(COALESCE(receipts.payment_date, receipts.created_at))';
-        $query = Receipt::with(['payment_list', 'room', 'renter', 'occupancy', 'invoice.room_for_rent.renter', 'invoice.occupancy'])
+        // room.floor.building = สาขาของใบเสร็จ (branchIdForTax: VAT รายรายการ + คอลัมน์สาขาใน Excel ทั้งโครงการ)
+        $query = Receipt::with(['payment_list', 'room.floor.building', 'renter', 'occupancy', 'invoice.room_for_rent.renter', 'invoice.occupancy'])
             ->join('rent_bills', 'receipts.ref_rent_bill_id', '=', 'rent_bills.id')
             ->whereHas('room.floor.building', function ($q) {
-                $q->where('ref_branch_id', session('branch_id'));
+                $q->whereIn('ref_branch_id', $this->exportBranchIds()); // สาขานี้ / ทั้งโครงการ (เฉพาะ Excel ส่ง ?scope=project)
             })
             ->where('rent_bills.ref_type_id', 1)          // ใบกำกับออกจากใบเสร็จของบิลค่าเช่า
             ->where('receipts.ref_status_id', '!=', 0)    // ไม่รวมใบเสร็จที่ยกเลิก
@@ -581,23 +585,36 @@ class ReportController extends Controller
         [$query, $dateFrom, $dateTo] = $this->taxInvoiceQuery($request);
         $receipts = $query->get();
 
+        // ทั้งโครงการ → เพิ่มคอลัมน์ "สาขา" หลังลำดับ แล้วเลื่อนคอลัมน์เดิม (B เป็นต้นไป) ไปขวา 1 คอลัมน์
+        $isProject = $this->exportIsProject();
+        $c = fn ($col) => $isProject && $col !== 'A'
+            ? \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($col) + 1)
+            : $col; // ตัวอักษรคอลัมน์เดิม → ตำแหน่งจริง
+
         // คอลัมน์ตามแบบรายงานภาษีขาย
-        $data = [[
-            'ลำดับ', 'วันที่', 'เลขที่ใบเสร็จ/ใบกำกับภาษี', 'ชื่อผู้รับบริการ', 'เลขประจำตัวผู้เสียภาษี',
+        $data = [array_merge(['ลำดับ'], $isProject ? ['สาขา'] : [], [
+            'วันที่', 'เลขที่ใบเสร็จ/ใบกำกับภาษี', 'ชื่อผู้รับบริการ', 'เลขประจำตัวผู้เสียภาษี',
             'ชื่อสถานประกอบการ(สำนักงานใหญ่/สาขาที่)', 'มูลค่าสินค้าหรือบริการ', 'จำนวนเงินภาษีมูลค่าเพิ่ม', 'รวมเงินทั้งสิ้น', 'หมายเหตุ',
-        ]];
-        $is_vat = \App\Models\Setting_bill::forBranch()->isVatRegistered();
+        ])];
+        // จด VAT ไหม = ตั้งค่าบิลของ "สาขาของใบเสร็จ" (ทั้งโครงการแต่ละสาขาตั้งค่าต่างกันได้) — สาขาเดียวได้ค่าเดิม (forBranch(session))
+        $vatByBranch = [];
+        $isVatOf = function ($branchId) use (&$vatByBranch) {
+            if (!array_key_exists($branchId, $vatByBranch)) {
+                $vatByBranch[$branchId] = \App\Models\Setting_bill::forBranch($branchId)->isVatRegistered();
+            }
+            return $vatByBranch[$branchId];
+        };
         $sum = [0, 0, 0];
         foreach ($receipts as $i => $receipt) {
+            $branchId = $isProject ? $receipt->branchIdForTax() : session('branch_id'); // สาขาของห้องในใบเสร็จ
             // ชื่อ/เลขผู้เสียภาษี/สาขา = หัวบิลของใบเสร็จ (แก้รายใบได้ ถอยไปผู้เช่าของบิล)
             $head = $receipt->billHead();
-            $amt = $this->taxInvoiceAmounts($receipt, $is_vat);
+            $amt = $this->taxInvoiceAmounts($receipt, $isVatOf($branchId));
             $value = $amt['value']; $vat = $amt['vat']; $total = $amt['total'];
             $sum[0] += $value; $sum[1] += $vat; $sum[2] += $total;
 
             $date = $receipt->payment_date ?: $receipt->created_at;
-            $data[] = [
-                $i + 1,
+            $data[] = array_merge([$i + 1], $isProject ? [$this->exportBranchName($branchId)] : [], [
                 $date ? date('d/m/Y', strtotime($date)) : '',
                 $receipt->receipt_number,
                 $head['name'],
@@ -605,28 +622,28 @@ class ReportController extends Controller
                 trim($head['branch']) !== '' ? $head['branch'] : '-',
                 $value, $vat, $total,
                 (string) optional($receipt->invoice)->remark,   // หมายเหตุ = หมายเหตุของใบแจ้งหนี้ (เหมือนตารางหน้าจอ)
-            ];
+            ]);
         }
-        $data[] = ['', '', '', '', '', 'รวม', round($sum[0], 2), round($sum[1], 2), round($sum[2], 2), ''];
+        $data[] = array_merge([''], $isProject ? [''] : [], ['', '', '', '', 'รวม', round($sum[0], 2), round($sum[1], 2), round($sum[2], 2), '']); // รวมทั้งโครงการ
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data, null, 'A1', true); // strict null compare → เก็บ 0 เป็นตัวเลข 0
         $lastRow = count($data);
-        foreach (range('A', 'J') as $col) {
+        foreach (range('A', $c('J')) as $col) {
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
         // เลขผู้เสียภาษีเป็นข้อความ (กันเลข 0 นำหน้าหาย/กลายเป็น 1.2E+12)
         for ($r = 2; $r < $lastRow; $r++) {
-            $sheet->setCellValueExplicit('E'.$r, (string) $sheet->getCell('E'.$r)->getValue(), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->setCellValueExplicit($c('E').$r, (string) $sheet->getCell($c('E').$r)->getValue(), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
         }
-        $sheet->getStyle('G2:I'.$lastRow)->getNumberFormat()->setFormatCode('#,##0.00');
-        $sheet->getStyle('A1:J1')->getFont()->setBold(true);
-        $sheet->getStyle('A1:J1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('A'.$lastRow.':J'.$lastRow)->getFont()->setBold(true);
-        $sheet->getStyle('A2:C'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('E2:F'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('A1:J'.$lastRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle($c('G').'2:'.$c('I').$lastRow)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->getStyle('A1:'.$c('J').'1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:'.$c('J').'1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('A'.$lastRow.':'.$c('J').$lastRow)->getFont()->setBold(true);
+        $sheet->getStyle('A2:'.$c('C').$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle($c('E').'2:'.$c('F').$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('A1:'.$c('J').$lastRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
 
         // ชื่อรายงาน: ภาพรวมใบกำกับภาษี + ห้อง / เดือน / ช่วงวันที่ ที่เลือก
         $parts = [];
@@ -712,13 +729,13 @@ class ReportController extends Controller
     //   คืน/เก็บเพิ่ม     = เงินประกันรวม - ยอดหักเงินประกัน (สูตรเดียวกับใบย้ายออก PDFController::invoice)
     public function move_out_export_excel(Request $request)
     {
-        $results = Receipt::with(['room', 'renter'])
+        $results = Receipt::with(['room.floor.building', 'renter']) // building → สาขาของแถว (Excel ทั้งโครงการ)
                             ->orderBy('id','DESC')
                             ->where('ref_status_id', 5)
                             ->where('ref_type_id', 7)
                             ->where('move_out_type', 1)
                             ->whereHas('room.floor.building', function ($query) {
-                                $query->where('ref_branch_id', session("branch_id"));
+                                $query->whereIn('ref_branch_id', $this->exportBranchIds()); // สาขานี้ / ทั้งโครงการ (?scope=project)
                             });
 
         $thaiMonths = [1 => 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -779,6 +796,7 @@ class ReportController extends Controller
         $r = $head_row + 2;
         $sum_refund = 0;
         $sum_collect = 0;
+        $branch_rows = []; // แถวหลัก => id สาขา
         foreach($results as $row){
             $has_contract = !is_null($row->ref_contract_id);
             $contract = $has_contract ? $pre_contracts->get($row->ref_contract_id) : Contract::find($row->ref_contract_id);
@@ -831,6 +849,7 @@ class ReportController extends Controller
             $settle_channel = $channels[$row->payment_channel] ?? '-';
 
             // แถวหลักของห้อง
+            $branch_rows[$r] = optional(optional(optional($row->room)->floor)->building)->ref_branch_id; // คอลัมน์สาขา (ทั้งโครงการ)
             $sheet->setCellValue('A'.$r, optional($row->room)->name);
             $sheet->setCellValue('B'.$r, $dmy(optional($room_for_rent)->date_stay));
             $sheet->setCellValue('C'.$r, $renter ? $renter->fullName() : '');
@@ -872,9 +891,23 @@ class ReportController extends Controller
             }
         }
 
+        // ทั้งโครงการ → แทรกคอลัมน์ "สาขา" หน้าสุดของตาราง (ไม่มีคอลัมน์ลำดับ) — ทำก่อนเขียนส่วนสรุปด้านบน ส่วนสรุปจึงอยู่ตำแหน่งเดิม
+        $isProject = $this->exportIsProject();
+        if ($isProject) {
+            $sheet->insertNewColumnBefore('A', 1); // เลื่อนตาราง + merge ไปขวา 1 คอลัมน์
+            $sheet->setCellValue('A'.$head_row, 'สาขา');
+            $sheet->mergeCells('A'.$head_row.':A'.($head_row + 1));
+            foreach ($branch_rows as $row_no => $branch_id) {
+                $sheet->setCellValue('A'.$row_no, $this->exportBranchName($branch_id));
+            }
+        }
+        $last_col = $isProject ? 'AB' : 'AA';
+
         // ส่วนสรุปด้านบน (แถว 1-5)
         $setting_bill = \App\Models\Setting_bill::forBranch();
-        $sheet->setCellValue('A1', optional($setting_bill)->company_name ?: optional(Branch::find(session('branch_id')))->name);
+        $sheet->setCellValue('A1', $isProject
+            ? $this->exportScopeName() // ทั้งโครงการ: "โครงการ X (สาขา A, B)" แทนชื่อบริษัทของสาขาเดียว
+            : (optional($setting_bill)->company_name ?: optional(Branch::find(session('branch_id')))->name));
         // ต่อท้ายหัว/ชื่อไฟล์ด้วยฟิลเตอร์ที่เลือก (ห้อง / เลือกดู)
         $filter_text = '';
         if (trim((string) $request->search) !== '') {
@@ -896,13 +929,13 @@ class ReportController extends Controller
 
         // ตาราง: จัดกลาง + หัวตารางตัวหนา + ความกว้างคอลัมน์อัตโนมัติ (ยกเว้น A-B ที่มีข้อความสรุปยาวด้านบน)
         $last_row = max($r - 1, $head_row + 1);
-        $sheet->getStyle('A'.$head_row.':AA'.$last_row)->getAlignment()
+        $sheet->getStyle('A'.$head_row.':'.$last_col.$last_row)->getAlignment()
               ->setHorizontal(Alignment::HORIZONTAL_CENTER)
               ->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getStyle('A'.$head_row.':AA'.($head_row + 1))->getFont()->setBold(true);
+        $sheet->getStyle('A'.$head_row.':'.$last_col.($head_row + 1))->getFont()->setBold(true);
         $sheet->getColumnDimension('A')->setWidth(22);
         $sheet->getColumnDimension('B')->setWidth(18);
-        for ($colIndex = 3; $colIndex <= 27; $colIndex++) {
+        for ($colIndex = 3; $colIndex <= ($isProject ? 28 : 27); $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
         }
 
@@ -1063,6 +1096,15 @@ class ReportController extends Controller
                        ->where('ref_status_id', 5)
                        ->update($cancel);
             }
+            // บิลค่าเช่าที่ถูกตั้งเป็นหนี้สูญ (4) ตอนย้ายออกแบบผู้เช่าหนี → กลับเป็นค้างชำระ (7)
+            RentBill::where('ref_room_id', $receipt->ref_room_id)
+                ->where('ref_type_id', 1)
+                ->where('ref_status_id', 4)
+                ->where(function ($q) use ($receipt) {
+                    $q->where('ref_occupancy_id', $receipt->ref_occupancy_id ?: -1)
+                      ->orWhere('ref_contract_id', $receipt->ref_contract_id ?: -1);
+                })
+                ->update(['ref_status_id' => 7]);
 
             if ((int) $request->unblacklist === 1 && $receipt->ref_renter_id) {
                 \App\Models\Renter::where('id', $receipt->ref_renter_id)->update([
@@ -1122,30 +1164,40 @@ class ReportController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
 
-        // สร้างหัวตาราง 2 แถว
-        $sheet->mergeCells('A1:A2')->setCellValue('A1', 'ห้อง');
-        $sheet->mergeCells('B1:H1')->setCellValue('B1', 'บิลค่าเช่าห้อง');
-        $sheet->mergeCells('I1:J1')->setCellValue('I1', 'บิลจองห้อง');
-        $sheet->mergeCells('K1:L1')->setCellValue('K1', 'บิลเงินประกัน');
-        $sheet->mergeCells('M1:N1')->setCellValue('M1', 'บิลย้ายออก');
-        $sheet->mergeCells('O1:O2')->setCellValue('O1', 'คืนเงินประกัน');
+        // ทั้งโครงการ → เพิ่มคอลัมน์ "สาขา" หน้าสุด (ไม่มีคอลัมน์ลำดับ) แล้วเลื่อนคอลัมน์เดิมไปขวา 1 คอลัมน์
+        $isProject = $this->exportIsProject();
+        $off = $isProject ? 1 : 0;
+        $c = fn ($col) => \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(
+            \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($col) + $off
+        ); // ตัวอักษรคอลัมน์เดิม → ตำแหน่งจริง
 
-        $sheet->setCellValue('B2', 'ค่าเช่าห้อง');
-        $sheet->setCellValue('C2', 'ค่าน้ำ');
-        $sheet->setCellValue('D2', 'ค่าไฟ');
-        $sheet->setCellValue('E2', 'ค่าที่จอดรถยนต์');
-        $sheet->setCellValue('F2', 'ค่าที่จอดรถมอเตอร์ไซค์');
-        $sheet->setCellValue('G2', 'ส่วนกลาง');
-        $sheet->setCellValue('H2', 'ค่าไฟเกิน');
-        $sheet->setCellValue('I2', 'ค่ามัดจำการจอง');
-        $sheet->setCellValue('J2', 'คืนมัดจำการจอง');
-        $sheet->setCellValue('K2', 'ค่าประกันห้อง');
-        $sheet->setCellValue('L2', 'หักค่ามัดจำจอง');
-        $sheet->setCellValue('M2', 'ค่าน้ำ');
-        $sheet->setCellValue('N2', 'ค่าไฟ');
+        // สร้างหัวตาราง 2 แถว
+        if ($isProject) {
+            $sheet->mergeCells('A1:A2')->setCellValue('A1', 'สาขา');
+        }
+        $sheet->mergeCells($c('A').'1:'.$c('A').'2')->setCellValue($c('A').'1', 'ห้อง');
+        $sheet->mergeCells($c('B').'1:'.$c('H').'1')->setCellValue($c('B').'1', 'บิลค่าเช่าห้อง');
+        $sheet->mergeCells($c('I').'1:'.$c('J').'1')->setCellValue($c('I').'1', 'บิลจองห้อง');
+        $sheet->mergeCells($c('K').'1:'.$c('L').'1')->setCellValue($c('K').'1', 'บิลเงินประกัน');
+        $sheet->mergeCells($c('M').'1:'.$c('N').'1')->setCellValue($c('M').'1', 'บิลย้ายออก');
+        $sheet->mergeCells($c('O').'1:'.$c('O').'2')->setCellValue($c('O').'1', 'คืนเงินประกัน');
+
+        $sheet->setCellValue($c('B').'2', 'ค่าเช่าห้อง');
+        $sheet->setCellValue($c('C').'2', 'ค่าน้ำ');
+        $sheet->setCellValue($c('D').'2', 'ค่าไฟ');
+        $sheet->setCellValue($c('E').'2', 'ค่าที่จอดรถยนต์');
+        $sheet->setCellValue($c('F').'2', 'ค่าที่จอดรถมอเตอร์ไซค์');
+        $sheet->setCellValue($c('G').'2', 'ส่วนกลาง');
+        $sheet->setCellValue($c('H').'2', 'ค่าไฟเกิน');
+        $sheet->setCellValue($c('I').'2', 'ค่ามัดจำการจอง');
+        $sheet->setCellValue($c('J').'2', 'คืนมัดจำการจอง');
+        $sheet->setCellValue($c('K').'2', 'ค่าประกันห้อง');
+        $sheet->setCellValue($c('L').'2', 'หักค่ามัดจำจอง');
+        $sheet->setCellValue($c('M').'2', 'ค่าน้ำ');
+        $sheet->setCellValue($c('N').'2', 'ค่าไฟ');
 
         // สไตล์หัวตาราง
-        $sheet->getStyle('A1:O2')->applyFromArray([
+        $sheet->getStyle('A1:'.$c('O').'2')->applyFromArray([
             'alignment' => [
                 'horizontal' => Alignment::HORIZONTAL_CENTER,
                 'vertical' => Alignment::VERTICAL_CENTER,
@@ -1158,17 +1210,17 @@ class ReportController extends Controller
 
         $sheet->getRowDimension(1)->setRowHeight(30);
         $sheet->getRowDimension(2)->setRowHeight(25);
-        foreach (range('A', 'O') as $col) {
+        foreach (range('A', $c('O')) as $col) {
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
 
-        // ดึงข้อมูลจากฐานข้อมูล
-        $results = self::overviewRows($request);
+        // ดึงข้อมูลจากฐานข้อมูล (สาขานี้ / ทั้งโครงการ)
+        $results = self::overviewRows($request, $this->exportBranchIds());
 
         // ใส่ข้อมูลเริ่มที่แถว 3
         $rowIndex = 3;
         foreach ($results as $row) {
-            $sheet->fromArray([
+            $sheet->fromArray(array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                 $row->room_name,
                 number_format($row->rent),
                 number_format($row->water),
@@ -1184,7 +1236,7 @@ class ReportController extends Controller
                 number_format($row->move_out_water), // ค่าน้ำย้ายออก
                 number_format($row->move_out_electricity), // ค่าไฟย้ายออก
                 number_format($row->deposit_refund)  // คืนเงินประกัน
-            ], null, 'A' . $rowIndex++);
+            ]), null, 'A' . $rowIndex++);
         }
 
         // สร้างไฟล์ (เดิมตั้งชื่อผิดเป็น "รายงานจองรายเดือน_")
@@ -1205,7 +1257,7 @@ class ReportController extends Controller
                             ->join('rooms', 'rent_bills.ref_room_id', '=', 'rooms.id')
                             ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                             ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                            ->where('buildings.ref_branch_id', session("branch_id"))
+                            ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                             ->where('rent_bills.ref_type_id', 1)
                             ->where('rent_bills.ref_status_id', '!=', 5)
                             ->whereIn('rent_bills.ref_occupancy_id', function ($q) {
@@ -1217,7 +1269,8 @@ class ReportController extends Controller
                                 'room_for_rents.payment_method as payment_method',
                                 'room_for_rents.date_stay as date_stay',
                                 'rooms.name as room_name',
-                                'rooms.rent'
+                                'rooms.rent',
+                                'buildings.ref_branch_id as export_branch_id'
                             )
                             ->with(['payment_water', 'payment_electricity']) // eager load กัน N+1 (เดิม payment_electricity ยิง query ทีละแถว)
                             ->distinct('rent_bills.id');
@@ -1231,10 +1284,10 @@ class ReportController extends Controller
 
         $results = $results->get();
         
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data =
         [
-            [
-                "ลำดับ",
+            array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "รอบบิล",
                 "ค่าเช่าห้อง",
@@ -1243,11 +1296,10 @@ class ReportController extends Controller
                 "ชำระแล้ว",
                 "คืนเงินประกัน",
                 "วันที่",
-            ]
+            ])
         ];
         foreach($results as $key=>$row){
-            $data[] = [
-                        $key+1,
+            $data[] = array_merge([$key+1], $isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->room_name,
                         $row->month.'/'.$row->year,
                         $row->rent,
@@ -1256,7 +1308,7 @@ class ReportController extends Controller
                         0,
                         0,
                         date('d/m/Y',strtotime($row->created_at)),
-            ];
+            ]);
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -1314,10 +1366,10 @@ class ReportController extends Controller
                     ->join('rooms', 'rent_bills.ref_room_id', '=', 'rooms.id')
                     ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                     ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                    ->where('buildings.ref_branch_id', session('branch_id'))
+                    ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (เฉพาะ Excel ส่ง ?scope=project)
                     // receipt.payment_list_not_fine = ใช้ใน total_paid_amount (เดิมยิง query ทีละใบเสร็จ)
                     ->with(['occupancy', 'room', 'room_for_rent.renter', 'room_for_rent.user', 'contract', 'payment_list', 'receipt.payment_list', 'receipt.payment_list_not_fine'])
-                    ->select('rent_bills.*', 'buildings.id as fg_building_id', 'floors.name as fg_floor_name')
+                    ->select('rent_bills.*', 'buildings.id as fg_building_id', 'floors.name as fg_floor_name', 'buildings.ref_branch_id as export_branch_id')
                     ->orderByDesc('rent_bills.id')
                     ->get();
 
@@ -1349,6 +1401,7 @@ class ReportController extends Controller
                 'bill_id'         => $bill->id,
                 'fg_floor_name'   => $bill->fg_floor_name,  // จัดกลุ่มชั้น (ใช้เฉพาะหน้าจอ)
                 'fg_building_id'  => $bill->fg_building_id,
+                'export_branch_id' => $bill->export_branch_id, // คอลัมน์สาขา (Excel ทั้งโครงการ)
             ];
         });
     }
@@ -1471,15 +1524,16 @@ class ReportController extends Controller
         $list = $this->daily_booking_filtered($request);
 
         $spreadsheet = new Spreadsheet();
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (ไม่มีคอลัมน์ลำดับ → ไว้หน้าสุด)
         $data = [
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "หมายเลขการจอง", "วันที่จอง", "วันที่ยกเลิก", "ช่องทางการจอง", "ชื่อผู้จอง",
                 "วันที่เช็คอิน", "วันที่เช็คเอ้าท์", "จำนวนคืน", "ห้อง", "สถานะ",
                 "ค่าห้องพัก", "รวมสุทธิ", "ชำระเงินแล้ว", "ค้างชำระ", "หมายเหตุ"
-            ]
+            ])
         ];
         foreach ($list as $r) {
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($r->export_branch_id)] : [], [
                 $r->invoice_number,
                 $r->booking_date ? date('d/m/Y', strtotime($r->booking_date)) : '',
                 $r->cancel_date ? date('d/m/Y', strtotime($r->cancel_date)) : '',
@@ -1495,7 +1549,7 @@ class ReportController extends Controller
                 $r->paid,
                 $r->balance,
                 $r->remark,
-            ];
+            ]);
         }
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
@@ -1523,7 +1577,7 @@ class ReportController extends Controller
                     ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
                     ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                     ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                    ->where('buildings.ref_branch_id', session('branch_id'))
+                    ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (เฉพาะ Excel ส่ง ?scope=project)
                     ->leftJoin('rent_bills', 'receipts.ref_rent_bill_id', '=', 'rent_bills.id')
                     ->leftJoin('renters', 'receipts.ref_renter_id', '=', 'renters.id')
                     ->leftJoin('users as uc', 'receipts.ref_user_cancel_id', '=', 'uc.id')
@@ -1535,7 +1589,8 @@ class ReportController extends Controller
                         DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'),
                         'uc.name as cancel_by',
                         'buildings.id as fg_building_id',
-                        'floors.name as fg_floor_name'
+                        'floors.name as fg_floor_name',
+                        'buildings.ref_branch_id as export_branch_id'
                     )
                     ->orderByDesc('receipts.id');
 
@@ -1575,15 +1630,15 @@ class ReportController extends Controller
         $list = $this->bill_cancellation_query($request)->get();
 
         $spreadsheet = new Spreadsheet();
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data = [
-            [
-                "ลำดับ", "เลขที่ใบเสร็จ", "เลขที่บิล", "ห้อง", "ผู้เช่า",
+            array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
+                "เลขที่ใบเสร็จ", "เลขที่บิล", "ห้อง", "ผู้เช่า",
                 "จำนวนเงิน (บาท)", "วันที่ใบเสร็จ", "วันที่ยกเลิก", "ยกเลิกโดย", "เหตุผลการยกเลิก"
-            ]
+            ])
         ];
         foreach ($list as $i => $r) {
-            $data[] = [
-                $i + 1,
+            $data[] = array_merge([$i + 1], $isProject ? [$this->exportBranchName($r->export_branch_id)] : [], [
                 $r->receipt_number,
                 $r->invoice_number,
                 $r->room_name,
@@ -1593,7 +1648,7 @@ class ReportController extends Controller
                 $r->updated_at ? date('d/m/Y', strtotime($r->updated_at)) : '',
                 $r->cancel_by,
                 $r->cancel_remark,
-            ];
+            ]);
         }
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
@@ -1630,10 +1685,10 @@ class ReportController extends Controller
     {
         $results = Occupancy::where('occupancys.booking_type', 2)
                         ->whereHas('room.floor.building', function ($query) {
-                            $query->where('ref_branch_id', session('branch_id'));
+                            $query->whereIn('ref_branch_id', $this->exportBranchIds()); // สาขานี้ / ทั้งโครงการ (เฉพาะ Excel ส่ง ?scope=project)
                         })
                         ->with([
-                            'room.floor',
+                            'room.floor.building', // building → สาขาของแถว (คอลัมน์ "สาขา" ใน Excel ทั้งโครงการ)
                             'room_for_rent.renter',
                             'room_for_rent.user',
                             'room_for_rent.rent_bill_reserve.receipt',
@@ -1685,6 +1740,7 @@ class ReportController extends Controller
             // จัดกลุ่มชั้น (ใช้เฉพาะหน้าจอ)
             'fg_floor_name'  => optional(optional($occ->room)->floor)->name,
             'fg_building_id' => optional(optional($occ->room)->floor)->ref_building_id,
+            'export_branch_id' => optional(optional(optional($occ->room)->floor)->building)->ref_branch_id, // คอลัมน์สาขา (Excel ทั้งโครงการ)
         ];
     }
 
@@ -1782,12 +1838,12 @@ class ReportController extends Controller
                                 ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
                                 ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                                 ->where('rent_bills.ref_type_id', 1)
                                 ->whereIn('rent_bills.ref_status_id', [2, 5])
                                 ->distinct('receipts.id')
                                 ->select('receipts.*','rent_bills.water_amount','rent_bills.electricity_amount', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone',
-                                    'buildings.id as fg_building_id', 'floors.name as fg_floor_name');
+                                    'buildings.id as fg_building_id', 'floors.name as fg_floor_name', 'buildings.ref_branch_id as export_branch_id');
 
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
@@ -1797,9 +1853,10 @@ class ReportController extends Controller
 
         $results = $results->get();
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (ไม่มีคอลัมน์ลำดับ → ไว้หน้าสุด)
         $data =
         [
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ชื่อผู้เช่า",
                 "เลขที่ใบเสร็จ",
@@ -1815,10 +1872,10 @@ class ReportController extends Controller
                 "ส่วนลด",
                 "รวม",
                 "สถานะ"
-            ]
+            ])
         ];
         foreach($results as $key => $row){
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->room_name,
                         $row->renter_name,
                         $row->receipt_number,
@@ -1834,7 +1891,7 @@ class ReportController extends Controller
                         @$row->payment_discount_total_amount ?? 0,
                         $row->total_amount,
                         "ชำระแล้ว"
-            ];
+            ]);
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -1856,46 +1913,48 @@ class ReportController extends Controller
     public function move_in_excel(Request $request)
     {
         $results = Occupancy::orderBy('id','DESC')
-                            ->with(['room.floor', 'contract.renter'])
+                            ->with(['room.floor.building', 'contract.renter'])
                             ->whereHas('room.floor.building', function ($query) {
-                                $query->where('ref_branch_id', session("branch_id"));
+                                $query->whereIn('ref_branch_id', $this->exportBranchIds()); // สาขานี้ / ทั้งโครงการ (?scope=project)
                             });
 
         $results = $this->applyMoveInFilter($results, $request); // ห้อง + เดือน
         $results = $results->get();
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (ไม่มีคอลัมน์ลำดับ → ไว้หน้าสุด)
         $data =
         [
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ผู้เช่า",
                 "รูปแบบ",
                 "วันที่ทำสัญญา",
                 "วันที่สิ้นสุดสัญญา"
-            ]
+            ])
         ];
         foreach($results as $key => $row){
             // บาง occupancy ยังไม่มีสัญญา/ผู้เช่า → กัน null
             $contract = $row->contract;
             $renter = $contract ? $contract->renter : null;
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName(optional(optional(optional($row->room)->floor)->building)->ref_branch_id)] : [], [
                         optional($row->room)->name ?? '-',
                         $renter ? $renter->fullName() : '-',
                         $row->booking_type == 1 ? "รายวัน" : "รายเดือน",
                         $contract && $contract->contract_date ? date('d/m/Y', strtotime($contract->contract_date)) : '-',
                         $contract && $contract->contract_end_date ? date('d/m/Y', strtotime($contract->contract_end_date)) : '-'
-            ];
+            ]);
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
         $lastRow = $sheet->getHighestRow();
+        $lastCol = $isProject ? 'F' : 'E'; // ทั้งโครงการ มีคอลัมน์สาขาเพิ่ม 1 คอลัมน์
 
         // จัดกลาง + หัวตารางตัวหนา + เส้นตาราง + ความกว้างอัตโนมัติ
-        $sheet->getStyle('A1:E'.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-        $sheet->getStyle('A1:E1')->getFont()->setBold(true);
-        $sheet->getStyle('A1:E'.$lastRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
-        foreach (range('A', 'E') as $column) {
+        $sheet->getStyle('A1:'.$lastCol.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('A1:'.$lastCol.'1')->getFont()->setBold(true);
+        $sheet->getStyle('A1:'.$lastCol.$lastRow)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN);
+        foreach (range('A', $lastCol) as $column) {
             $sheet->getColumnDimension($column)->setAutoSize(true);
         }
 
@@ -1909,10 +1968,10 @@ class ReportController extends Controller
     {
         $results = $this->monthly_booking_rows($request);
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data =
         [
-            [
-                "ลำดับ",
+            array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ชื่อผู้จอง",
                 "วันที่จอง",
@@ -1921,11 +1980,10 @@ class ReportController extends Controller
                 "รับจองโดย",
                 "ค่ามัดจำ",
                 "สถานะ",
-            ]
+            ])
         ];
         foreach($results as $key => $row){
-            $data[] = [
-                        $key + 1,
+            $data[] = array_merge([$key + 1], $isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->room_name,
                         $row->renter_name,
                         $row->booking_date ? date("d/m/Y", strtotime($row->booking_date)) : '-',
@@ -1936,7 +1994,7 @@ class ReportController extends Controller
                         $row->is_cancel
                             ? $row->status_label . ' (เหตุผล: ' . ($row->cancel_remark ?: '-') . ')'
                             : $row->status_label,
-            ];
+            ]);
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -2060,7 +2118,7 @@ class ReportController extends Controller
                             ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
                             ->leftJoin('contracts', 'receipts.ref_contract_id', '=', 'contracts.id')
                             ->leftJoin('renters', 'contracts.ref_renter_id', '=', 'renters.id')
-                            ->where('buildings.ref_branch_id', session('branch_id'))
+                            ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                             ->where('receipts.ref_type_id', 2)
                             ->where('receipts.ref_status_id', '!=', 0)
                             ->orderBy('rooms.name', 'ASC')
@@ -2068,6 +2126,7 @@ class ReportController extends Controller
                             ->select(
                                 'receipts.*',
                                 'rooms.name as room_name',
+                                'buildings.ref_branch_id as export_branch_id',
                                 'contracts.contract_date as contract_date',
                                 'contracts.contract_end_date as contract_end_date',
                                 'contracts.security_deposit as security_deposit',
@@ -2083,9 +2142,9 @@ class ReportController extends Controller
 
         $results = $results->get();
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data = [
-            [
-                "ลำดับ",
+            array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ผู้เช่า",
                 "วันเริ่มสัญญา",
@@ -2099,7 +2158,7 @@ class ReportController extends Controller
                 "ยึดเงินประกัน (บาท)",
                 "วันที่ย้ายออก",
                 "หมายเหตุ",
-            ],
+            ]),
         ];
 
         foreach ($results as $key => $row) {
@@ -2107,8 +2166,7 @@ class ReportController extends Controller
             $seized = $moved ? $row->deposit_seized : 0; // ยึด = รายการ "ยึดเงินประกัน" (บิลย้ายออก) + ผู้เช่าหนี้
             $refund = $moved ? max(0, $row->deposit_move_out->total_amount - $seized) : null;
 
-            $data[] = [
-                $key + 1,
+            $data[] = array_merge([$key + 1], $isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                 $row->room_name,
                 $row->renter_name,
                 $row->contract_date ? date('d/m/Y', strtotime($row->contract_date)) : '-',
@@ -2122,7 +2180,7 @@ class ReportController extends Controller
                 $moved ? number_format($seized) : '',
                 $moved && $row->deposit_move_out->created_at ? date('d/m/Y', strtotime($row->deposit_move_out->created_at)) : '',
                 $row->remark,
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -2158,9 +2216,10 @@ class ReportController extends Controller
                     ->leftJoin('floors', 'rooms.ref_floor_id', '=', 'floors.id') // จัดกลุ่มชั้น (หน้าจอ)
                     ->leftJoin('renters', 'damaged_assets.ref_renter_id', '=', 'renters.id')
                     ->leftJoin('users', 'damaged_assets.inspected_by', '=', 'users.id')
-                    ->where('damaged_assets.ref_branch_id', session('branch_id'))
+                    ->whereIn('damaged_assets.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (เฉพาะ Excel ส่ง ?scope=project)
                     ->select(
                         'damaged_assets.*',
+                        'damaged_assets.ref_branch_id as export_branch_id',
                         'rooms.name as room_name',
                         'damaged_assets.asset_name as asset_name',
                         'damaged_assets.fine as damage_price',
@@ -2210,9 +2269,9 @@ class ReportController extends Controller
     {
         $results = $this->damaged_asset_filter_month($this->damaged_asset_query(), $request)->get();
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data = [
-            [
-                "ลำดับ",
+            array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ผู้เช่า",
                 "ทรัพย์สินที่เสียหาย",
@@ -2220,12 +2279,11 @@ class ReportController extends Controller
                 "วันที่ตรวจสอบ",
                 "ตรวจสอบโดย",
                 "หมายเหตุ",
-            ],
+            ]),
         ];
 
         foreach ($results as $key => $row) {
-            $data[] = [
-                $key + 1,
+            $data[] = array_merge([$key + 1], $isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                 $row->room_name,
                 $row->renter_name,
                 $row->asset_name,
@@ -2233,7 +2291,7 @@ class ReportController extends Controller
                 $row->inspected_at ? date('d/m/Y', strtotime($row->inspected_at)) : '-',
                 $row->inspector_name,
                 $row->remark,
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -2262,7 +2320,7 @@ class ReportController extends Controller
     // รวมรายการเคลื่อนไหว: รับเข้า (equipment_stock_historys) + เบิก (notificates)
     private function equipment_movement_rows(Request $request)
     {
-        $branch = session('branch_id');
+        $branch = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (เฉพาะ Excel ส่ง ?scope=project)
         $hasMonth = !empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month);
         if ($hasMonth) { [$year, $month] = explode('-', $request->month); }
 
@@ -2270,9 +2328,10 @@ class ReportController extends Controller
         $in = \App\Models\EquipmentStockHistorys::query()
                 ->join('equipments', 'equipment_stock_historys.ref_equipment_id', '=', 'equipments.id')
                 ->leftJoin('users', 'equipment_stock_historys.ref_user_id', '=', 'users.id')
-                ->where('equipments.ref_branch_id', $branch)
+                ->whereIn('equipments.ref_branch_id', $branch)
                 ->select(
                     'equipment_stock_historys.created_at as date',
+                    'equipments.ref_branch_id as export_branch_id',
                     'equipments.code as code',
                     'equipments.name as name',
                     'users.name as user_name',
@@ -2293,10 +2352,11 @@ class ReportController extends Controller
                 ->join('equipments', 'notificates.ref_equipment_id', '=', 'equipments.id')
                 ->leftJoin('rooms', 'notificates.ref_room_id', '=', 'rooms.id')
                 ->leftJoin('users', 'notificates.ref_user_id', '=', 'users.id')
-                ->where('equipments.ref_branch_id', $branch)
+                ->whereIn('equipments.ref_branch_id', $branch)
                 ->where('notificates.qty', '>', 0)->where('notificates.approve', '!=', 3) // ยกเลิกการแจ้ง = คืนสต็อกแล้ว ไม่นับเป็นเบิก
                 ->select(
                     'notificates.created_at as date',
+                    'equipments.ref_branch_id as export_branch_id',
                     'equipments.code as code',
                     'equipments.name as name',
                     'users.name as user_name',
@@ -2344,8 +2404,9 @@ class ReportController extends Controller
     {
         $rows = $this->equipment_movement_rows($request);
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (ไม่มีคอลัมน์ลำดับ → ไว้หน้าสุด)
         $data = [
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "วันที่",
                 "รหัสอุปกรณ์",
                 "ชื่ออุปกรณ์",
@@ -2355,11 +2416,11 @@ class ReportController extends Controller
                 "ห้อง",
                 "การแจ้ง",
                 "หมายเหตุ",
-            ],
+            ]),
         ];
 
         foreach ($rows as $row) {
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                 $row->date ? date('d/m/Y', strtotime($row->date)) : '-',
                 $row->code,
                 $row->name,
@@ -2369,7 +2430,7 @@ class ReportController extends Controller
                 $row->room_name,
                 $row->notify_title,
                 $row->remark,
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -2404,7 +2465,7 @@ class ReportController extends Controller
     {
         $lastCol = $sheet->getHighestColumn();
         $sheet->insertNewRowBefore(1, 2);
-        $sheet->setCellValue('A1', optional(Branch::find(session('branch_id')))->name ?? '');
+        $sheet->setCellValue('A1', $this->exportScopeName()); // ชื่อสาขา หรือ โครงการ (ทุกสาขา)
         $sheet->setCellValue('A2', $title);
         foreach ([1, 2] as $row) {
             if ($lastCol !== 'A') {

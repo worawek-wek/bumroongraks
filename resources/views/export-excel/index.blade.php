@@ -77,7 +77,7 @@
                 // สร้าง query string จาก parameters
                 var queryString = $.param(searchData);
                 // รีเฟรชหน้าเว็บด้วย URL ใหม่
-                window.location.replace(newUrl + '?' + queryString);
+                window.open(newUrl + '?' + queryString, '_self'); // ผ่าน window.open → ถามขอบเขตสาขา/โครงการ
                 // window.open(newUrl + '?' + queryString, '_blank')
         }
 
@@ -92,7 +92,7 @@
                 // สร้าง query string จาก parameters
                 var queryString = $.param(searchDataUser);
                 // รีเฟรชหน้าเว็บด้วย URL ใหม่
-                window.location.replace(newUrl + '?' + queryString);
+                window.open(newUrl + '?' + queryString, '_self'); // ผ่าน window.open → ถามขอบเขตสาขา/โครงการ
                 // window.open(newUrl + '?' + queryString, '_blank')
         }
 </script>

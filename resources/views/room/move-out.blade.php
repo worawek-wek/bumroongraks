@@ -927,7 +927,7 @@
                                 </table>
                                
 <script>
-    // จำสถานะทรัพย์สิน: บันทึก room_has_assets.condition ทันทีที่เปลี่ยน (URL แบบ absolute เพราะหน้านี้ถูก render จากทั้ง RoomController และ WorkShiftController)
+    // จำสถานะทรัพย์สิน: บันทึก room_has_assets.condition ทันทีที่เปลี่ยน (URL แบบ absolute)
     function saveAssetCondition(room_has_asset_id, condition){
         $.ajax({
             url: '/room/asset/update-condition',

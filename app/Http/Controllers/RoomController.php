@@ -2973,6 +2973,17 @@ $invoiceCode = 'INV'. $year
                     $up_renter->blacklist_status  =  1;
                     $up_renter->blacklist_date  =  Carbon::now();
                     $up_renter->save();
+
+                    // ผู้เช่าหนี: บิลค่าเช่า (type 1 รวมบิลแรกเข้า) ที่ยังค้างชำระ (7) ของผู้เช่ารายนี้ → บิลหนี้สูญ (4)
+                    // (ยกเลิกรายงานหนี้สูญใน ReportController::badDebt_cancel จะคืนกลับเป็นค้างชำระ)
+                    RentBill::where('ref_room_id', $room->id)
+                        ->where('ref_type_id', 1)
+                        ->where('ref_status_id', 7)
+                        ->where(function ($q) use ($moved_out_occupancy_id, $invoice_summarize) {
+                            $q->where('ref_occupancy_id', $moved_out_occupancy_id ?: -1)
+                              ->orWhere('ref_contract_id', $invoice_summarize->ref_contract_id ?: -1);
+                        })
+                        ->update(['ref_status_id' => 4]);
                     // $invoice_summarize->ref_contract_id;
                     /////////////////////////////////////////////////////////////////////////////////////////////////////
                     $invoice_bad_debt = RentBill::where('ref_contract_id', $invoice_summarize->ref_contract_id)->where('ref_type_id', 5)->first(); // บิลหนี้สูญ
@@ -7931,11 +7942,17 @@ $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
                                     WHERE r2.ref_room_id = r1.ref_room_id
                                 )');
 
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
+        $branchIds = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (?scope=project)
+
         $results = Room::orderBy('rooms.ref_floor_id','ASC')
                             ->orderBy('rooms.name', 'ASC')
-                            ->whereHas('floor.building', function ($query) {
-                                $query->where('ref_branch_id', session("branch_id"));
+                            ->whereHas('floor.building', function ($query) use ($branchIds) {
+                                $query->whereIn('ref_branch_id', $branchIds);
                             })
+                            // สาขาของห้อง (คอลัมน์สาขา) — floors/buildings 1 แถวต่อห้อง ไม่ทำให้แถวซ้ำ
+                            ->leftJoin('floors as export_floors', 'rooms.ref_floor_id', '=', 'export_floors.id')
+                            ->leftJoin('buildings as export_buildings', 'export_floors.ref_building_id', '=', 'export_buildings.id')
                             ->leftJoinSub($latestRoomForRent, 'room_for_rents', function ($join) {
                                 $join->on('rooms.id', '=', 'room_for_rents.ref_room_id');
                             })
@@ -7964,16 +7981,19 @@ $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
                                         WHEN MAX(rooms.status) = 1 THEN "ห้องจอง"
                                         WHEN MAX(rooms.status) = 2 THEN "มีผู้พักอาศัย"
                                     END as status_name
-                                ')
-                            )->get();
-        $data = 
+                                '),
+                                DB::raw('MAX(export_buildings.ref_branch_id) as export_branch_id')
+                            )
+                            ->when($isProject, fn($q) => $q->reorder('export_branch_id')->orderBy('rooms.ref_floor_id', 'ASC')->orderBy('rooms.name', 'ASC')) // ทั้งโครงการ: เรียงตามสาขาก่อน
+                            ->get();
+        $data =
         [
-            [ Branch::find(session('branch_id'))->name ],
-            [
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ผู้เช่า",
                 "สถานะ"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $row){
@@ -7987,11 +8007,11 @@ $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
                 $status = $row->status_name;
             }
 
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->room_name,
                         $name,
                         $status,
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();

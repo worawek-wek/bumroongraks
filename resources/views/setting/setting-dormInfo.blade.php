@@ -30,6 +30,15 @@
         border-top: 65px solid #54BAB9;
         border-right: 65px solid transparent;
     }
+/* โครงการ: ชื่อโครงการซ้าย | การ์ดเลือกสาขาเรียงต่อกันด้านขวา */
+.pb-label { font-size: 1.05rem; font-weight: 600; color: #2b3040; text-transform: none; }
+@media (min-width: 768px) { .pb-divider { border-left: 1px solid #e3e5ec; padding-left: 1.5rem; } }
+.pb-list { display: flex; flex-wrap: wrap; gap: .55rem .6rem; }
+/* สาขาในโครงการ (แสดงอย่างเดียว) */
+.pb-member { display: inline-flex; align-items: center; gap: .5rem; padding: .5rem 1rem; border: 1px solid #e3e5ec; border-radius: .7rem; background: #f8f9fb; color: #2b3040; }
+.pb-member i { color: #54BAB9; font-size: 1.15rem; }
+.pb-member.pb-self { border-color: #54BAB9; background: #f1fafa; }
+.pb-member small { color: #6b7080; }
 </style>
 
 <body>
@@ -167,6 +176,81 @@
                                         </form>
                                     </div>
                                 </div>
+
+                                {{-- โครงการ (กลุ่มสาขา): ใช้ตอนออก Excel เลือก "เฉพาะสาขานี้" หรือ "ทั้งโครงการ" — บิล/ใบเสร็จยังแยกตามสาขาเหมือนเดิม --}}
+                                @php $myProjectId = $branch->ref_project_id; @endphp
+                                <div class="card mb-3">
+                                    <div class="card-header border-bottom border-light">
+                                        <h5 class="mb-0"><i class="ti ti-building-community text-main me-1"></i>จัดการโครงการ</h5>
+                                    </div>
+                                    <div class="card-body pt-4">
+                                        <form id="project_form">
+                                            @csrf
+                                            <div class="row g-3">
+                                                <div class="col-md-3">
+                                                    <label class="form-label pb-label">โครงการ</label>
+                                                    <select name="project_id" id="pb_project" class="form-select">
+                                                        <option value="" @selected(!$myProjectId)>— ไม่อยู่ในโครงการ —</option>
+                                                        @foreach ($projects as $pj)
+                                                            <option value="{{ $pj->id }}" @selected($myProjectId == $pj->id)>{{ $pj->name }}</option>
+                                                        @endforeach
+                                                        <option value="new">+ สร้างโครงการใหม่</option>
+                                                    </select>
+                                                </div>
+                                                <div class="col-md-9 pb-divider">
+                                                    {{-- ไม่อยู่ในโครงการ --}}
+                                                    <div class="pb-pane" data-pane="">
+                                                        <div class="text-muted pt-md-4">
+                                                            @if ($myProjectId)
+                                                                ตอนนี้สาขานี้อยู่ในโครงการ {{ optional($branch->project)->name }} — กด "ออกจากโครงการ" เพื่อนำสาขานี้ออก
+                                                            @else
+                                                                สาขานี้ยังไม่อยู่ในโครงการใด — เลือกโครงการที่มีอยู่ หรือสร้างโครงการใหม่
+                                                            @endif
+                                                        </div>
+                                                    </div>
+                                                    {{-- โครงการที่มีอยู่: แสดงสาขาในโครงการอย่างเดียว --}}
+                                                    @foreach ($projects as $pj)
+                                                        <div class="pb-pane" data-pane="{{ $pj->id }}">
+                                                            <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+                                                                <label class="form-label pb-label mb-0">สาขาในโครงการ {{ $pj->name }}</label>
+                                                                @if ($pj->can_delete)
+                                                                    <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 pb-delete" data-id="{{ $pj->id }}" data-name="{{ $pj->name }}" data-count="{{ $pj->branches->count() }}">
+                                                                        <i class="ti ti-trash me-1"></i>ลบโครงการ
+                                                                    </button>
+                                                                @endif
+                                                            </div>
+                                                            <div class="pb-list">
+                                                                @foreach ($pj->branches as $mb)
+                                                                    <span class="pb-member {{ $mb->id == $branch->id ? 'pb-self' : '' }}">
+                                                                        <i class="ti ti-building"></i>{{ trim($mb->name) }}@if ($mb->id == $branch->id) <small>(สาขานี้)</small>@endif
+                                                                    </span>
+                                                                @endforeach
+                                                            </div>
+                                                            @if ($pj->branches->isEmpty())
+                                                                <div class="text-muted small">ยังไม่มีสาขาในโครงการนี้</div>
+                                                            @endif
+                                                            @if ($myProjectId == $pj->id)
+                                                                <div class="text-success small mt-2"><i class="ti ti-circle-check me-1"></i>สาขานี้อยู่ในโครงการนี้แล้ว</div>
+                                                            @endif
+                                                        </div>
+                                                    @endforeach
+                                                    {{-- สร้างโครงการใหม่: กรอกชื่อ แล้วสาขานี้เข้าโครงการ (สาขาอื่นเลือกเข้าเองจากหน้าของสาขานั้น) --}}
+                                                    <div class="pb-pane" data-pane="new">
+                                                        <div class="row g-3">
+                                                            <div class="col-md-5">
+                                                                <label class="form-label pb-label">ชื่อโครงการ</label>
+                                                                <input name="name" id="pb_name" type="text" class="form-control" maxlength="255" placeholder="เช่น Raveevan">
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-sm-12 text-center">
+                                                    <button type="submit" id="pb_submit" class="btn btn-main"><i class="ti ti-device-floppy me-2"></i><span>บันทึกโครงการ</span></button>
+                                                </div>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -193,6 +277,79 @@
     <!-- / Layout wrapper -->
          @include('layout/inc_js')
          <script>
+            // เลือกโครงการ: แสดงแผงตามตัวเลือก + เปลี่ยนปุ่ม (ออกจากโครงการ / เข้าโครงการนี้ / สร้างโครงการ)
+            var PB_CURRENT = '{{ $myProjectId }}';
+            function pbApply() {
+                var v = $('#pb_project').val();
+                $('#project_form .pb-pane').each(function () { $(this).toggle(String($(this).data('pane')) === v); });
+                $('#pb_name').prop('disabled', v !== 'new');
+                var label = '', show = true;
+                if (v === '') { label = 'ออกจากโครงการ'; show = PB_CURRENT !== ''; }
+                else if (v === 'new') { label = 'สร้างโครงการ'; }
+                else if (v === PB_CURRENT) { show = false; }
+                else { label = 'เข้าโครงการนี้'; }
+                $('#pb_submit span').text(label);
+                $('#pb_submit').toggleClass('d-none', !show); // d-none (!important) กันธีมทับ display
+            }
+            $('#pb_project').on('change', pbApply);
+            pbApply();
+
+            // ลบโครงการ (ทุกสาขาในโครงการจะไม่อยู่ในโครงการ)
+            $('.pb-delete').on('click', function () {
+                var id = $(this).data('id'), name = $(this).data('name'), count = Number($(this).data('count'));
+                Swal.fire({
+                    title: 'ลบโครงการ ' + name + '?',
+                    text: count ? 'สาขาในโครงการ ' + count + ' สาขาจะไม่อยู่ในโครงการใด' : 'โครงการนี้ไม่มีสาขาแล้ว',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'ลบ',
+                    cancelButtonText: 'ยกเลิก'
+                }).then(function (r) {
+                    if (!r.isConfirmed) return;
+                    $.ajax({
+                        url: '/setting/dorm-info/project/delete/' + id,
+                        type: 'POST',
+                        data: { _token: '{{ csrf_token() }}' },
+                        success: function () { Swal.fire('ลบโครงการเรียบร้อยแล้ว', '', 'success').then(() => location.reload()); },
+                        error: function (xhr) { Swal.fire('เกิดข้อผิดพลาด', (xhr.responseJSON && xhr.responseJSON.message) || '', 'error'); }
+                    });
+                });
+            });
+
+            // บันทึกโครงการ (กลุ่มสาขา)
+            $('#project_form').on('submit', function(event) {
+                event.preventDefault();
+                var form = this;
+                var v = $('#pb_project').val();
+                var pname = $.trim($('#pb_name').val());
+                if (v === 'new' && !pname) {
+                    return Swal.fire('กรุณากรอกชื่อโครงการ', '', 'warning');
+                }
+                Swal.fire({
+                    title: 'ยืนยันการบันทึก?',
+                    text: v === '' ? 'นำสาขานี้ออกจากโครงการ'
+                        : v === 'new' ? 'สร้างโครงการ ' + pname + ' และให้สาขานี้เข้าโครงการ'
+                        : 'ให้สาขานี้เข้าโครงการ ' + $('#pb_project option:selected').text(),
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'ตกลง',
+                    cancelButtonText: 'ยกเลิก'
+                }).then((result) => {
+                    if (!result.isConfirmed) return;
+                    $.ajax({
+                        url: '/setting/dorm-info/project',
+                        type: 'POST',
+                        data: $(form).serialize(),
+                        success: function() {
+                            Swal.fire('บันทึกโครงการเรียบร้อยแล้ว', '', 'success').then(() => location.reload());
+                        },
+                        error: function(xhr) {
+                            Swal.fire('เกิดข้อผิดพลาด', (xhr.responseJSON && xhr.responseJSON.message) || '', 'error');
+                        }
+                    });
+                });
+            });
+
             $('#update_branch').on('submit', function(event) {
                 event.preventDefault(); // ป้องกันการส่งฟอร์มปกติ
                 if(!this.checkValidity()) {

@@ -1394,15 +1394,18 @@ $invoiceCode = 'INV'. $year
                                 ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
                                 ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                                 ->where('rent_bills.ref_type_id', 1)
                                 // ->where('rent_bills.ref_status_id', '!=', 3)
                                 ->distinct('rent_bills.id')
-                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'rooms.furniture_rental', 'rooms.air_rental', 'renters.phone')
+                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'rooms.furniture_rental', 'rooms.air_rental', 'renters.phone', 'buildings.ref_branch_id as export_branch_id')
                                 ->get();
         $branch = Branch::find(session("branch_id"));
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา + รวมคอลัมน์บริการทุกสาขา (จับคู่ตามชื่อบริการ)
 
-        $service = Service::where('ref_branch_id', session("branch_id"))
+        $service = $isProject
+                    ? Service::whereIn('ref_branch_id', $this->exportBranchIds())->orderBy('id')->pluck('name')->unique()->values()->toArray()
+                    : Service::where('ref_branch_id', session("branch_id"))
                             ->pluck('name')
                             ->toArray();
         
@@ -1430,12 +1433,12 @@ $invoiceCode = 'INV'. $year
 
         $data =  [
                     [
-                        $branch->name
+                        $isProject ? $this->exportScopeName() : $branch->name
                     ],
                     [
                         "บิลค่าเช่าห้องเดือน".date('m-Y')
                     ],
-                    array_merge($data_1, $service, $data_2)
+                    array_merge($isProject ? ["สาขา"] : [], $data_1, $service, $data_2)
 
                 ];
         // eager load กัน N+1 (room_monthly_rent → room.room_has_rent_item, total_amount → payment_list, ที่อยู่ → room_for_rent.renter)
@@ -1470,7 +1473,21 @@ $invoiceCode = 'INV'. $year
                         $row->phone
             ];
             
-            $service_price = Service::where('services.ref_branch_id', session('branch_id'))
+            if ($isProject) {
+                // ทั้งโครงการ: ราคาบริการตามสาขาของห้องนั้น จับคู่คอลัมน์ตามชื่อบริการ (สาขาที่ไม่มีบริการนั้น = 0)
+                $price_by_name = [];
+                foreach (Service::where('services.ref_branch_id', $row->export_branch_id)
+                            ->leftJoin('room_has_services', function ($join) use ($row) {
+                                $join->on('services.id', '=', 'room_has_services.ref_service_id')
+                                    ->where('room_has_services.ref_room_id', $row->room_id);
+                            })
+                            ->selectRaw('services.name as name, COALESCE(room_has_services.price, 0) as price')
+                            ->get() as $sv) {
+                    $price_by_name[$sv->name] = ($price_by_name[$sv->name] ?? 0) + $sv->price;
+                }
+                $service_price = array_map(fn ($name) => $price_by_name[$name] ?? 0, $service);
+            } else {
+                $service_price = Service::where('services.ref_branch_id', session('branch_id'))
                                             ->leftJoin('room_has_services', function ($join) use ($row) {
                                                 $join->on('services.id', '=', 'room_has_services.ref_service_id')
                                                     ->where('room_has_services.ref_room_id', $row->room_id);
@@ -1478,8 +1495,9 @@ $invoiceCode = 'INV'. $year
                                             ->selectRaw('COALESCE(room_has_services.price, 0) as price')
                                             ->pluck('price')
                                             ->toArray();
+            }
 
-            $data[] = array_merge($data_list, $service_price, $data_list_2);
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], $data_list, $service_price, $data_list_2);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -1512,29 +1530,30 @@ $invoiceCode = 'INV'. $year
                                 ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
                                 ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                                 ->where('rent_bills.ref_type_id', 1)
                                 ->where('rent_bills.ref_status_id', '!=', 3)
                                 ->distinct('rent_bills.id')
-                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent')
+                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'buildings.ref_branch_id as export_branch_id')
                                 ->get()
                                 ->load(['receipt', 'status', 'payment_list']); // eager load กัน N+1 (เดิมยิง query ทีละแถว)
 
         $branch = Branch::find(session("branch_id"));
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data =
         [
             [
-                $branch->name
+                $isProject ? $this->exportScopeName() : $branch->name
             ],
             [
                 "ใบสรุปบิล"
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ผู้เช่า",
                 "จำนวนเงินรวม",
                 "สถานะบิล"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $row){
@@ -1545,12 +1564,12 @@ $invoiceCode = 'INV'. $year
                 $status = $row->status->name;
             }
 
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->room_name,
                         $row->prefix.' '.$row->renter_name,
                         number_format($row->total_amount),
                         $status
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();

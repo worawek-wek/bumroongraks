@@ -169,10 +169,10 @@ class AuditController extends Controller
                                 ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
                                 ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                                 ->distinct('rent_bills.id')
-                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent');
-        
+                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'buildings.ref_branch_id as export_branch_id');
+
         $monthFrom = Carbon::parse($request->month_from)->startOfDay();
         $monthTo   = Carbon::parse($request->month_to)->endOfDay();
 
@@ -185,12 +185,13 @@ class AuditController extends Controller
                             ->load(['receipt', 'status', 'payment_list']); // eager load กัน N+1 (เดิมยิง query ทีละแถว)
 
         $branch = Branch::find(session("branch_id"));
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $type = [ 8 => "ใบแจ้งหนี้ล่วงหน้า", 7 => "ใบย้ายออก(สรุป)", 6 => "คืนเงินประกัน(ย้ายออก)", 5 => "หนี้สูญ", 4 => "ย้ายออก(ใบเสร็จย้ายออก)", 3 => "ค่าจองห้อง", 2 => "ค่าเงินประกันห้อง", 1 => "ค่าเช่ารายเดือน"];
 
-        $data = 
+        $data =
         [
             [
-                'ข้อมูลยานพาหนะ '.$branch->name
+                'ข้อมูลยานพาหนะ '.($isProject ? $this->exportScopeName() : $branch->name)
             ],
             [
                 'รายงานใบแจ้งหนี้ วันที่ '.date('d/m/Y',strtotime($startDate)).' - '.date('d/m/Y',strtotime($endDate))
@@ -198,7 +199,7 @@ class AuditController extends Controller
             [
 
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "วันที่",
                 "เลขที่เอกสาร",
                 "ประเภท",
@@ -208,7 +209,7 @@ class AuditController extends Controller
                 "ภาษีมูลค่าเพิ่ม",
                 "รวมสุทธิ",
                 "สถานะ"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $row){
@@ -221,7 +222,7 @@ class AuditController extends Controller
                     $status = optional($row->status)->name ?? ((int) $row->ref_status_id === 0 ? 'ยกเลิก' : '-');
             }
 
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         date('d/m/Y', strtotime($row->created_at)),
                         $row->invoice_number,
                         $type[$row->ref_type_id] ?? '-',
@@ -231,8 +232,8 @@ class AuditController extends Controller
                         0,
                         number_format($row->total_amount),
                         $status
-                        
-            ];
+
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -260,9 +261,9 @@ class AuditController extends Controller
                                 ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
                                 ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                                 ->distinct('receipts.id')
-                                ->select('receipts.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent')
+                                ->select('receipts.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'buildings.ref_branch_id as export_branch_id')
                                 ->with(['payment_list', 'invoice.payment_electricity']);
 
         if(@$request->search){
@@ -308,9 +309,8 @@ class AuditController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
 
-        $sheet->setCellValue('A1', @$branch->name);
-        $sheet->setCellValue('A2', 'รายงานใบเสร็จรับเงิน วันที่ '.date('d/m/Y',strtotime($startDate)).' - '.date('d/m/Y',strtotime($endDate)));
-        $sheet->getStyle('A1:A2')->getFont()->setBold(true);
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (แทรกคอลัมน์ A ตอนท้าย)
+        $branchCells = []; // แถว => ชื่อสาขา
 
         $headerRow = 4;
         $sheet->fromArray($headers, null, 'A'.$headerRow);
@@ -358,6 +358,7 @@ class AuditController extends Controller
                 $cancelled ? 'ยกเลิกแล้ว' : 'ชำระเงินแล้ว',
                 $cancelled ? $item->cancel_remark : $item->remark,
             ], null, 'A'.$row, true);
+            $branchCells[$row] = $this->exportBranchName($item->export_branch_id);
 
             $sheet->getStyle('N'.$row)->getFill()
                   ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
@@ -415,6 +416,32 @@ class AuditController extends Controller
         foreach ($widths as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
         }
+
+        // ทั้งโครงการ: แทรกคอลัมน์ "สาขา" หน้าสุด (คอลัมน์/สไตล์/แถวรวมเดิมเลื่อนไปทางขวาให้อัตโนมัติ)
+        if ($isProject) {
+            $sheet->insertNewColumnBefore('A', 1);
+            $sheet->setCellValue('A'.$headerRow, 'สาขา');
+            foreach ($branchCells as $r => $name) {
+                $sheet->setCellValue('A'.$r, $name);
+            }
+            $sheet->getColumnDimension('A')->setWidth(16);
+            $sheet->getStyle('A'.$headerRow.':A'.$countRow)->applyFromArray([
+                'borders' => ['allBorders' => ['borderStyle' => \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN]],
+            ]);
+            $sheet->getStyle('A'.$headerRow)->applyFromArray([
+                'font' => ['bold' => true],
+                'alignment' => [
+                    'horizontal' => \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
+                    'vertical'   => \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER,
+                    'wrapText'   => true,
+                ],
+            ]);
+        }
+
+        // หัวรายงาน (เขียนหลังแทรกคอลัมน์ เพื่อให้อยู่ A1:A2 เสมอ)
+        $sheet->setCellValue('A1', $isProject ? $this->exportScopeName() : @$branch->name);
+        $sheet->setCellValue('A2', 'รายงานใบเสร็จรับเงิน วันที่ '.date('d/m/Y',strtotime($startDate)).' - '.date('d/m/Y',strtotime($endDate)));
+        $sheet->getStyle('A1:A2')->getFont()->setBold(true);
 
         $fileName = "upload/export_excel/รายงานใบเสร็จรับเงิน-เดือน-".date('d-m-Y',strtotime($startDate)).'-'.date('d-m-Y',strtotime($endDate)).".xlsx";
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา

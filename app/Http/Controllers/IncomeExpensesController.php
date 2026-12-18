@@ -1152,7 +1152,8 @@ class IncomeExpensesController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         
-        $results = IncomeExpenses::with(['receipt.payment_list', 'receipt.renter', 'room', 'user', 'category'])->where('ref_branch_id', session("branch_id"))->whereIn('type', array_keys(array_filter([1 => Perm::allowed(Perm::INCOME_VIEW), 2 => Perm::allowed(Perm::EXPENSE_VIEW)])) ?: [0])->orderBy('id','DESC');
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ (?scope=project) → เพิ่มคอลัมน์สาขา
+        $results = IncomeExpenses::with(['receipt.payment_list', 'receipt.renter', 'room', 'user', 'category'])->whereIn('ref_branch_id', $this->exportBranchIds())->whereIn('type', array_keys(array_filter([1 => Perm::allowed(Perm::INCOME_VIEW), 2 => Perm::allowed(Perm::EXPENSE_VIEW)])) ?: [0])->orderBy('id','DESC');
 
         if(@$request->search){
             $results = $results->Where(function ($query) use ($request) {
@@ -1214,7 +1215,7 @@ class IncomeExpensesController extends Controller
 
         $data =
         [
-            [ Branch::find(session('branch_id'))->name ],
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             [ $title ],
             [
                 'รายงาน'.$typeName.'ประจำ วันที่ '.$dateText.(self::isBillMode($request) ? ' (แสดงข้อมูลตามเลขที่บิล)' : '')
@@ -1226,7 +1227,7 @@ class IncomeExpensesController extends Controller
             [ 'รวมทั้งหมด', $sumIncome - $sumExpenses ],
             [],
             // คอลัมน์เหมือนรายงาน Hoganice ทุกคอลัมน์ (9 คอลัมน์ A-I, สรุปประชุม 03/12/2569)
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "วันที่",
                 "เลขที่ใบเสร็จ",
                 "รายละเอียด",
@@ -1236,7 +1237,7 @@ class IncomeExpensesController extends Controller
                 "จำนวนเงิน",
                 "โดย",
                 "หมายเหตุ"
-            ]
+            ])
         ];
         foreach($results as $key=>$row){
             // จำนวนเงินเป็นตัวเลขจริง (รายจ่ายติดลบ / ใบยกเลิก = 0) ให้ Excel รวม/กรองได้ — แสดงผลแบบ #,##0.00 เหมือน Hoganice
@@ -1248,7 +1249,7 @@ class IncomeExpensesController extends Controller
                 $remark = trim('ยกเลิกใบเสร็จแล้ว '.$remark);
             }
 
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->ref_branch_id)] : [], [
                         date('d/m/Y',strtotime($row->date)),
                         $row->receipt->receipt_number ?? '-',
                         @$row->label,
@@ -1258,8 +1259,12 @@ class IncomeExpensesController extends Controller
                         $amount,
                         optional($row->user)->name,
                         $remark,
-            ];
+            ]);
         }
+        // คอลัมน์ของตาราง (แถว 10 ขึ้นไป) เลื่อนขวา 1 ช่องเมื่อมีคอลัมน์สาขา — ส่วนหัว/สรุป (แถว 1-8) อยู่ที่เดิม
+        $col = fn ($letter) => \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(
+            \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($letter) + ($isProject ? 1 : 0)
+        );
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data, null, 'A1', true); // strict null: ยอด 0 ต้องแสดงเป็น 0.00 (ไม่งั้นช่องว่าง)
@@ -1275,16 +1280,16 @@ class IncomeExpensesController extends Controller
 
         // หัวรายงาน + ส่วนสรุป (แถว 1-8) ชิดซ้าย ตัวหนา / ยอดสรุปชิดขวา รูปแบบ 0,000.00
         // คอลัมน์ A-B ไม่ autosize ตามข้อความสรุป (ไม่งั้นคอลัมน์ลำดับ/วันที่กว้างเกิน) → กำหนดความกว้างเอง
-        $sheet->getStyle('A1:I8')->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_LEFT);
-        $sheet->getStyle('A1:I8')->getFont()->setBold(true);
+        $sheet->getStyle('A1:'.$col('I').'8')->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_LEFT);
+        $sheet->getStyle('A1:'.$col('I').'8')->getFont()->setBold(true);
         $sheet->getStyle('B6:B8')->getNumberFormat()->setFormatCode('#,##0.00');
         $sheet->getStyle('B6:B8')->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle('A10:I10')->getFont()->setBold(true); // หัวตาราง
+        $sheet->getStyle('A10:'.$col('I').'10')->getFont()->setBold(true); // หัวตาราง
         if ($sheet->getHighestRow() > 10) {
-            $sheet->getStyle('G11:G'.$sheet->getHighestRow())->getNumberFormat()->setFormatCode('#,##0.00'); // จำนวนเงิน
+            $sheet->getStyle($col('G').'11:'.$col('G').$sheet->getHighestRow())->getNumberFormat()->setFormatCode('#,##0.00'); // จำนวนเงิน
         }
         // ห้อง / ชื่อผู้เช่า / หมายเหตุ เป็นข้อความเสมอ (กันเลขล้วนถูกแปลงเป็นตัวเลข)
-        foreach (['D', 'E', 'I'] as $textCol) {
+        foreach ([$col('D'), $col('E'), $col('I')] as $textCol) {
             for ($r = 11; $r <= $sheet->getHighestRow(); $r++) {
                 $cell = $sheet->getCell($textCol.$r);
                 $cell->setValueExplicit((string) $cell->getValue(), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
@@ -1292,6 +1297,9 @@ class IncomeExpensesController extends Controller
         }
         $sheet->getColumnDimension('A')->setAutoSize(false)->setWidth(16);
         $sheet->getColumnDimension('B')->setAutoSize(false)->setWidth(16);
+        if ($isProject) {
+            $sheet->getColumnDimension('C')->setAutoSize(false)->setWidth(16); // เลขที่ใบเสร็จ (เลื่อนจาก B)
+        }
 
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);

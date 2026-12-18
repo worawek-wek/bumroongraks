@@ -437,13 +437,14 @@ class MeterController extends Controller
         //////// หา เดือนก่อนหน้า จบ
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         // ตัวอย่างข้อมูล
         $results = Room::orderBy('rooms.name')
                         ->leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
                         ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
                         ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
                         ->Where('meters.month', $month)->Where('meters.year', $year)
-                        ->where('ref_branch_id',session("branch_id"))
+                        ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                         ->with([
                             // 'meterCurrent' => fn($q) => $q->where('month', $month)->where('year', $year),
                             'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
@@ -451,9 +452,10 @@ class MeterController extends Controller
                         // ->WhereHas('room_for_rent', function ($query) {
                         //     $query->where('status', 0); // กรอง User ที่มี Position status = 'active'
                         // })
-                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id');
-                        
-                        
+                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id', 'buildings.ref_branch_id as export_branch_id')
+                        ->when($isProject, fn($q) => $q->reorder('buildings.ref_branch_id')->orderBy('rooms.name')); // ทั้งโครงการ: เรียงตามสาขาก่อน
+
+
         if ($request->building != "all") {
             // return 456;
             $results->whereHas('floor', function ($query) use ($request) {
@@ -466,31 +468,31 @@ class MeterController extends Controller
         }
 
         $results = $results->get();
-        $data = 
+        $data =
         [
-            [ Branch::find(session('branch_id'))->name ],
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์ไฟ'],
             [
                 'เดือน '.date('m/Y', strtotime($year.'-'.$month))
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ชั้น",
                 "ห้อง",
                 "เลขมิเตอร์ไฟฟ้าก่อนหน้า",
                 "เลขมิเตอร์ไฟฟ้าล่าสุด",
                 "หน่วยที่ใช้"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $key=>$row){
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->floor_name,
                         $row->room_name,
                         (string) intval(optional($row->meterPrevious)->electricity_unit),
                         (string) intval($row->electricity_unit),
                         // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
                         (string) (intval($row->electricity_unit) === 0 ? 0 : intval($row->electricity_unit) - intval(optional($row->meterPrevious)->electricity_unit ?? 0)),
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -530,13 +532,14 @@ class MeterController extends Controller
         //////// หา เดือนก่อนหน้า จบ
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         // ตัวอย่างข้อมูล
         $results = Room::orderBy('rooms.name')
                         ->leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
                         ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
                         ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
                         ->Where('meters.month', $month)->Where('meters.year', $year)
-                        ->where('ref_branch_id',session("branch_id"))
+                        ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                         ->with([
                             // 'meterCurrent' => fn($q) => $q->where('month', $month)->where('year', $year),
                             'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
@@ -544,9 +547,10 @@ class MeterController extends Controller
                         // ->WhereHas('room_for_rent', function ($query) {
                         //     $query->where('status', 0); // กรอง User ที่มี Position status = 'active'
                         // })
-                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id');
-                        
-                        
+                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id', 'buildings.ref_branch_id as export_branch_id')
+                        ->when($isProject, fn($q) => $q->reorder('buildings.ref_branch_id')->orderBy('rooms.name')); // ทั้งโครงการ: เรียงตามสาขาก่อน
+
+
         if ($request->building != "all") {
             // return 456;
             $results->whereHas('floor', function ($query) use ($request) {
@@ -559,31 +563,31 @@ class MeterController extends Controller
         }
 
         $results = $results->get();
-        $data = 
+        $data =
         [
-            [ Branch::find(session('branch_id'))->name ],
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์น้ำ'],
             [
                 'เดือน '.date('m/Y', strtotime($year.'-'.$month))
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ชั้น",
                 "ห้อง",
                 "เลขมิเตอร์น้ำก่อนหน้า",
                 "เลขมิเตอร์น้ำล่าสุด",
                 "หน่วยที่ใช้",
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $key=>$row){
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->floor_name,
                         $row->room_name,
                         (string) intval(optional($row->meterPrevious)->water_unit),
                         (string) intval($row->water_unit),
                         // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
                         (string) (intval($row->water_unit) === 0 ? 0 : intval($row->water_unit) - intval(optional($row->meterPrevious)->water_unit ?? 0)),
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -623,26 +627,28 @@ class MeterController extends Controller
         //////// หา เดือนก่อนหน้า จบ
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         // ตัวอย่างข้อมูล
         $results = Room::orderBy('rooms.name')
                         ->leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
                         ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
                         ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
                         ->Where('meters.month', $month)->Where('meters.year', $year)
-                        ->where('ref_branch_id',session("branch_id"))
+                        ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                         ->with([
                             'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
                             ])
-                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id')
+                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id', 'buildings.ref_branch_id as export_branch_id')
+                        ->when($isProject, fn($q) => $q->reorder('buildings.ref_branch_id')->orderBy('rooms.name')) // ทั้งโครงการ: เรียงตามสาขาก่อน
                         ->get();
-        $data = 
+        $data =
         [
-            [ Branch::find(session('branch_id'))->name ],
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์น้ำ'],
             [
                 'เดือน '.date('m/Y', strtotime($year.'-'.$month))
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "ชั้น",
                 "ห้อง",
                 "เลขมิเตอร์น้ำก่อนหน้า",
@@ -651,7 +657,7 @@ class MeterController extends Controller
                 "เลขมิเตอร์ไฟฟ้าก่อนหน้า",
                 "เลขมิเตอร์ไฟฟ้าล่าสุด",
                 "หน่วยที่ใช้"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $key=>$row){
@@ -666,7 +672,7 @@ class MeterController extends Controller
                 $ele_unit_used = intval($row->electricity_unit) - intval(@$row->meterPrevious->electricity_unit);
             }
 
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->floor_name,
                         $row->room_name,
                         (string) (@$row->meterPrevious->water_unit),
@@ -675,7 +681,7 @@ class MeterController extends Controller
                         (string) (@$row->meterPrevious->electricity_unit),
                         (string) ($row->electricity_unit),
                         (string) $ele_unit_used,
-            ];
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();

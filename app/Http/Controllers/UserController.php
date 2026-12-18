@@ -523,41 +523,44 @@ class UserController extends Controller
     {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        // ดึงข้อมูลผู้ใช้เฉพาะสาขาปัจจุบัน (ป้องกันข้อมูลซ้ำ)
+        // ดึงข้อมูลผู้ใช้เฉพาะสาขาปัจจุบัน (ป้องกันข้อมูลซ้ำ) / ทั้งโครงการ (?scope=project)
+        // ทั้งโครงการ: 1 แถวต่อ 1 สาขาที่พนักงานสังกัด (พนักงานที่อยู่หลายสาขาในโครงการจะมีหลายแถว แยกด้วยคอลัมน์สาขา)
+        $isProject = $this->exportIsProject();
         $results = User::join('user_has_branchs', 'users.id', '=', 'user_has_branchs.ref_user_id')
-                      ->where('user_has_branchs.ref_branch_id', session('branch_id'))
-                      ->select('users.*')
-                      ->distinct()
-                      ->orderBy('users.id','DESC')
+                      ->whereIn('user_has_branchs.ref_branch_id', $this->exportBranchIds())
+                      ->select('users.*', 'user_has_branchs.ref_branch_id as export_branch_id')
+                      ->distinct();
+        if ($isProject) {
+            $results = $results->orderBy('user_has_branchs.ref_branch_id', 'ASC'); // จัดกลุ่มตามสาขา
+        }
+        $results = $results->orderBy('users.id','DESC')
                       ->get();
-        $data = 
+        $data =
         [
-            [ Branch::find(session('branch_id'))->name ],
+            [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูลผู้ใช้งาน'],
             [
                 'รายงานผู้ใช้งาน วันที่ '.date('d/m/Y')
             ],
-            [
-                "ลำดับ",
+            array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
                 "ชื่อพนักงาน",
                 "ชื่อผู้ใช้งาน",
                 "อีเมล",
                 "เบอร์โทรศัพท์",
                 // "เงินเดือน",
                 "วันที่เริ่มทำงาน"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $key=>$row){
-            $data[] = [
-                        $key+1,
+            $data[] = array_merge([$key+1], $isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->name,
                         $row->username,
                         $row->email,
                         $row->phone,
                         // $row->salary,
-                        date('d/m/Y', strtotime($row->work_start_date)),  
-            ];
+                        date('d/m/Y', strtotime($row->work_start_date)),
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();

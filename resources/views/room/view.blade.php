@@ -109,7 +109,8 @@
                         </span>
                       </button>
                     </li>
-                    {{-- ย้ายออกได้ทุกห้องที่มีผู้พักอาศัย (รายวัน/รายเดือน) — ห้องว่าง/ห้องจองไม่แสดง (อยู่ใน @if status == 2) --}}
+                    {{-- ย้ายออกเฉพาะห้องรายเดือนที่มีผู้พักอาศัย — ห้องรายวันใช้ปุ่มเช็คเอาท์ (แท็บผู้เช่า) แทน --}}
+                    @if (optional($room->occupancy)->booking_type != 1)
                     <li class="nav-item" role="presentation">
                       <button class="btn btn-outline-danger nav-link"
                         role="tab" data-bs-toggle="tab" data-bs-target="#navs-pills-top-MoveOut" aria-controls="navs-pills-top-MoveOut" aria-selected="false" tabindex="-1"
@@ -123,6 +124,7 @@
                         </span>
                       </button>
                     </li>
+                    @endif
                     @endif
                     <li class="nav-item" role="presentation">
                       <button class="btn btn-outline-warning nav-link" 

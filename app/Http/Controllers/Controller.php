@@ -85,6 +85,59 @@ class Controller extends BaseController
         return $paginator;
     }
 
+    /* =====================================================================
+     * ขอบเขต export Excel: เฉพาะสาขานี้ (ค่าเริ่มต้น) / ทั้งโครงการ (?scope=project)
+     *   ปุ่ม Excel ทุกหน้าถามผู้ใช้ก่อน (inc_js: exportScope) เมื่อสาขาอยู่ในโครงการที่มี ≥2 สาขาที่ผู้ใช้มีสิทธิ์
+     *   ทั้งโครงการ = เฉพาะสาขาในโครงการที่ผู้ใช้มีสิทธิ์ (user_has_branchs) ; หน้าจอปกติไม่ส่ง scope → สาขาเดียวเสมอ
+     *   ใช้แทน session('branch_id') ใน query ของ export: ->whereIn('x.ref_branch_id', $this->exportBranchIds())
+     * ===================================================================== */
+    private $exportSiblingsCache = null;
+
+    protected function exportSiblings()
+    {
+        if ($this->exportSiblingsCache === null) {
+            $this->exportSiblingsCache = request('scope') === 'project'
+                ? \App\Models\BranchProject::accessibleSiblings(session('branch_id'), \Illuminate\Support\Facades\Auth::id())
+                : collect();
+        }
+        return $this->exportSiblingsCache;
+    }
+
+    // true = export ทั้งโครงการ (ต้องเพิ่มคอลัมน์ "สาขา")
+    protected function exportIsProject(): bool
+    {
+        return $this->exportSiblings()->isNotEmpty();
+    }
+
+    // id สาขาที่ต้อง export
+    protected function exportBranchIds(): array
+    {
+        return $this->exportIsProject()
+            ? $this->exportSiblings()->pluck('id')->map(fn ($id) => (int) $id)->all()
+            : [(int) session('branch_id')];
+    }
+
+    // ชื่อสาขาจาก id (ใช้เติมคอลัมน์ "สาขา")
+    protected function exportBranchName($branchId): string
+    {
+        static $names = null;
+        if ($names === null) {
+            $names = \App\Models\Branch::pluck('name', 'id')->map(fn ($n) => trim((string) $n))->all();
+        }
+        return $names[$branchId] ?? '';
+    }
+
+    // หัวรายงาน/ชื่อไฟล์: ชื่อสาขา หรือ "โครงการ X (สาขา A, B)"
+    protected function exportScopeName(): string
+    {
+        if ($this->exportIsProject()) {
+            $branch = \App\Models\Branch::with('project')->find(session('branch_id'));
+            $names = $this->exportSiblings()->pluck('name')->map(fn ($n) => trim((string) $n))->implode(', ');
+            return 'โครงการ '.trim((string) optional(optional($branch)->project)->name).' ('.$names.')';
+        }
+        return trim((string) optional(\App\Models\Branch::find(session('branch_id')))->name);
+    }
+
     /**
      * สลับสาขาใน session — อนุญาตเฉพาะสาขาที่ผู้ใช้สังกัด (user_has_branchs)
      * เดิมเปิด /dashboard/{id}, /room/set_branch/{id} ได้ทุกสาขา → เข้าสาขาคนอื่นได้

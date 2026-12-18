@@ -315,11 +315,14 @@ class VehicleController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $branch = Branch::find(session("branch_id"));
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
+        $branchIds = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (?scope=project)
+        $scopeName = $isProject ? $this->exportScopeName() : $branch->name; // ชื่อไฟล์
 
         $results = Vehicle::orderBy('vehicles.id','DESC')
                             ->join('vehicle_types', 'vehicles.ref_type_id', '=', 'vehicle_types.id')
-                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) {
-                                $query->where('ref_branch_id', session("branch_id"));
+                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) use ($branchIds) {
+                                $query->whereIn('ref_branch_id', $branchIds);
                             })
                             ->whereHas('room_for_rent.room', function ($query) {
                                 $query->whereIn('rooms.status', [2]);
@@ -342,11 +345,17 @@ class VehicleController extends Controller
             $results = $results->where('vehicles.ref_type_id', $request->ref_type_id);
         }
         $results = $results->get()->load(['room.room_for_rent_s.renter.vehicles.room_for_rent.room', 'type']); // eager load กัน N+1 (เดิมยิง query ซ้อนหลายชั้นทีละแถว)
+        // สาขาของห้อง (ทั้งโครงการเท่านั้น) — ใช้เติมคอลัมน์สาขา + เรียงตามสาขา (sortBy คงลำดับเดิมภายในสาขา)
+        $vehicleBranchId = fn($v) => optional(optional(optional($v->room)->floor)->building)->ref_branch_id;
+        if ($isProject) {
+            $results->load('room.floor.building');
+            $results = $results->sortBy($vehicleBranchId)->values();
+        }
         // หัวตาราง
         $sheet->fromArray([
-            [ 'ข้อมูลยานพาหนะ ' . session('branch_name') ], // แถวแรก เป็นชื่อสาขา
+            [ 'ข้อมูลยานพาหนะ ' . ($isProject ? $this->exportScopeName() : session('branch_name')) ], // แถวแรก เป็นชื่อสาขา
             [], // แถวว่าง
-            [ "วันที่เพิ่มข้อมูล", "เลขห้อง", "ผู้เช่า", "ประเภทรถ", "ทะเบียนรถ", "รายละเอียดรถ", "หมายเหตุ" ] // แถวหัวคอลัมน์
+            array_merge($isProject ? ["สาขา"] : [], [ "วันที่เพิ่มข้อมูล", "เลขห้อง", "ผู้เช่า", "ประเภทรถ", "ทะเบียนรถ", "รายละเอียดรถ", "หมายเหตุ" ]) // แถวหัวคอลัมน์
         ], null, 'A1');
 
         $rowNum = 4; // เริ่มเขียนข้อมูลแถวที่ 4
@@ -366,9 +375,10 @@ class VehicleController extends Controller
                 $renterName = $renter->prefix . ' ' . $renter->name . ' ' . $renter->surname;
                 $vehicles = $renter->vehicles ?? [];
 
+                $branchCol = $isProject ? [$this->exportBranchName($vehicleBranchId($room))] : []; // คอลัมน์สาขา (ทั้งโครงการ)
                 if (!empty($vehicles)) {
                     foreach ($vehicles as $vehicle) {
-                        $sheet->fromArray([
+                        $sheet->fromArray(array_merge($branchCol, [
                             $rentData->created_at->format('d/m/Y'), // วันที่เพิ่มข้อมูล
                             $vehicle->room_for_rent->room->name,                             // เลขห้อง
                             $renterName,                             // ผู้เช่า
@@ -376,12 +386,12 @@ class VehicleController extends Controller
                             (string) " $vehicle->car_registration",             // ทะเบียนรถ
                             (string) $vehicle->detail,                        // รายละเอียดรถ
                             $vehicle->remark                         // หมายเหตุ
-                        ], null, 'A' . $rowNum);
+                        ]), null, 'A' . $rowNum);
                         $rowNum++;
                     }
                 } else {
                     // ถ้าไม่มีรถ
-                    $sheet->fromArray([
+                    $sheet->fromArray(array_merge($branchCol, [
                         $rentData->created_at->format('Y-m-d'),
                         $room->name,
                         $renterName,
@@ -389,7 +399,7 @@ class VehicleController extends Controller
                         '',
                         '',
                         ''
-                    ], null, 'A' . $rowNum);
+                    ]), null, 'A' . $rowNum);
                     $rowNum++;
                 }
             }
@@ -399,8 +409,8 @@ class VehicleController extends Controller
         // บันทึกไฟล์
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
+        $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
+        return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
         // ตัวอย่างข้อมูล
         
         return $results = Room::whereIn('status', [2])
@@ -467,11 +477,13 @@ class VehicleController extends Controller
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         // ตัวอย่างข้อมูล
-        
+        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
+        $branchIds = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (?scope=project)
+
         $results = Vehicle::orderBy('vehicles.id','DESC')
                             ->join('vehicle_types', 'vehicles.ref_type_id', '=', 'vehicle_types.id')
-                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) {
-                                $query->where('ref_branch_id', session("branch_id"));
+                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) use ($branchIds) {
+                                $query->whereIn('ref_branch_id', $branchIds);
                             })
                             ->whereHas('room_for_rent', function ($query) {
                                 $query->whereIn('status', [0]);
@@ -493,17 +505,25 @@ class VehicleController extends Controller
 
         $results = $results->get()->load(['room_for_rent.room', 'renter', 'type']); // eager load กัน N+1
 
-        $branch = Branch::find(session("branch_id"));
+        // สาขาของห้อง (ทั้งโครงการเท่านั้น) — ใช้เติมคอลัมน์สาขา + เรียงตามสาขา (sortBy คงลำดับเดิมภายในสาขา)
+        $vehicleBranchId = fn($v) => optional(optional(optional(optional($v->room_for_rent)->room)->floor)->building)->ref_branch_id;
+        if ($isProject) {
+            $results->load('room_for_rent.room.floor.building');
+            $results = $results->sortBy($vehicleBranchId)->values();
+        }
 
-        $data = 
+        $branch = Branch::find(session("branch_id"));
+        $scopeName = $isProject ? $this->exportScopeName() : $branch->name; // หัวรายงาน/ชื่อไฟล์
+
+        $data =
         [
             [
-                'ข้อมูลยานพาหนะ '.$branch->name
+                'ข้อมูลยานพาหนะ '.$scopeName
             ],
             [
 
             ],
-            [
+            array_merge($isProject ? ["สาขา"] : [], [
                 "วันที่เพิ่มข้อมูล",
                 "เลขห้อง",
                 "ผู้เช่า",
@@ -511,11 +531,11 @@ class VehicleController extends Controller
                 "ทะเบียนรถ",
                 "รายละเอียดรถ",
                 "หมายเหตุ"
-            ]
+            ])
         ];
         // return $data;
         foreach($results as $row){
-            $data[] = [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($vehicleBranchId($row))] : [], [
                         date('d/m/Y',strtotime($row->created_at)),
                         $row->room_for_rent->room->name,
                         $row->renter->prefix.' '.$row->renter->name.' '.$row->renter->surname,
@@ -523,8 +543,8 @@ class VehicleController extends Controller
                         $row->car_registration,
                         $row->detail,
                         $row->remark
-                        
-            ];
+
+            ]);
         }
 
         $spreadsheet = new Spreadsheet();
@@ -542,7 +562,7 @@ class VehicleController extends Controller
         
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
+        $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
+        return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
     }
 }
