@@ -42,7 +42,7 @@ abstract class DuskTestCase extends BaseTestCase
     }
 
     // โหมดเว็บจริง (tests/Browser/run-remote-smoke.ps1): อนุญาตเฉพาะเทสที่ "อ่านอย่างเดียว" — ไม่มีการบันทึก/แก้ข้อมูล
-    const REMOTE_SAFE_TESTS = [\Tests\Browser\MenuSmokeTest::class];
+    const REMOTE_SAFE_TESTS = [\Tests\Browser\MenuSmokeTest::class, \Tests\Browser\RemoteVatSmokeTest::class];
 
     protected static function isRemote(): bool
     {

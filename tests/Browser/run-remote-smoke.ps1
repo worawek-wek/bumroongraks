@@ -4,7 +4,7 @@
 #   .\tests\Browser\run-remote-smoke.ps1 -Url https://bumroongraks.wek.orangeworkshop.info -Branch 1
 #   -List   = แสดงรายการลิงก์ที่จะเปิดก่อน (ยังไม่เปิดหน้าใด)
 #   -Headed = เปิดหน้าต่าง Chrome ให้เห็น
-param([Parameter(Mandatory = $true)][string]$Url, [string]$Branch = '1', [switch]$List, [switch]$Headed)
+param([Parameter(Mandatory = $true)][string]$Url, [string]$Branch = '1', [string]$Filter = 'MenuSmokeTest', [switch]$List, [switch]$Headed)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -25,7 +25,7 @@ $env:E2E_CHROMEDRIVER = '1'
 Start-Sleep -Seconds 3
 
 try {
-    $duskArgs = @('--filter=MenuSmokeTest')
+    $duskArgs = @("--filter=$Filter")
     if ($Headed) { $duskArgs += '--browse' }
     php artisan dusk @duskArgs
     $code = $LASTEXITCODE
