@@ -373,7 +373,7 @@ class Controller extends BaseController
                         'rent_bill' => function ($q) {
                             $q->whereIn('ref_status_id', [2, 4, 5, 7])
                               ->where('ref_type_id', 1)
-                              ->with(['payment_list', 'receipt.payment_list']);
+                              ->with(['payment_list', 'receipt.payment_list', 'occupancy']);
                         },
                         'room_for_rent.renter',
                     ])
@@ -387,6 +387,13 @@ class Controller extends BaseController
                         $totalOverdue = 0;
 
                         foreach ($room->rent_bill as $bill) {
+                            // บิลที่ขึ้น "ชำระแล้ว/ชำระโดยพนักงาน" (5/2) ของการเข้าพักที่ยกเลิก(3)/ย้ายออก(4) ไปแล้ว ไม่นับเป็นค้างชำระ
+                            //   (เช่น ใบเสร็จถูกยกเลิกหลังย้ายออก บิลจึงค้างสถานะชำระแล้วแต่ไม่มีใบเสร็จ → เดิมโผล่เป็นค้างชำระทั้งที่ห้องว่าง)
+                            //   หนี้จริงของคนที่ย้ายออกแล้ว (บิลสถานะ 7 ค้างชำระ / 4 หนี้สูญ) ยังนับเหมือนเดิม
+                            if (in_array((int) $bill->ref_status_id, [2, 5], true)
+                                && $bill->occupancy && in_array((int) $bill->occupancy->status, [3, 4], true)) {
+                                continue;
+                            }
                             $billTotal = $bill->total_amount ?? 0;
                             $receiptTotal = $bill->receipt?->sum('total_amount') ?? 0;
 

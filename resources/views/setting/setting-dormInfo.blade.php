@@ -214,6 +214,9 @@
                                                             <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
                                                                 <label class="form-label pb-label mb-0">สาขาในโครงการ {{ $pj->name }}</label>
                                                                 @if ($pj->can_delete)
+                                                                    <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2 pb-rename" data-id="{{ $pj->id }}" data-name="{{ $pj->name }}">
+                                                                        <i class="ti ti-pencil me-1"></i>แก้ชื่อ
+                                                                    </button>
                                                                     <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 pb-delete" data-id="{{ $pj->id }}" data-name="{{ $pj->name }}" data-count="{{ $pj->branches->count() }}">
                                                                         <i class="ti ti-trash me-1"></i>ลบโครงการ
                                                                     </button>
@@ -293,6 +296,30 @@
             }
             $('#pb_project').on('change', pbApply);
             pbApply();
+
+            // แก้ชื่อโครงการ
+            $('.pb-rename').on('click', function () {
+                var id = $(this).data('id');
+                Swal.fire({
+                    title: 'แก้ชื่อโครงการ',
+                    input: 'text',
+                    inputValue: String($(this).data('name')),
+                    inputAttributes: { maxlength: 255 },
+                    showCancelButton: true,
+                    confirmButtonText: 'บันทึก',
+                    cancelButtonText: 'ยกเลิก',
+                    inputValidator: function (v) { if (!$.trim(v)) return 'กรุณากรอกชื่อโครงการ'; }
+                }).then(function (r) {
+                    if (!r.isConfirmed) return;
+                    $.ajax({
+                        url: '/setting/dorm-info/project/rename/' + id,
+                        type: 'POST',
+                        data: { _token: '{{ csrf_token() }}', name: $.trim(r.value) },
+                        success: function () { Swal.fire('แก้ชื่อโครงการเรียบร้อยแล้ว', '', 'success').then(() => location.reload()); },
+                        error: function (xhr) { Swal.fire('เกิดข้อผิดพลาด', (xhr.responseJSON && xhr.responseJSON.message) || '', 'error'); }
+                    });
+                });
+            });
 
             // ลบโครงการ (ทุกสาขาในโครงการจะไม่อยู่ในโครงการ)
             $('.pb-delete').on('click', function () {

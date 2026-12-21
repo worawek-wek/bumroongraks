@@ -511,6 +511,33 @@ class SettingController extends Controller
     }
 
     /**
+     * แก้ชื่อโครงการ — สิทธิ์เดียวกับลบ: โครงการที่ผู้ใช้เห็น และผู้ใช้มีสิทธิ์ทุกสาขาในโครงการ
+     */
+    public function dorm_info_project_rename(Request $request, $id)
+    {
+        $name = trim((string) $request->input('name'));
+        if ($name === '') {
+            return response()->json(['message' => 'กรุณากรอกชื่อโครงการ'], 422);
+        }
+        $project = \App\Models\BranchProject::visibleTo(Auth::id())->whereKey((int) $id)->first();
+        if (!$project) {
+            return response()->json(['message' => 'ไม่พบโครงการ'], 422);
+        }
+        $mine = \App\Models\UserHasBranch::where('ref_user_id', Auth::id())->pluck('ref_branch_id');
+        if (Branch::where('ref_project_id', $project->id)->whereNotIn('id', $mine)->exists()) {
+            return response()->json(['message' => 'แก้ไม่ได้ เพราะโครงการนี้มีสาขาที่คุณไม่มีสิทธิ์'], 422);
+        }
+        try {
+            $project->name = mb_substr($name, 0, 255);
+            $project->save();
+            DB::commit();
+            return response()->json(['success' => true]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return response()->json(['message' => $e->getMessage()], 500);
+        }
+    }
+    /**
      * ลบโครงการ: ทุกสาขาในโครงการออกจากโครงการ แล้วลบโครงการ
      *   ลบได้เฉพาะโครงการที่ผู้ใช้เห็น และผู้ใช้มีสิทธิ์ทุกสาขาในโครงการ (กันลบโครงการที่มีสาขาของคนอื่น)
      */

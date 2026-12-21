@@ -208,6 +208,7 @@ Route::middleware(['auth', 'db.upgrade'])->group(function() {
         Route::get('setting/dorm-info', 'dorm_info')->middleware('perm:21,59')->name('setting.dorm_info');    //////////////////////////
         Route::post('setting/dorm-info/update_branch', 'update_branch')->middleware('perm:21,59')->name('setting.update_branch');    //////////////////////////
         Route::post('setting/dorm-info/project', 'dorm_info_project_save')->middleware('perm:21,59')->name('setting.dorm_info_project_save');    // โครงการ (กลุ่มสาขา) ใช้ตอน export Excel
+        Route::post('setting/dorm-info/project/rename/{id}', 'dorm_info_project_rename')->middleware('perm:21,59')->name('setting.dorm_info_project_rename');    // แก้ชื่อโครงการ
         Route::post('setting/dorm-info/project/delete/{id}', 'dorm_info_project_delete')->middleware('perm:21,59')->name('setting.dorm_info_project_delete');    // ลบโครงการ
         Route::get('setting/room-rent', 'room_rent')->middleware('perm:21,64')->name('setting.room_rent');    //////////////////////////
         Route::get('setting/room-rent/datatable', 'room_rent_datatable')->middleware('perm:21,64')->name('setting.room-rent-datatable');    //////////////////////////
