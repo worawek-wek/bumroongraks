@@ -152,11 +152,11 @@
                                     </td>
                                     <td style="color: black;">
                                                 @php
-                                                    $date = new DateTime(date('Y-m-d', strtotime($receipt->created_at)));
+                                                    $date = new DateTime(date('Y-m-d', strtotime($receipt->paid_at)));
                                                     $englishDay = $date->format('l');
                                                     $payment_channel = [1 => 'เงินสด', 2 => 'โอนเงิน', 3 => 'บัตรเครดิต', 4 => 'Agoda', 5 => 'Expedia', 6 => 'Airbnb', 7 => 'หักจากเงินประกัน'];
                                                 @endphp
-                                                    <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($receipt->created_at)) !!}<br>
+                                                    <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($receipt->paid_at)) !!}<br>
                                                     <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $payment_channel[$receipt->payment_channel] }}<br>
                                                     <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ $receipt->user->name }}<br>
                                                     &nbsp;
@@ -552,11 +552,11 @@
                             </td>
                             <td style="color: black;">
                                         @php
-                                            $date = new DateTime(date('Y-m-d', strtotime($cancel_receipt->created_at)));
+                                            $date = new DateTime(date('Y-m-d', strtotime($cancel_receipt->paid_at)));
                                             $englishDay = $date->format('l');
                                             
                                         @endphp
-                                            <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($cancel_receipt->created_at)) !!}<br>
+                                            <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! $days[$englishDay].' &nbsp;'.date('d/m/Y', strtotime($cancel_receipt->paid_at)) !!}<br>
                                             <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $payment_channel[$cancel_receipt->payment_channel] }}<br>
                                             <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ $cancel_receipt->user->name }}<br>
                                             &nbsp;

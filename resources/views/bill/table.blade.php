@@ -59,7 +59,7 @@ aria-labelledby="pills-home-tab" tabindex="0">
                             @include('partials.bill-envelope-icon', ['open' => $bPaid, 'paper' => $bIncomplete, 'size' => $bIncomplete ? 62 : 78])
                         </div>
                         <div class="bill-amount">
-                            @if ($bIncomplete)
+                            @if ($bIncomplete && empty($row->has_meter))
                                 ไม่สมบูรณ์
                             @else
                                 {{ number_format($row->total_amount) }} บาท

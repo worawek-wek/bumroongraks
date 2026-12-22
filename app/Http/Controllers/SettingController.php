@@ -2299,10 +2299,11 @@ class SettingController extends Controller
             $insert->save();
 
             // ---- รายจ่าย (รายรับ-รายจ่าย) ----
-            // ค่าน้ำ/ค่าไฟที่จ่ายเดือนนี้ = ค่าที่ใช้ของเดือนก่อน → ลงรายจ่ายเป็นของ "เดือนก่อนหน้า" (วันสุดท้ายของเดือนนั้น)
-            //   (สรุปประชุม 03/12/2569) ; วันที่ชำระจริงยังเก็บที่ waters/electricitys.payment_date เหมือนเดิม
-            $expense_date = Carbon::parse($payment_date)->startOfMonth()->subDay()->format('Y-m-d');
-            $label = $label_prefix.' เดือน '.Carbon::parse($expense_date)->format('m/Y')
+            // วันที่รายจ่าย = วันที่จ่ายจริง (เดิมลงเป็นวันสุดท้ายของเดือนก่อน ทำให้ไม่ขึ้นในเดือนที่จ่าย)
+            // ชื่อรายการยังระบุ "เดือนที่ใช้" = เดือนก่อนวันที่จ่าย (ค่าน้ำ/ไฟที่จ่ายเดือนนี้คือค่าที่ใช้ของเดือนก่อน)
+            $expense_date = $payment_date;
+            $usage_month = Carbon::parse($payment_date)->startOfMonth()->subDay()->format('m/Y');
+            $label = $label_prefix.' เดือน '.$usage_month
                     .' ('.number_format((float) $request->use_unit).' '.$unit_text.')';
 
             $expense = new IncomeExpenses;
@@ -2311,7 +2312,7 @@ class SettingController extends Controller
             $expense->amount = $request->amount ?? 0;
             $expense->payment_channel = 0;
             $expense->time = date('H:i');
-            $expense->date = $expense_date; // เดือนก่อนหน้า (ดูด้านบน)
+            $expense->date = $expense_date; // วันที่จ่ายจริง
             $expense->ref_category_id = 1; // ค่าเริ่มต้นเดียวกับ IncomeExpensesController::store
             $expense->ref_room_id = 0;     // รายจ่ายของ Office (ไม่ผูกห้อง)
             $expense->remark = 'บันทึกจากหน้าวิเคราะห์'.$label_prefix;

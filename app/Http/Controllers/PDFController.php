@@ -75,7 +75,7 @@ class PDFController extends Controller
         $room_names = $receipts->map(function ($r) { return optional($r->room)->name; })->filter()->unique()->implode('_');
         // ตัดอักขระที่ใช้เป็นชื่อไฟล์ไม่ได้ (เช่น ห้อง "A/1")
         $room_names = str_replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], '-', $room_names);
-        $date = optional($receipts->first())->created_at ?: now();
+        $date = optional($receipts->first())->paid_at ?: now();
         $fileName = 'ใบเสร็จค่าจองห้อง-' .($room_names !== '' ? $room_names . '-' : '') . date('d-m-Y', strtotime($date)) . '.pdf';
 
         return response()->json([

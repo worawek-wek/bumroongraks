@@ -353,6 +353,19 @@ class Receipt extends Model
         return $setting_bill->isVatRegistered() && (int) $this->ref_type_id === 1 && (int) $this->ref_status_id !== 0;
     }
 
+    // วันที่ชำระเงินสำหรับแสดงผล = payment_date (วันที่ชำระจริง) + เวลาที่บันทึก (created_at)
+    //   ไม่มี payment_date → ใช้ created_at ; ใช้ใน view แทน created_at ทุกจุดที่แสดง "วันที่ชำระ/รับชำระ"
+    public function getPaidAtAttribute()
+    {
+        $created = $this->created_at ? \Carbon\Carbon::parse($this->created_at) : null;
+        if (empty($this->payment_date)) {
+            return $created ? $created->format('Y-m-d H:i:s') : null;
+        }
+        $paid = \Carbon\Carbon::parse($this->payment_date);
+        if ($created) $paid->setTimeFrom($created);
+        return $paid->format('Y-m-d H:i:s');
+    }
+
     public function getTotalAmountAttribute()
     {
 

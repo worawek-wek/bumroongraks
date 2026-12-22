@@ -355,6 +355,12 @@ class MeterController extends Controller
                                             ->get()
                                             ->keyBy('ref_room_id');
 
+        // วันที่ทำสัญญาของผู้พักอาศัยปัจจุบัน (ห้องสถานะมีผู้พักอาศัย) → แสดงใต้สถานะห้อง
+        $data['current_contract'] = Contract::whereIn('ref_occupancy_id', $occupied_occupancy_ids)
+                                            ->orderBy('id', 'asc')
+                                            ->get(['id', 'ref_room_id', 'ref_occupancy_id', 'contract_date'])
+                                            ->keyBy('ref_room_id');
+
         $data['list_data'] = $results;
         $data['query'] = request()->query();
         $data['search_month'] = $month;

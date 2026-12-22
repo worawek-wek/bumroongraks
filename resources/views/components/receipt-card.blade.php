@@ -27,7 +27,7 @@
     ];
     $rc_channel_text = $receipt ? ($rc_channel[$receipt->payment_channel] ?? null) : null;
     // วันที่รับชำระเงิน — แสดงย่อเป็น "วันที่" บนหัวการ์ด (ดูได้โดยไม่ต้องกางการ์ด)
-    $rc_date_text = ($receipt && $receipt->created_at) ? date('d/m/Y', strtotime($receipt->created_at)) : null;
+    $rc_date_text = ($receipt && $receipt->paid_at) ? date('d/m/Y', strtotime($receipt->paid_at)) : null;
 @endphp
 <div {{ $attributes->merge(['class' => 'receipt-card '.($rc_is_danger ? 'receipt-card-danger' : ($color === 'warning' ? 'receipt-card-warning' : 'receipt-card-success')).($flush ? ' receipt-card-flush' : '')]) }}>
     <button type="button"

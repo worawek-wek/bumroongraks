@@ -247,7 +247,7 @@
                         {{-- ต้นฉบับ/สำเนา อยู่บรรทัดแรกของข้อมูลฝั่งขวา เหมือนใบแจ้งหนี้ (pdf/invoice) --}}
                         <strong>{{ $copy_label }}</strong><br>
                         เลขที่(ID) {{ $receipt->receipt_number }}<br>
-                        วันที่(Date) {{ date('d/m/Y',strtotime($receipt->created_at)) }}<br>
+                        วันที่(Date) {{ date('d/m/Y',strtotime($receipt->paid_at)) }}<br>
                         ห้อง(Room) {{ $receipt->room->name }}<br>
                         พนักงาน(Staff) {{ $receipt->user->name }}<br>
                         @if (@$receipt->invoice)

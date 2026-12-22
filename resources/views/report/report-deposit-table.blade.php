@@ -42,12 +42,12 @@
                     <span class="badge bg-label-{{ $ds['class'] }}"><i class="ti {{ $ds['icon'] }} me-1"></i>{{ $ds['label'] }}</span>
                 </td>
                 <td class="text-end">{{ number_format($row->security_deposit ?? $row->total_amount) }}</td>
-                <td>{{ $row->created_at ? date('d/m/Y', strtotime($row->created_at)) : '-' }}</td>
+                <td>{{ $row->paid_at ? date('d/m/Y', strtotime($row->paid_at)) : '-' }}</td>
                 <td>{{ $row->receipt_number ?? '-' }}</td>
                 <td class="text-end">{{ number_format($row->total_amount) }}</td>
                 <td class="text-end text-success">{{ $moved ? number_format($refund) : '' }}</td>
                 <td class="text-end text-danger">{{ $moved ? number_format($seized) : '' }}</td>
-                <td>{{ $moved && $row->deposit_move_out->created_at ? date('d/m/Y', strtotime($row->deposit_move_out->created_at)) : '' }}</td>
+                <td>{{ $moved && $row->deposit_move_out->paid_at ? date('d/m/Y', strtotime($row->deposit_move_out->paid_at)) : '' }}</td>
                 <td class="text-start">{{ $row->remark }}</td>
             </tr>
         @empty

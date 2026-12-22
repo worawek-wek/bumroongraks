@@ -132,7 +132,7 @@ class IncomeExpensesController extends Controller
 
     public function datatable(Request $request)
     {
-        $results = $this->filteredQuery($request)->with(['receipt.payment_list', 'room', 'user', 'category'])->orderBy('id','DESC'); // receipt.payment_list = total_amount ของใบเสร็จต่อแถว กัน N+1
+        $results = $this->filteredQuery($request)->with(['receipt.payment_list', 'room', 'user', 'category'])->orderBy('date','DESC')->orderBy('time','DESC')->orderBy('id','DESC'); // เรียงตามวันที่จ่าย (ใหม่→เก่า) ; receipt.payment_list = total_amount ของใบเสร็จต่อแถว กัน N+1
 
         $limit = 15;
         if(@$request['limit']){
@@ -1153,7 +1153,7 @@ class IncomeExpensesController extends Controller
         $sheet = $spreadsheet->getActiveSheet();
         
         $isProject = $this->exportIsProject(); // ทั้งโครงการ (?scope=project) → เพิ่มคอลัมน์สาขา
-        $results = IncomeExpenses::with(['receipt.payment_list', 'receipt.renter', 'room', 'user', 'category'])->whereIn('ref_branch_id', $this->exportBranchIds())->whereIn('type', array_keys(array_filter([1 => Perm::allowed(Perm::INCOME_VIEW), 2 => Perm::allowed(Perm::EXPENSE_VIEW)])) ?: [0])->orderBy('id','DESC');
+        $results = IncomeExpenses::with(['receipt.payment_list', 'receipt.renter', 'room', 'user', 'category'])->whereIn('ref_branch_id', $this->exportBranchIds())->whereIn('type', array_keys(array_filter([1 => Perm::allowed(Perm::INCOME_VIEW), 2 => Perm::allowed(Perm::EXPENSE_VIEW)])) ?: [0])->orderBy('date','DESC')->orderBy('time','DESC')->orderBy('id','DESC'); // เรียงตามวันที่จ่ายเหมือนหน้าจอ
 
         if(@$request->search){
             $results = $results->Where(function ($query) use ($request) {

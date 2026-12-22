@@ -3,7 +3,7 @@
      params: $receipt (Receipt), $title, $open (bool), $contract, $days, $payment_channel --}}
 @php
     $mobr_open = $open ?? false;
-    $mobr_day = $days[date('l', strtotime($receipt->created_at))] ?? '';
+    $mobr_day = $days[date('l', strtotime($receipt->paid_at))] ?? '';
     $mobr_amount = 0;
 @endphp
 <x-receipt-card :receipt="$receipt" :title="$title ?? 'ใบเสร็จบิลค้างชำระ'" :open="$mobr_open" class="mt-3">
@@ -14,7 +14,7 @@
                     @include('partials.bill-head', ['doc' => $receipt, 'heading' => 'span'])
                 </td>
                 <td style="color: black;">
-                    <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! e($mobr_day).' &nbsp;'.date('d/m/Y', strtotime($receipt->created_at)) !!}<br>
+                    <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! e($mobr_day).' &nbsp;'.date('d/m/Y', strtotime($receipt->paid_at)) !!}<br>
                     <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $payment_channel[$receipt->payment_channel] ?? '-' }}<br>
                     <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ optional($receipt->user)->name }}<br>
                     &nbsp;

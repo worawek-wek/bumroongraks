@@ -36,7 +36,7 @@
                         @include('partials.bill-head', ['doc' => $cir_r, 'heading' => 'span'])
                     </td>
                     <td style="color: black;">
-                        <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! ($cir_days[date('l', strtotime($cir_r->created_at))] ?? '').' &nbsp;'.date('d/m/Y', strtotime($cir_r->created_at)) !!}<br>
+                        <span style="color: black; font-weight: 500;">วันที่รับชำระเงิน</span> &nbsp; &nbsp; &nbsp; {!! ($cir_days[date('l', strtotime($cir_r->paid_at))] ?? '').' &nbsp;'.date('d/m/Y', strtotime($cir_r->paid_at)) !!}<br>
                         <span style="color: black; font-weight: 500;">ช่องทางการชำระเงิน</span> &nbsp; &nbsp; &nbsp; {{ $cir_channel[$cir_r->payment_channel] ?? '-' }}<br>
                         <span style="color: black; font-weight: 500;">รับชำระโดย</span> &nbsp; &nbsp; &nbsp; {{ optional($cir_r->user)->name ?? '-' }}<br>
                         &nbsp;

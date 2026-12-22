@@ -89,6 +89,10 @@
                             </label>
                         </div>
                     @endif
+                    @php $cur_contract = $row->status == 2 ? ($current_contract[$row->id] ?? null) : null; @endphp
+                    @if ($cur_contract && $cur_contract->contract_date)
+                        <div class="small text-muted text-nowrap">เริ่มสัญญา {{ \Carbon\Carbon::parse($cur_contract->contract_date)->format('d/m/Y') }}</div>
+                    @endif
                 </td>
                 <td class="text-center">
                     <span class="badge rounded-pill bg-label-info text-black d-flex" text-capitalized="" style="font-size: unset;">

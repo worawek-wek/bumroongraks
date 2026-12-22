@@ -273,6 +273,20 @@ class BillController extends Controller
                                 ->where('rent_bills.ref_type_id', 1)
                                 // ->where('rent_bills.initial_bill', 0)
                                 ->where('booking_type', 2)
+                                // ไม่แสดงบิลไม่สมบูรณ์ (3) ของผู้เช่าที่ย้ายออก/ยกเลิกไปแล้ว
+                                //   - ห้องว่าง (rooms.status 0) หรือ
+                                //   - การเข้าพักของบิลจบแล้ว (occupancys.status 3 ยกเลิก / 4 ย้ายออก) แม้ห้องมีผู้เช่าใหม่ (เช่น A103)
+                                ->where(function ($q) {
+                                    $q->where('rent_bills.ref_status_id', '!=', 3)
+                                      ->orWhere(function ($q2) {
+                                          $q2->where('rooms.status', '!=', 0)
+                                             ->whereNotExists(function ($s) {
+                                                 $s->select(DB::raw(1))->from('occupancys')
+                                                   ->whereColumn('occupancys.id', 'rent_bills.ref_occupancy_id')
+                                                   ->whereIn('occupancys.status', [3, 4]);
+                                             });
+                                      });
+                                })
                                 ->distinct('rent_bills.id')
                                 ->select('rent_bills.*', 'rent_bills.id as rent_bill_id', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent',
                                     'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name');
@@ -331,8 +345,17 @@ class BillController extends Controller
                                 ->get()
                                 ->groupBy('ref_rent_bill_id');
 
+        // เลขมิเตอร์ของห้องในหน้า (ใช้เช็คว่าบิลไม่สมบูรณ์จดมิเตอร์แล้วหรือยัง) ดึงครั้งเดียว key = ห้อง-ปี-เดือน
+        $meters_by_key = Meter::whereIn('ref_room_id', $results->getCollection()->pluck('ref_room_id')->unique()->values())
+                                ->get(['ref_room_id', 'month', 'year', 'water_unit', 'electricity_unit'])
+                                ->keyBy(function ($m) { return $m->ref_room_id.'-'.(int)$m->year.'-'.(int)$m->month; });
+
         foreach ($results as $res) {
             $this->refreshIncompleteBillUtilities($res); // อัปเดตค่าน้ำ/ไฟ + ค่าเช่าบิลไม่สมบูรณ์ให้ยอดรวมในลิสต์ตรงกับหน้ารายละเอียด
+            // บิลไม่สมบูรณ์ที่จดมิเตอร์แล้ว (เลขน้ำหรือไฟของเดือนก่อนบิล > 0) → การ์ดแสดงยอดเงินแทนคำว่า "ไม่สมบูรณ์"
+            $meterDate = \Carbon\Carbon::createFromDate((int)$res->year, (int)$res->month, 1)->subMonth();
+            $m = $meters_by_key->get($res->ref_room_id.'-'.$meterDate->year.'-'.$meterDate->month);
+            $res->has_meter = $m && ((float)$m->water_unit > 0 || (float)$m->electricity_unit > 0);
             $this->refreshAdvanceDeduction($res);        // ยอดหักเงินล่วงหน้าตามค่าเช่าล่าสุด (เหมือนตอนเปิดดูบิล)
             $total_fine = 0;
             $receipt = $receipts_by_bill->get($res->rent_bill_id, collect());

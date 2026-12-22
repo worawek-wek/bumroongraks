@@ -31,7 +31,7 @@ id="DataTables_Table_0" aria-describedby="DataTables_Table_0_info">
             @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 6])
         @endif
         <tr class="odd" {{-- style="cursor: pointer" data-bs-toggle="modal" data-bs-target="#insurance" onclick="view({{ $row->id }})" --}} >
-            <td class="text-center">{{ date('d/m/Y', strtotime($row->created_at)) }}</td>
+            <td class="text-center">{{ date('d/m/Y', strtotime(optional($row->receipt)->paid_at ?? $row->created_at)) }}</td>
             <td class="text-center">{{ $row->title }}</td>
             <td class="text-center">{{ $row->room->name }}</td>
             <td class="text-center">{{ number_format($row->amount) }}</td>

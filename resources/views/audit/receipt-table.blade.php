@@ -58,7 +58,7 @@
                     {{-- @endif --}}
                 </td>
                 <td class="text-center">
-                    {{ date('d/m/Y', strtotime($row->created_at)) }}
+                    {{ date('d/m/Y', strtotime($row->paid_at)) }}
                 </td>
                 <td class="text-center d-write">
                     <a href="javascript:void(0)" class="btn btn-label-success waves-effect" onclick="printPdfReceipt({{$row->id}})">

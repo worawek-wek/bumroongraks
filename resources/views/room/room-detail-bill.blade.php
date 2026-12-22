@@ -283,7 +283,7 @@
                                         <div>
                                             <span class="text-success">ชำระเงิน ({{ $item_receipt->payment_channel == 1 ? 'ผ่านเคาน์เตอร์หอพัก' : (\App\Models\IncomeExpenses::PAYMENT_CHANNELS[$item_receipt->payment_channel] ?? 'ผ่านเคาน์เตอร์หอพัก') }})</span><br>
                                             <span style="font-weight: 500; font-size: smaller;">
-                                                เมื่อ {{ date('d/m/Y , H:i น.', strtotime($item_receipt->created_at)) }} โดย {{ optional($item_receipt->user)->name }}
+                                                เมื่อ {{ date('d/m/Y , H:i น.', strtotime($item_receipt->paid_at)) }} โดย {{ optional($item_receipt->user)->name }}
                                             </span>
                                         </div>
                                     </div>
@@ -293,7 +293,7 @@
                         <tbody>
                             <tr>
                                 <td> วันที่รับชำระเงิน </td>
-                                <td>{!! $days[date('l', strtotime($item_receipt->created_at))].' &nbsp;'.date('d/m/Y', strtotime($item_receipt->created_at)) !!}</td>
+                                <td>{!! $days[date('l', strtotime($item_receipt->paid_at))].' &nbsp;'.date('d/m/Y', strtotime($item_receipt->paid_at)) !!}</td>
                             </tr>
                             <tr>
                                 <td> ช่องทางการชำระเงิน </td>
@@ -357,7 +357,7 @@
                         <tbody>
                             <tr>
                                 <td width="50%">วันที่รับชำระเงิน</td>
-                                <td>{{ date('d/m/Y , H:i น.', strtotime($cancel_receipt->created_at)) }}</td>
+                                <td>{{ date('d/m/Y , H:i น.', strtotime($cancel_receipt->paid_at)) }}</td>
                             </tr>
                             <tr>
                                 <td>ช่องทางการชำระเงิน</td>

@@ -164,7 +164,7 @@
                 <td style="text-align: right;">
                     <strong>ต้นฉบับ (Original)</strong><br>
                     เลขที่(ID) {{ $receipt->receipt_number }}<br>
-                    วันที่(Date) {{ date('d/m/Y',strtotime($receipt->created_at)) }}<br>
+                    วันที่(Date) {{ date('d/m/Y',strtotime($receipt->paid_at)) }}<br>
                     ห้อง(Room) {{ $receipt->room->name }}<br>
                     พนักงาน(Staff) {{ $receipt->user->name }}<br>
                     เลขที่อ้างอิง(Ref) {{ $receipt->invoice->invoice_number }}
@@ -243,7 +243,7 @@
                 <td style="text-align: right;">
                     <strong>สำเนา (Copy)</strong><br>
                     เลขที่(ID) {{ $receipt->receipt_number }}<br>
-                    วันที่(Date) {{ date('d/m/Y',strtotime($receipt->created_at)) }}<br>
+                    วันที่(Date) {{ date('d/m/Y',strtotime($receipt->paid_at)) }}<br>
                     ห้อง(Room) {{ $receipt->room->name }}<br>
                     พนักงาน(Staff) {{ $receipt->user->name }}<br>
                     เลขที่อ้างอิง(Ref) {{ $receipt->invoice->invoice_number }}

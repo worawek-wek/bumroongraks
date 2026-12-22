@@ -28,7 +28,7 @@
                         <div>
                             <span class="text-success">ชำระเงิน ({{ $rd->payment_channel == 1 ? 'ผ่านเคาน์เตอร์หอพัก' : (\App\Models\IncomeExpenses::PAYMENT_CHANNELS[$rd->payment_channel] ?? 'ผ่านเคาน์เตอร์หอพัก') }})</span><br>
                             <span style="font-weight: 500; font-size: smaller;">
-                                เมื่อ {{ date('d/m/Y , H:i น.', strtotime($rd->created_at)) }} โดย {{ optional($rd->user)->name ?? '-' }}
+                                เมื่อ {{ date('d/m/Y , H:i น.', strtotime($rd->paid_at)) }} โดย {{ optional($rd->user)->name ?? '-' }}
                             </span>
                         </div>
                     @endif
@@ -39,7 +39,7 @@
     <tbody>
         <tr>
             <td> วันที่รับชำระเงิน </td>
-            <td>{!! ($rd_days[date('l', strtotime($rd->created_at))] ?? '').' &nbsp;'.date('d/m/Y', strtotime($rd->created_at)) !!}</td>
+            <td>{!! ($rd_days[date('l', strtotime($rd->paid_at))] ?? '').' &nbsp;'.date('d/m/Y', strtotime($rd->paid_at)) !!}</td>
         </tr>
         <tr>
             <td> ช่องทางการชำระเงิน </td>

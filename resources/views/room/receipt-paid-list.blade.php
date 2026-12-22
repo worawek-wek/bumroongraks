@@ -24,7 +24,7 @@
                         <div>
                             <span class="text-success">ชำระเงิน ({{ $item_receipt->payment_channel == 1 ? 'ผ่านเคาน์เตอร์หอพัก' : (\App\Models\IncomeExpenses::PAYMENT_CHANNELS[$item_receipt->payment_channel] ?? 'ผ่านเคาน์เตอร์หอพัก') }})</span><br>
                             <span style="font-weight: 500; font-size: smaller;">
-                                เมื่อ {{ date('d/m/Y , H:i น.', strtotime($item_receipt->created_at)) }}
+                                เมื่อ {{ date('d/m/Y , H:i น.', strtotime($item_receipt->paid_at)) }}
                                 @if(@$item_receipt->user->name) โดย {{ $item_receipt->user->name }} @endif
                             </span>
                         </div>
@@ -37,10 +37,10 @@
                 <td> วันที่รับชำระเงิน </td>
                 <td>
                     @php
-                        $date = new DateTime(date('Y-m-d', strtotime($item_receipt->created_at)));
+                        $date = new DateTime(date('Y-m-d', strtotime($item_receipt->paid_at)));
                         $englishDay = $date->format('l');
                     @endphp
-                    {!! ($thaiDays[$englishDay] ?? '').' &nbsp;'.date('d/m/Y', strtotime($item_receipt->created_at)) !!}
+                    {!! ($thaiDays[$englishDay] ?? '').' &nbsp;'.date('d/m/Y', strtotime($item_receipt->paid_at)) !!}
                 </td>
             </tr>
             <tr>
