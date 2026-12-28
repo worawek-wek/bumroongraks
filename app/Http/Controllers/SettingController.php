@@ -469,6 +469,18 @@ class SettingController extends Controller
         return view('setting/setting-roomLayout', $data);
     }
 
+    // ตั้งค่ามิเตอร์ไฟ 3 เฟสของสาขา (ตั้งค่าหอพัก > ข้อมูลหอพัก) — บิลค่าเช่าคิดหน่วยไฟ x 40 (Branch::ELE_3PHASE_MULTIPLIER)
+    //   บิลที่ยังไม่สมบูรณ์จะคิดยอดใหม่เองตอนเปิดดู ; บิลที่ส่งแล้ว/ชำระแล้วไม่เปลี่ยน
+    public function dorm_info_ele_3phase(Request $request)
+    {
+        $request->validate(['ele_3phase' => 'nullable|in:0,1']);
+        $branch = \App\Models\Branch::findOrFail(session("branch_id"));
+        $branch->ele_3phase = (int) $request->input('ele_3phase', 0) === 1 ? 1 : 0;
+        $branch->save();
+        DB::commit();
+        return response()->json(['status' => true, 'ele_multiplier' => $branch->ele_multiplier]);
+    }
+
     /**
      * บันทึกโครงการของสาขานี้ (แต่ละสาขาเลือกเข้าโครงการเอง)
      *   project_id = ''    → สาขานี้ออกจากโครงการ
@@ -2273,7 +2285,14 @@ class SettingController extends Controller
     {
         try{
             $payment_date = Carbon::createFromFormat('d/m/Y', $request->payment_date)->format('Y-m-d');
+            // เดือนที่เลือกบนหน้าวิเคราะห์ตอนทำรายการ (YYYY-MM) — รายการจะแสดงในเดือนนี้ ไม่ใช่เดือนของวันที่จ่าย
+            try {
+                $bill_month = Carbon::createFromFormat('Y-m', (string) $request->month)->startOfMonth();
+            } catch (\Exception $e) {
+                $bill_month = Carbon::parse($payment_date)->startOfMonth();
+            }
             $insert = new $model;
+            $insert->bill_month = $bill_month->format('Y-m-d');
             $insert->use_unit = $request->use_unit;
             $insert->amount = $request->amount;
             $insert->payment_date = $payment_date;
@@ -2300,9 +2319,9 @@ class SettingController extends Controller
 
             // ---- รายจ่าย (รายรับ-รายจ่าย) ----
             // วันที่รายจ่าย = วันที่จ่ายจริง (เดิมลงเป็นวันสุดท้ายของเดือนก่อน ทำให้ไม่ขึ้นในเดือนที่จ่าย)
-            // ชื่อรายการยังระบุ "เดือนที่ใช้" = เดือนก่อนวันที่จ่าย (ค่าน้ำ/ไฟที่จ่ายเดือนนี้คือค่าที่ใช้ของเดือนก่อน)
+            // รายละเอียด = ค่าน้ำ/ไฟ "เดือนก่อนหน้า" ของเดือนที่เลือกตอนทำรายการ (จ่ายเดือนนี้ = ค่าที่ใช้ของเดือนก่อน)
             $expense_date = $payment_date;
-            $usage_month = Carbon::parse($payment_date)->startOfMonth()->subDay()->format('m/Y');
+            $usage_month = $bill_month->copy()->subMonth()->format('m/Y');
             $label = $label_prefix.' เดือน '.$usage_month
                     .' ('.number_format((float) $request->use_unit).' '.$unit_text.')';
 

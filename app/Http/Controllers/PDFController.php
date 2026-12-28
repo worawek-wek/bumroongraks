@@ -165,12 +165,12 @@ class PDFController extends Controller
         if(in_array($invoice->ref_type_id, [7])){
             // ใบเสร็จ/บิลเงินประกันด้านล่างใช้เฉพาะใบย้ายออก (type 7: pdf/move-out, pdf/bad-debt)
             //   เดิมดึงทุกใบแจ้งหนี้ (~7 query/ใบ) ทั้งที่ pdf/invoice ไม่ได้ใช้ — พิมพ์หลายห้อง (invoice_all) ช้าตามจำนวนใบ
-            $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
-            $receipt_rent_room_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระปกติ ไม่ หักจากเงินประกัน
+            $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
+            $receipt_rent_room_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระปกติ ไม่ หักจากเงินประกัน
 
-            $receipt_move_out_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 4)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระโดย หักจากเงินประกัน
-            $receipt_bad_debt_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('ref_type_id', 5)->latest()->first(); // ใบเสร็จ หนี้สูญ ผู้เช่าหนี
-            $receipt_move_out_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 4)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระปกติ ไม่ หักจากเงินประกัน
+            $receipt_move_out_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 4)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระโดย หักจากเงินประกัน
+            $receipt_bad_debt_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('ref_type_id', 5)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จ หนี้สูญ ผู้เช่าหนี
+            $receipt_move_out_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 4)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระปกติ ไม่ หักจากเงินประกัน
 
             $invoice_contract = RentBill::mergedDepositBill($invoice->ref_contract_id); // บิลเงินประกันคืนผู้เช่า (รวมรายการจากบิลเงินประกันทุกใบ)
 
@@ -218,11 +218,11 @@ class PDFController extends Controller
         
         $invoice = RentBill::find($invoice_id);
         
-        $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
-        $receipt_rent_room_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระปกติ ไม่ หักจากเงินประกัน
+        $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
+        $receipt_rent_room_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระปกติ ไม่ หักจากเงินประกัน
 
-        $receipt_bad_debt_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 4)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระโดย หักจากเงินประกัน
-        $receipt_bad_debt_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 4)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระปกติ ไม่ หักจากเงินประกัน
+        $receipt_bad_debt_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 4)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระโดย หักจากเงินประกัน
+        $receipt_bad_debt_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 4)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระปกติ ไม่ หักจากเงินประกัน
 
         $invoice_contract = RentBill::mergedDepositBill($invoice->ref_contract_id); // บิลเงินประกันคืนผู้เช่า (รวมรายการจากบิลเงินประกันทุกใบ)
 
@@ -259,8 +259,8 @@ class PDFController extends Controller
 
         $invoice = RentBill::findOrFail($invoice_id);
 
-        $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
-        $receipt_rent_room_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระปกติ
+        $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
+        $receipt_rent_room_not_deducted = Receipt::where('ref_contract_id', $invoice->ref_contract_id)->where('payment_channel', '!=', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระปกติ
         $invoice_bad_debt = RentBill::where('ref_contract_id', $invoice->ref_contract_id)->where('ref_type_id', 5)->first(); // บิลหนี้สูญ (ตัวเดียวกับที่ move_out_submit ใช้)
 
         $invoice_contract = RentBill::mergedDepositBill($invoice->ref_contract_id); // บิลเงินประกัน (รวมทุกใบ)
@@ -283,15 +283,27 @@ class PDFController extends Controller
     {
         $data['setting_bill'] = Setting_bill::forBranch();
         // eager load กัน N+1 (เดิม payment_list / user / room_for_rent.room.floor.building ยิง query ทีละบิล)
-        $invoice = RentBill::with(['payment_list', 'user', 'room_for_rent.room.floor.building'])
-                            ->where('ref_room_id', $room_id)->whereIn('ref_status_id', [2, 4, 7])->get();
+        // เฉพาะบิลค่าเช่า (type 1) สถานะค้างชำระ (7) ของห้องในสาขานี้ ที่ยังมียอดคงค้าง — หนี้สูญไม่นับ (เหมือน overdue_rooms)
+        $invoice = RentBill::with(['payment_list', 'user', 'room_for_rent.room.floor.building', 'receipt.payment_list'])
+                            ->where('ref_room_id', $room_id)
+                            ->whereHas('room.floor.building', function ($q) { $q->where('ref_branch_id', session("branch_id")); })
+                            ->where('ref_type_id', 1)
+                            ->where('ref_status_id', 7)
+                            ->get()
+                            ->filter(fn ($b) => $b->overdue_amount > 0)
+                            ->values();
+        if ($invoice->isEmpty()) {
+            abort(404, 'ห้องนี้ไม่มีบิลค่าเช่าค้างชำระ');
+        }
         $data['invoice'] = $invoice;
         $data['branch'] = Branch::find(session("branch_id"));
-        $data['renter'] = Renter::find($invoice[0]->room_for_rent->ref_renter_id);
+        $data['renter'] = Renter::find(optional($invoice[0]->room_for_rent)->ref_renter_id);
         foreach($invoice as $inv){
             $amount_thai[$inv->id] = $this->convertToThaiBaht($inv->total_amount);
+            $overdue_thai[$inv->id] = $this->convertToThaiBaht($inv->overdue_amount); // ยอดคงค้าง (หักที่แบ่งจ่ายแล้ว)
         }
         $data['amount_thai'] = $amount_thai;
+        $data['overdue_thai'] = $overdue_thai;
 
         return view('pdf/invoice-overdue', $data);
     }
@@ -479,8 +491,7 @@ class PDFController extends Controller
 
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
-            $results = $results->whereYear('receipts.created_at', $year)
-                            ->whereMonth('receipts.created_at', $month);
+            $results = $results->whereRaw("DATE_FORMAT(COALESCE(receipts.payment_date, receipts.created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
         }
 
         // กรองสถานะ เช่าอยู่ / แจ้งย้ายออก / ย้ายออก (+ คอลัมน์ move_out_notice)
@@ -608,14 +619,13 @@ class PDFController extends Controller
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
                                 ->where('buildings.ref_branch_id', session("branch_id"))
                                 ->where('rent_bills.ref_type_id', 1)
-                                ->whereIn('rent_bills.ref_status_id', [2, 5])
+                                ->whereIn('rent_bills.ref_status_id', [2, 5, 7]) // 7 = แบ่งจ่ายแล้วบางส่วน (ใบเสร็จที่ชำระในเดือนนั้น)
                                 ->distinct('receipts.id')
                                 ->select('receipts.*','rent_bills.water_amount','rent_bills.electricity_amount', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone');
 
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
-            $results = $results->where('rent_bills.year', $year)
-                            ->where('rent_bills.month', $month);
+            $results = $results->whereRaw("DATE_FORMAT(COALESCE(receipts.payment_date, receipts.created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
         }
         // dd($results);
         $data['list_data'] = $results->get();
@@ -734,7 +744,7 @@ class PDFController extends Controller
                                         ->where('payment_lists.document_type', 2)
                                         ->where('payment_lists.discount', 0)
                                         ->where('receipts.ref_status_id', '!=', 0)
-                                        ->whereDate('receipts.created_at', $date)
+                                        ->whereRaw("DATE(COALESCE(receipts.payment_date, receipts.created_at)) = ?", [$date]) // วันที่ชำระเงิน
                                         ->first();
 
         $data += [

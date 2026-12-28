@@ -218,13 +218,12 @@ class Controller extends BaseController
                 $q->where('ref_branch_id', $branch_id);
             })
             ->where('ref_type_id', 1)
-            ->whereIn('ref_status_id', [2, 4, 5, 7])
+            ->where('ref_status_id', 7) // ค้างชำระ (หนี้สูญไม่นับ)
             ->where('year', $month->year)
             ->where('month', $month->month)
             ->get()
             ->filter(function ($b) {
-                $paid = $b->receipt->where('ref_type_id', 1)->where('ref_status_id', '!=', 0)->sum('total_amount');
-                return round((float) $b->total_amount - (float) $paid, 2) > 0;
+                return $b->overdue_amount > 0; // RentBill::overdue_amount
             })
             ->count();
     }
@@ -262,7 +261,7 @@ class Controller extends BaseController
         $bills = RentBill::with(['payment_list', 'receipt.payment_list'])
             ->whereHas('room.floor.building', $branchScope)
             ->where('ref_type_id', 1)
-            ->whereIn('ref_status_id', [2, 4, 5, 7])
+            ->where('ref_status_id', 7) // ค้างชำระ (หนี้สูญไม่นับ)
             ->whereRaw('(year * 100 + month) BETWEEN ? AND ?', [
                 $start->year * 100 + $start->month,
                 $end->year * 100 + $end->month,
@@ -279,11 +278,7 @@ class Controller extends BaseController
 
             $overdue = 0;
             if ($bills->has($key)) {
-                $billed = $bills[$key]->sum('total_amount');
-                $paidForBills = $bills[$key]->sum(function ($b) {
-                    return $b->receipt->where('ref_type_id', 1)->sum('total_amount');
-                });
-                $overdue = max(0, $billed - $paidForBills);
+                $overdue = $bills[$key]->sum('overdue_amount'); // RentBill::overdue_amount (ไม่ติดลบต่อบิล)
             }
 
             $months[] = [
@@ -344,7 +339,7 @@ class Controller extends BaseController
                                             $query->where('ref_branch_id', $branch_id);
                                         })
                                         ->where('ref_type_id', 1)
-                                        ->whereNotIn('ref_status_id', [3, 5])
+                                        ->where('ref_status_id', 7) // ค้างชำระเท่านั้น (ไม่นับรอออกบิล/หนี้สูญ)
                                         ->get()->count();
 
         $booking_room = Room::whereHas('floor.building', function ($query) use ($branch_id) {
@@ -371,7 +366,7 @@ class Controller extends BaseController
         $rooms = Room::with([
                         // eager load payment_list ด้วย ไม่งั้น accessor total_amount จะยิง query ต่อบิล/ต่อใบเสร็จ (N+1)
                         'rent_bill' => function ($q) {
-                            $q->whereIn('ref_status_id', [2, 4, 5, 7])
+                            $q->where('ref_status_id', 7) // ค้างชำระ (หนี้สูญ/ชำระแล้วไม่นับ)
                               ->where('ref_type_id', 1)
                               ->with(['payment_list', 'receipt.payment_list', 'occupancy']);
                         },
@@ -386,24 +381,10 @@ class Controller extends BaseController
                         $totalBill = 0;
                         $totalOverdue = 0;
 
+                        // นับเฉพาะบิลสถานะ 7 (ค้างชำระ) — ชำระแล้ว (5/2) / หนี้สูญ (4) ไม่นับ ; หนี้ของคนที่ย้ายออกแล้วแต่บิลยังค้าง (7) ยังนับ
                         foreach ($room->rent_bill as $bill) {
-                            // บิลที่ขึ้น "ชำระแล้ว/ชำระโดยพนักงาน" (5/2) ของการเข้าพักที่ยกเลิก(3)/ย้ายออก(4) ไปแล้ว ไม่นับเป็นค้างชำระ
-                            //   (เช่น ใบเสร็จถูกยกเลิกหลังย้ายออก บิลจึงค้างสถานะชำระแล้วแต่ไม่มีใบเสร็จ → เดิมโผล่เป็นค้างชำระทั้งที่ห้องว่าง)
-                            //   หนี้จริงของคนที่ย้ายออกแล้ว (บิลสถานะ 7 ค้างชำระ / 4 หนี้สูญ) ยังนับเหมือนเดิม
-                            if (in_array((int) $bill->ref_status_id, [2, 5], true)
-                                && $bill->occupancy && in_array((int) $bill->occupancy->status, [3, 4], true)) {
-                                continue;
-                            }
-                            $billTotal = $bill->total_amount ?? 0;
-                            $receiptTotal = $bill->receipt?->sum('total_amount') ?? 0;
-
-                            // จำนวนเงินรวม นับเฉพาะบิลที่สถานะ "ค้างชำระ" (ref_status_id = 7)
-                            // บิลที่ชำระครบแล้ว (5) / รอยืนยัน (2) / หนี้สูญ (4) ไม่นับเข้ายอดนี้
-                            if ($bill->ref_status_id == 7) {
-                                $totalBill += $billTotal;
-                            }
-
-                            $totalOverdue += ($billTotal - $receiptTotal);
+                            $totalBill += $bill->total_amount ?? 0;      // จำนวนเงินรวม = ยอดบิล (ก่อนหักที่ชำระบางส่วน)
+                            $totalOverdue += $bill->overdue_amount;      // ค้างชำระ = ยอดคงค้างต่อบิล (ไม่ติดลบ ไม่นับใบเสร็จยกเลิก)
                         }
 
                         $room->total_bill = $totalBill;         // จำนวนเงินรวม = ยอดบิลที่สถานะค้างชำระ (ก่อนหักที่ชำระบางส่วน)

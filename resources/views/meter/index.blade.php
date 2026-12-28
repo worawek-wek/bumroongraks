@@ -118,6 +118,10 @@ table {
                                                             aria-selected="false">
                                                             <span class="ti ti-plug me-2"></span>
                                                             มิเตอร์ไฟ
+                                                            @if(($ele_multiplier ?? 1) > 1)
+                                                                {{-- สาขาใช้มิเตอร์ 3 เฟส: จดเลขหน้าปัด บิลคิด x ตัวคูณ (ตั้งค่าหอพัก > ข้อมูลหอพัก) --}}
+                                                                <span class="badge bg-warning text-dark ms-2" title="จดเลขตามหน้าปัด ; บิลค่าเช่าคิดหน่วยที่ใช้ x {{ $ele_multiplier }}">3 เฟส x{{ $ele_multiplier }}</span>
+                                                            @endif
                                                         </button>
                                                     </li>
                                                 </ul>
@@ -373,12 +377,14 @@ table {
                 <div class="modal-content rounded-0">
                     <div class="modal-header rounded-0">
                         <span class="modal-title">
-                            <span class="h5" style="color: white;">&nbsp;เปลี่ยนมิเตอร์&nbsp;</span>
+                            <span class="h5" style="color: white;">&nbsp;เปลี่ยนมิเตอร์<span class="js-cm-kind">น้ำ</span>&nbsp;</span>
                         </span>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <form id="change_meter_form">
                         @csrf
+                        {{-- เลขเดือนนี้ก่อนเปลี่ยน (จากช่องกรอกในตาราง) → server ใช้เป็นเลขสุดท้ายของมิเตอร์ตัวเก่า --}}
+                        <input type="hidden" name="current_unit" id="cm_current_unit" value="">
                         <div class="col-md-12">
                             <div class="card shadow-none bg-transparent mb-3">
                                 <div class="card-body p-5">
@@ -388,13 +394,13 @@ table {
                                         <div class="col-12">
                                             <div class="form-check">
                                                 <input name="ref_reason_id" class="form-check-input" type="radio" id="defaultRadio1" value="1" checked onclick="toggleReasonFields()">
-                                                <label class="form-check-label" for="defaultRadio1">มิเตอร์น้ำเต็ม</label>
+                                                <label class="form-check-label" for="defaultRadio1">มิเตอร์<span class="js-cm-kind">น้ำ</span>เต็ม</label>
                                             </div>
                                         </div>
 
                                         <!-- Input + Button Group -->
                                         <div class="col-12 px-5 pb-3" id="div_reason1">
-                                            <label for="max_meter" class="form-label">กรุณาเลือกค่าสูงสุดของมิเตอร์น้ำ</label>
+                                            <label for="max_meter" class="form-label">กรุณาเลือกค่าสูงสุดของมิเตอร์<span class="js-cm-kind">น้ำ</span></label>
                                             <div class="input-group">
                                                 <!-- ปุ่มลบ -->
                                                 <button class="btn" style="border: 2px solid #a69feb" type="button" id="btn-decrease">
@@ -423,7 +429,7 @@ table {
                                         <div class="col-12">
                                             <div class="form-check">
                                                 <input name="ref_reason_id" class="form-check-input" type="radio" id="defaultRadio2" value="2" onclick="toggleReasonFields()">
-                                                <label class="form-check-label" for="defaultRadio2">เปลี่ยนมิเตอร์น้ำ</label>
+                                                <label class="form-check-label" for="defaultRadio2">เปลี่ยนมิเตอร์<span class="js-cm-kind">น้ำ</span></label>
                                             </div>
                                         </div>
 
@@ -431,14 +437,14 @@ table {
                                         <div id="div_reason2" class="col-12 px-5" style="display:none;">
                                             <div class="mb-3">
                                                 <label for="meter_before_change[2]" class="form-label">
-                                                    กรุณากรอกหน่วยมิเตอร์ล่าสุดของมิเตอร์น้ำตัวเก่า<span class="text-danger"> *</span>
+                                                    กรุณากรอกหน่วยมิเตอร์ล่าสุดของมิเตอร์<span class="js-cm-kind">น้ำ</span>ตัวเก่า<span class="text-danger"> *</span>
                                                 </label>
                                                 <input type="number" name="meter_before_change[2]" class="form-control text-center" id="meter_before_change" autocomplete="off" required>
                                             </div>
 
                                             <div class="mb-3">
                                                 <label for="start_value_of_new_meter" class="form-label">
-                                                    กรุณากรอกหน่วยมิเตอร์เริ่มต้นของมิเตอร์น้ำตัวใหม่<span class="text-danger"> *</span>
+                                                    กรุณากรอกหน่วยมิเตอร์เริ่มต้นของมิเตอร์<span class="js-cm-kind">น้ำ</span>ตัวใหม่<span class="text-danger"> *</span>
                                                 </label>
                                                 <input type="number" name="start_value_of_new_meter[2]" class="form-control text-center" id="start_value_of_new_meter" autocomplete="off" value="0" required>
                                             </div>
@@ -518,12 +524,15 @@ table {
         var usageCell = document.getElementById('usage_' + type + '_' + key);
         if (usageCell) {
             // ยังไม่กรอกเลขมิเตอร์ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับฝั่ง blade)
-            var usage = current === 0 ? 0 : current + offset - base;
+            //   ยกเว้นเดือนที่เปลี่ยนมิเตอร์ (data-changed=1) → 0 คือเลขจริงของตัวใหม่ ต้องคำนวณ
+            var usage = (current === 0 && input.dataset.changed !== '1') ? 0 : current + offset - base;
             usageCell.textContent = usage;
             usageCell.classList.toggle('badge', usage < 0);
             usageCell.classList.toggle('bg-label-danger', usage < 0);
             usageCell.style.padding = usage < 0 ? '15px' : '';
         }
+        var usage3p = document.getElementById('usage3p_' + type + '_' + key); // มิเตอร์ไฟ 3 เฟส: หน่วยที่ใช้ x 40
+        if (usage3p && usageCell) usage3p.textContent = (parseInt(usageCell.textContent, 10) || 0) * (parseInt(usage3p.dataset.mult, 10) || 1);
         meterMarkDirty(input);
     }
 
@@ -685,7 +694,80 @@ table {
                 div_reason1.style.display = 'none';
                 div_reason2.style.display = 'block';
             }
+            // ช่องของตัวเลือกที่ซ่อนอยู่ไม่ต้อง required (กันเบราว์เซอร์บล็อกการส่งฟอร์ม)
+            $('#div_reason2 input').prop('required', input_reason == '2');
         }
+
+    // ===== เปลี่ยนมิเตอร์ / มิเตอร์เต็ม — ฟอร์มเดียวใช้ทั้งน้ำและไฟ =====
+    //   ปุ่มในตารางน้ำเรียก changeMeter_form() ; ตารางไฟเรียก changeMeterElectricity_form()
+    //   (เดิมแต่ละตารางผูก submit เอง → ผูกซ้ำทุกครั้งที่โหลดตาราง + กดฝั่งไฟแต่ส่งไปฝั่งน้ำ)
+    var changeMeterType = 'water', changeMeterId = null, changeMeterRoom = '';
+    function openChangeMeter(type, p_meter_id, p_room_name) {
+        changeMeterType = type;
+        changeMeterId = p_meter_id;
+        changeMeterRoom = p_room_name;
+        var kind = type === 'electricity' ? 'ไฟ' : 'น้ำ';
+        $('#change_meter_form')[0].reset();
+        $('#defaultRadio1').prop('checked', true);
+        toggleReasonFields();
+        $('#change_meter .js-cm-kind').text(kind);
+        $('#change_meter').attr('data-meter-type', type);
+        // ช่อง "เลขล่าสุดของมิเตอร์ตัวเก่า" = เลขของ "เดือนก่อนหน้า" (คอลัมน์เลขเดือนก่อนในตาราง เช่น A104 = 7)
+        //   อ่านจาก #prev_{water|ele}_{key} ของแถวนั้น (ถ้าติ๊ก "เลขเข้าพัก" จะเป็นเลขเข้าพัก) ; ไม่เจอค่อยถาม server
+        var tableInput = $((type === 'electricity' ? '.electricity_table' : '.water_table') + ' #room' + p_meter_id);
+        var prevCell = tableInput.length ? $('#prev_' + (type === 'electricity' ? 'ele' : 'water') + '_' + tableInput.data('key')) : $();
+        $("#meter_before_change").val('');
+        $('#cm_current_unit').val(tableInput.length ? tableInput.val() : '');
+        if (prevCell.length && $.trim(prevCell.text()) !== '') {
+            $("#meter_before_change").val(parseInt($.trim(prevCell.text()), 10) || 0);
+        } else {
+            $.get('/meter/get-' + type + '-meter-unit/' + p_meter_id, function (data) {
+                $("#meter_before_change").val(data);
+            });
+        }
+    }
+    function changeMeter_form(p_meter_id, p_room_name) { openChangeMeter('water', p_meter_id, p_room_name); }
+    function changeMeterElectricity_form(p_meter_id, p_room_name) { openChangeMeter('electricity', p_meter_id, p_room_name); }
+
+    $('#change_meter_form').on('submit', function (event) {
+        event.preventDefault();
+        var form = this;
+        var type = changeMeterType, kind = type === 'electricity' ? 'ไฟ' : 'น้ำ';
+        Swal.fire({
+            title: 'ยืนยันการดำเนินการ?',
+            text: 'คุณต้องการ เปลี่ยนมิเตอร์' + kind + ' ห้อง ' + changeMeterRoom + ' หรือไม่?',
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'ตกลง',
+            cancelButtonText: 'ยกเลิก',
+            didOpen: () => { Swal.getConfirmButton().focus(); }
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+            $.ajax({
+                url: '/meter/change-meter/' + type + '/' + changeMeterId,
+                type: 'POST',
+                data: $(form).serialize(),
+                success: function (response) {
+                    if (response != true) return;
+                    if (type === 'electricity') { loadElectricityData(electricity_page); } else { loadWaterData(water_page, false); }
+                    var modalInstance = bootstrap.Modal.getInstance(document.getElementById('change_meter'));
+                    if (modalInstance) modalInstance.hide();
+                    $(form)[0].reset();
+                    $('#defaultRadio1').prop('checked', true);
+                    toggleReasonFields();
+                    Swal.fire({
+                        title: 'เปลี่ยน มิเตอร์' + kind + ' เรียบร้อยแล้ว',
+                        icon: 'success', timer: 1500, timerProgressBar: true, showConfirmButton: false,
+                        customClass: { title: 'custom-title' },
+                    });
+                },
+                error: function (xhr) {
+                    var msg = (xhr.responseJSON && xhr.responseJSON.message) || '';
+                    Swal.fire('เกิดข้อผิดพลาด', msg, 'error');
+                }
+            });
+        });
+    });
     function loadElectricityData(pages){
         
         $('.p_electricity_search').each(function() {
@@ -821,6 +903,7 @@ table {
             },
             success: function(response) {
                 if(response == true){
+                    try { localStorage.setItem("meter_saved_at", Date.now()); } catch (e) {} // แจ้งหน้าบิลค่าเช่าที่เปิดค้างไว้ให้โหลดยอดใหม่
                     loadWaterData(water_page, false) // โหลดเฉพาะตารางน้ำ ไม่ล้างเลขไฟที่กรอกค้าง
                     // $('#water_unit' + id).val(response);
                     // $('#updateRoom' + id).prop('disabled', true);
@@ -860,6 +943,7 @@ table {
             },
             success: function(response) {
                 if(response == true){
+                    try { localStorage.setItem("meter_saved_at", Date.now()); } catch (e) {} // แจ้งหน้าบิลค่าเช่าที่เปิดค้างไว้ให้โหลดยอดใหม่
                     loadElectricityData(electricity_page)
                     // $('#electricity_unit' + id).val(response);
                     // $('#updateRoom' + id).prop('disabled', true);

@@ -52,9 +52,7 @@
             @endphp
             @foreach ($invoice as $key => $row)
                 @php
-                    $billTotal = $row->total_amount;
-                    $receiptTotal = $row->receipt?->sum('total_amount') ?? 0;
-                    $overdue = $billTotal - $receiptTotal;
+                    $overdue = $row->overdue_amount; // RentBill::overdue_amount (สูตรเดียวกับหน้าค้างชำระ)
                     $sum_overdue += $overdue;
                 @endphp
                 <tr style='cursor: pointer' data-bs-toggle='modal' data-bs-target='#invoice-detail' onclick='view_detail({{$row->id}}, "table")'>

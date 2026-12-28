@@ -729,7 +729,37 @@
 
         var page = "{{$page_url}}/datatable";
         var searchData = {};
+        var billLoadSeq = 0; // ลำดับการโหลด — ผลของรอบเก่าที่ตอบกลับช้ากว่าจะไม่ทับรอบใหม่ (เช่น โหลดอัตโนมัติชนกับเปลี่ยนเดือน)
         loadData(page);
+
+        // อัปเดตยอดบิลอัตโนมัติ ไม่ต้องกดรีเฟรชเอง
+        //   - บันทึกมิเตอร์จากแท็บอื่น (หน้ามิเตอร์ตั้ง localStorage 'meter_saved_at') → โหลดรายการบิลใหม่ทันที
+        //   - กลับมาที่แท็บนี้ (สลับแท็บ/หน้าต่าง) → โหลดใหม่ ให้ยอดตรงกับเลขมิเตอร์ล่าสุด
+        //   ไม่โหลดตอนเปิด modal บิลอยู่ (กันรายการที่กำลังดู/แก้ไขหาย)
+        //   โหลดแบบ "คงสถานะเดิม" (keepState): บิลที่ติ๊กไว้ / ติ๊กทั้งหมด / ตำแหน่ง scroll ยังอยู่หลังโหลด
+        //   เมนู dropdown ที่เปิดค้างในตาราง → ข้ามรอบนั้น (รอบถัดไปค่อยโหลด)
+        function billAutoReload() {
+            if ($('.modal.show').length) return;
+            if ($('#pills-tabContent .dropdown-menu.show').length) return;
+            // โหลดเบื้องหลัง → ไม่แสดง overlay "กำลังโหลด" (layout/inc_header) เหมือนผังห้องที่รีเฟรชทุก 10 วิ
+            window.ajaxLoadingSilent = true;
+            try {
+                loadData(page, { keepState: true });
+            } finally {
+                window.ajaxLoadingSilent = false;
+            }
+        }
+        window.addEventListener('storage', function (e) {
+            if (e.key === 'meter_saved_at') billAutoReload();
+        });
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') billAutoReload();
+        });
+        // ดึงข้อมูลใหม่ทุก 1 นาที (เช่น คนอื่นบันทึกมิเตอร์/ชำระบิลจากเครื่องอื่น)
+        //   เฉพาะตอนหน้านี้แสดงอยู่บนจอ — ย่อหน้าต่าง/อยู่แท็บอื่นไม่ดึง (กลับมาค่อยดึงผ่าน visibilitychange)
+        setInterval(function () {
+            if (document.visibilityState === 'visible') billAutoReload();
+        }, 60000);
 
         // เลือกตึก → รีเซ็ตชั้นเป็น "ทุกชั้น" แล้วโหลดเฉพาะชั้นของตึกนั้น (เหมือนผังห้อง room/index)
         $('#selectpickerBuilding').on('change', function() {
@@ -756,8 +786,14 @@
         function ch_div(id_ch){
             ch = id_ch;
         }
-        function loadData(pages){
-            
+        // billLoadSeq ประกาศไว้ก่อน loadData(page) ครั้งแรก (ด้านบน) — ถ้าประกาศตรงนี้ ตอนโหลดครั้งแรกค่ายังเป็น undefined → NaN → ทิ้งผล หน้าว่าง
+        function loadData(pages, opts){
+            opts = opts || {};
+            var mySeq = ++billLoadSeq;
+            // เก็บสถานะก่อนโหลด (เฉพาะโหลดอัตโนมัติ) เพื่อคืนให้หลังโหลด
+            var keptIds = opts.keepState ? $('.ids_invoice:checked').map(function () { return String(this.value); }).get() : [];
+            var keptScroll = window.pageYOffset || document.documentElement.scrollTop;
+
             $('.p_search').each(function() {
                 var inputName = $(this).attr('name'); // ดึงชื่อ attribute 'name' ของ input
                 var inputValue = $(this).val(); // ดึงค่า value ของ input
@@ -771,9 +807,28 @@
                 type: "GET",
                 url: pages,
                 data: searchData,
+                cache: false, // ดึงยอดสดเสมอ (กันเบราว์เซอร์คืนรายการเดิม)
                 success: function(data) {
+                    if (mySeq !== billLoadSeq) return; // มีการโหลดรอบใหม่กว่าแล้ว → ทิ้งผลรอบนี้
+                    // ระหว่างรอผล ผู้ใช้อาจติ๊กเพิ่ม/เอาออก หรือเปิด modal → ใช้สถานะล่าสุด ณ ตอนได้ผล
+                    if (opts.keepState) {
+                        if ($('.modal.show').length) return; // เปิดบิลอยู่ → ไม่ทับ (รอบหน้าค่อยโหลด)
+                        keptIds = $('.ids_invoice:checked').map(function () { return String(this.value); }).get();
+                        keptScroll = window.pageYOffset || document.documentElement.scrollTop;
+                    }
                     $("#pills-tabContent").html(data);
                     $('#'+ch).addClass('active');
+                    if (opts.keepState) {
+                        if (keptIds.length) {
+                            $('.ids_invoice').each(function () {
+                                if (keptIds.indexOf(String(this.value)) !== -1) this.checked = true;
+                            });
+                            var $rows = $('td.dt-checkboxes-cell-t input[type="checkbox"]');
+                            $('.dt-checkboxes-select-all-t input[type="checkbox"]').prop('checked', $rows.length > 0 && $rows.length === $rows.filter(':checked').length);
+                            if (typeof checkNoCheckedT === 'function') checkNoCheckedT(); // เปิด/ปิดปุ่มที่ใช้กับบิลที่เลือก
+                        }
+                        window.scrollTo(0, keptScroll);
+                    }
                     summary();
                     let selectedMonth = $('#exampleFormControlInput1').val(); // เช่น "2024-05"
                     let thaiMonthText = formatThaiMonth(selectedMonth);        // ได้ "พฤษภาคม 2024"

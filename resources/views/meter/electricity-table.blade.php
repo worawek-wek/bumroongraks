@@ -44,11 +44,16 @@
                     $prev_ele_unit = intval(optional($row->meterPrevious)->electricity_unit);
                     // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) ถือว่ายังไม่รู้หน่วยที่ใช้ → แสดง 0
                     // ไม่งั้นจะเอา 0 ไปลบเลขเดือนก่อน แล้วโชว์ติดลบก้อนใหญ่
-                    $current_month_ele_usage = intval($row->electricity_unit) === 0
+                    // เปลี่ยนมิเตอร์แล้ว (ele_reason_name) → 0 คือเลขจริงของตัวใหม่ ต้องคำนวณ
+                    $current_month_ele_usage = (intval($row->electricity_unit) === 0 && $row->ele_reason_name == '')
                         ? 0
-                        : intval($row->electricity_unit) - $prev_ele_unit;
+                        : intval($row->electricity_unit + $row->ele_meter_before_change - $row->ele_start_value_of_new_meter) - $prev_ele_unit; // รวมการเปลี่ยนมิเตอร์ไฟ/มิเตอร์เต็ม
                     $move_in_ele_unit = $move_in ? intval($move_in->electricity_meter_start_living) : null;
                 @endphp
+            @php
+                // ห้องที่เดือนนี้ยังไม่มีแถวมิเตอร์ → รหัสชั่วคราว n{ห้อง}-{ปี}-{เดือน} (สร้างแถวตอนกดบันทึก)
+                $mid = $row->meters_id ?: 'n'.$row->id.'-'.(int) $search_year.'-'.(int) $search_month;
+            @endphp
             <tr class="js-meter-room-row" data-room-name="{{ $row->name }}" data-status="{{ $row->status }}">
                 <td class="text-center">
                     {{ $row->name }}
@@ -65,12 +70,21 @@
                 @endif
                 </td>
                 <td class="text-center">
-                    <span id="prev_ele_{{ $key }}">{{ $prev_ele_unit }}</span><br>
+                    @if ($row->ele_reason_name == '')
+                        <span id="prev_ele_{{ $key }}">{{ $prev_ele_unit }}</span><br>
+                    @else
+                        ({{ (int) $row->ele_meter_before_change }} - <span id="prev_ele_{{ $key }}">{{ $prev_ele_unit }}</span>) {{ (int) $row->ele_start_value_of_new_meter }}
+                        <i class="fa fa-exclamation-circle text-warning"
+                            data-bs-toggle="tooltip"
+                            data-bs-placement="top"
+                            title="{{ $row->ele_reason_name }}ไฟ">
+                        </i><br>
+                    @endif
                     @if (!is_null($move_in_ele_unit))
                         {{-- ห้องนี้มีสัญญาแรกเข้าเดือนนี้ → ให้เลือกใช้ "เลขมิเตอร์เข้าพัก" เป็นเลขตั้งต้นแทนเลขเดือนก่อน --}}
                         <div class="form-check d-inline-flex align-items-center ms-2 mb-0">
                             <input class="form-check-input mt-0 me-1 js-move-in-ele" type="checkbox" id="use_move_in_ele_{{ $key }}"
-                                data-meter-id="{{ $row->meters_id }}" data-key="{{ $key }}"
+                                data-meter-id="{{ $mid }}" data-key="{{ $key }}"
                                 data-move-in="{{ $move_in_ele_unit }}" data-prev="{{ $prev_ele_unit }}"
                                 onchange="toggleMoveInElectricity(this)">
                             <label class="form-check-label small text-nowrap" for="use_move_in_ele_{{ $key }}">
@@ -93,15 +107,15 @@
                 <td class="text-center">
                     <span class="badge rounded-pill bg-label-danger text-black d-flex" text-capitalized="" style="font-size: unset;">
                         <span class="ti ti-plug me-2 m-auto"></span>
-                        <input type="number" name="id_room_electricity[]" id="room{{ $row->meters_id }}" class="form-control form-control-sm room-electricity{{$key}} js-meter-input"
-                            data-type="ele" @if (\App\Support\Perm::denied(\App\Support\Perm::METER_ELECTRIC)) disabled title="ไม่มีสิทธิ์จดมิเตอร์ไฟ" @endif data-key="{{ $key }}" data-saved="{{ intval($row->electricity_unit) }}" data-offset="0"
-                            value="{{ intval($row->electricity_unit) }}" onkeydown="handleInputElectricity(event,{{ $row->meters_id }}, this.value, {{ $key }})"
-                            oninput="editRoomElectricity({{ $row->meters_id }}, this.value)" style="background-color: #fbdddd;border-color: #ff3e1d;"
+                        <input type="number" name="id_room_electricity[]" id="room{{ $mid }}" class="form-control form-control-sm room-electricity{{$key}} js-meter-input"
+                            data-type="ele" @if (\App\Support\Perm::denied(\App\Support\Perm::METER_ELECTRIC)) disabled title="ไม่มีสิทธิ์จดมิเตอร์ไฟ" @endif data-key="{{ $key }}" data-saved="{{ intval($row->electricity_unit) }}" data-offset="{{ intval($row->ele_meter_before_change - $row->ele_start_value_of_new_meter) }}" data-changed="{{ $row->ele_reason_name == '' ? 0 : 1 }}"
+                            value="{{ intval($row->electricity_unit) }}" onkeydown="handleInputElectricity(event,'{{ $mid }}', this.value, {{ $key }})"
+                            oninput="editRoomElectricity('{{ $mid }}', this.value)" style="background-color: #fbdddd;border-color: #ff3e1d;"
                             onkeypress="return event.charCode >= 48 && event.charCode <= 57"
                             min="0">
                     </span>
                     {{-- <div style="padding: inherit;"> --}}
-                        {{-- <button type="button" id="updateRoom{{ $row->meters_id }}" class="btn btn-sm btn-secondary" disabled onclick="updateRoom('{{ $row->meters_id }}')">
+                        {{-- <button type="button" id="updateRoom{{ $mid }}" class="btn btn-sm btn-secondary" disabled onclick="updateRoom('{{ $mid }}')">
                             <i class="ti-xs ti ti-pencil me-2"></i>บันทึก
                         </button> --}}
                     {{-- </div> --}}
@@ -115,9 +129,13 @@
                     >
                         {{ $current_month_ele_usage }}
                     </span>
+                    @if(($ele_multiplier ?? 1) > 1)
+                        {{-- มิเตอร์ไฟ 3 เฟส: หน่วยที่คิดเงินในบิล = หน่วยที่ใช้ x 40 --}}
+                        <div class="small text-warning fw-semibold">3 เฟส <span id="usage3p_ele_{{ $key }}" data-mult="{{ $ele_multiplier }}">{{ $current_month_ele_usage * $ele_multiplier }}</span></div>
+                    @endif
                 </td>
                 <td class="text-center text-warning">
-                    <button type="button" class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#change_meter" onclick="changeMeterElectricity_form({{ $row->meters_id }},'{{ $row->name }}')">
+                    <button type="button" class="btn btn-warning" @unless($row->meters_id) disabled title="บันทึกเลขมิเตอร์เดือนนี้ก่อน" @endunless data-bs-toggle="modal" data-bs-target="#change_meter" onclick="changeMeterElectricity_form('{{ $mid }}','{{ $row->name }}')">
                         <span>
                             <i class="ti-md ti ti-settings"></i>
                             <b class="dam">เปลี่ยนมิเตอร์</b>
@@ -217,77 +235,4 @@
             $('#updateRoom' + id).removeClass('btn-success').addClass('btn-secondary');
         }
     }
-</script>
-<script>
-    
-    var meter_id;
-    var room_name;
-    function changeMeterElectricity_form(p_meter_id, p_room_name){
-        meter_id = p_meter_id;
-        room_name = p_room_name;
-        
-        $.ajax({
-            type: "GET",
-            url: '/meter/get-electricity-meter-unit/'+p_meter_id,
-            success: function(data) {
-                $("#meter_before_change").val(data);
-            }
-        });
-    }
-    $('#change_meter_form').on('submit', function(event) {
-        event.preventDefault(); // ป้องกันการส่งฟอร์มปกติ
-        Swal.fire({
-            title: 'ยืนยันการดำเนินการ?',
-            text: 'คุณต้องการ เปลี่ยนมิเตอร์ ห้อง '+room_name+' หรือไม่?',
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonText: 'ตกลง',
-            cancelButtonText: 'ยกเลิก',
-            showDenyButton: false,
-            didOpen: () => {
-                // โฟกัสที่ปุ่ม confirm
-                Swal.getConfirmButton().focus();
-            }
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    $.ajax({
-                        url: '/meter/change-meter/water/'+meter_id, // เปลี่ยน URL เป็นจุดหมายที่ต้องการ
-                        type: 'POST',
-                        data: $(this).serialize(),
-                        success: function(response) {
-                            if(response == true){
-                                loadWaterData(water_page)
-                                // loadElectricityData(electricity_page)
-                                
-                                var modalEl = document.getElementById('change_meter');
-                                var modalInstance = bootstrap.Modal.getInstance(modalEl); // <-- ดึง instance ที่เปิดอยู่
-                                if (modalInstance) {
-                                    modalInstance.hide(); // <-- ซ่อน modal ที่เปิดอยู่จริง
-                                }
-                                $('#change_meter_form')[0].reset();
-                                $('#defaultRadio1').prop('checked', true);
-                                $('#div_reason2').css('display',"none");
-                                $('#div_reason1').css('display',"block");
-                                Swal.fire({
-                                    title: 'เปลี่ยน มิเตอร์ไฟ เรียบร้อยแล้ว',
-                                    icon: 'success',
-                                    timer: 1500, // ตั้งเวลาเป็น 1500 มิลลิวินาที (1.5 วินาที)
-                                    timerProgressBar: true, 
-                                    showConfirmButton: false,
-                                    customClass: {
-                                        title: 'custom-title', // กำหนดคลาสให้กับ title
-                                    },
-                                });
-                            }
-                        },
-                        error: function(error) {
-                            Swal.fire('เกิดข้อผิดพลาด', '', 'error');
-                            console.error('เกิดข้อผิดพลาด:', error);
-                        }
-                    });
-                } else if (result.isDismissed) {
-                    // Swal.fire('ยกเลิกการดำเนินการ', '', 'info');
-                }
-            });
-    });
 </script>

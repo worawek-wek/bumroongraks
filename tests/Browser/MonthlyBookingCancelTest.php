@@ -164,11 +164,22 @@ class MonthlyBookingCancelTest extends DuskTestCase
 
     public function test_ใบเสร็จค่าจองรายวัน_ยังยกเลิกไม่ได้()
     {
-        $rb = DB::table('receipts as r')->join('occupancys as o', 'o.id', '=', 'r.ref_occupancy_id')
-            ->where('r.ref_type_id', 3)->where('r.ref_status_id', 5)->where('o.booking_type', 1)->first(['r.*']);
-        if (!$rb) {
-            $this->markTestSkipped('ไม่มีใบเสร็จค่าจองรายวัน');
-        }
-        $this->assertTrue(\App\Support\Perm::isUncancellableReceipt(\App\Models\Receipt::find($rb->id)), 'ค่าจองรายวันต้องยังล็อก');
+        // ระบบตอนนี้ออกใบเสร็จการจองรายวันเป็นค่าเช่า (type 1) — ใบเสร็จค่าจอง (type 3) ของรายวันจึงไม่มีใน DB
+        //   ตรวจกฎโดยตรง: สร้างใบเสร็จค่าจองชั่วคราว (ใน transaction แล้วย้อนกลับ) ให้การจองรายวัน และรายเดือนเทียบกัน
+        $daily = DB::table('occupancys')->where('booking_type', 1)->value('id');
+        $monthly = DB::table('occupancys')->where('booking_type', 2)->value('id');
+        $this->assertNotNull($daily, 'DB เทสไม่มีการจองรายวัน');
+        $this->assertNotNull($monthly, 'DB เทสไม่มีการจองรายเดือน');
+
+        $make = function ($occId) {
+            $r = new \App\Models\Receipt();
+            $r->ref_type_id = 3;
+            $r->ref_status_id = 5;
+            $r->ref_occupancy_id = $occId;
+            $r->exists = true; // ทำเหมือนเป็นใบเสร็จที่บันทึกแล้ว (ไม่เขียนลง DB)
+            return $r;
+        };
+        $this->assertTrue(\App\Support\Perm::isUncancellableReceipt($make($daily)), 'ค่าจองรายวันต้องยังล็อก (ยกเลิกไม่ได้)');
+        $this->assertFalse(\App\Support\Perm::isUncancellableReceipt($make($monthly)), 'ค่าจองรายเดือนต้องยกเลิกได้');
     }
 }

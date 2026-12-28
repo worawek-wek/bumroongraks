@@ -716,7 +716,13 @@
                             // payment_bill คืน true (= "1") เมื่อสำเร็จ, false (= "") เมื่อบันทึกไม่ได้
                             if (response == true) {
                                 Swal.fire('ชำระเงิน เรียบร้อยแล้ว', '', 'success');
-                                if (typeof get_bill === 'function') get_bill(billMonthKey);   // โหลดบิลเดือนนี้ใหม่ → เห็นใบเสร็จที่เพิ่งออก
+                                // บิลที่ชำระครบย้ายไปแสดงใน "เดือนของวันที่ชำระเงิน" → เปิดเดือนนั้น (เพิ่มตัวเลือกถ้ายังไม่มี)
+                                var paidKey = billMonthKey;
+                                var dateField = $(form).find('.room-bill-channel:checked').val() === '2' ? 'payment_date2' : 'payment_date';
+                                var dm = String($(form).find('input[name="' + dateField + '"]').val() || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+                                if (dm) paidKey = (+dm[3]) + '-' + (+dm[2]);
+                                if (typeof roomBillGotoMonth === 'function') roomBillGotoMonth(paidKey, billMonthKey);
+                                else if (typeof get_bill === 'function') get_bill(billMonthKey);   // โหลดบิลเดือนนี้ใหม่ → เห็นใบเสร็จที่เพิ่งออก
                                 if (typeof loadData === 'function' && typeof page !== 'undefined') loadData(page);   // รีเฟรชผังห้อง
                                 if (typeof summary === 'function') summary();
                             } else {

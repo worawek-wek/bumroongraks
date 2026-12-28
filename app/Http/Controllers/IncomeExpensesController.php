@@ -901,7 +901,7 @@ class IncomeExpensesController extends Controller
         ];
         foreach ($invoice->payment_list as $l) {
             if (preg_match('/^ค่าน้ำ\s*\((\d+)\s*-\s*(\d+)\s*=/u', $l->title, $m)) { $new['water'] = (int) $m[1]; $old['water'] = (int) $m[2]; }
-            if (preg_match('/^ค่าไฟฟ้า\s*\((\d+)\s*-\s*(\d+)\s*=/u', $l->title, $m)) { $new['ele'] = (int) $m[1]; $old['ele'] = (int) $m[2]; }
+            if (preg_match('/^ค่าไฟฟ้า\s*\((\d+)\s*-\s*(\d+)\s*=/u', $l->title, $m)) { $new['ele'] = (int) $m[1]; $old['ele'] = (int) $m[2]; } // เลขหน้าปัด (3 เฟสก็ไม่คูณ)
         }
 
         return [
@@ -909,6 +909,7 @@ class IncomeExpensesController extends Controller
             'ele_old'   => $old['ele'],   'ele_new'   => $new['ele'],
             'water_rate' => (float) optional($room)->water_baht_per_unit,
             'ele_rate'   => (float) optional($room)->ele_baht_per_unit,
+            'ele_mult'   => \App\Models\Branch::eleMultiplierForRoom($invoice->ref_room_id), // มิเตอร์ไฟ 3 เฟส (1 = ปกติ)
         ];
     }
 

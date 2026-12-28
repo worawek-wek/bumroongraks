@@ -14,20 +14,40 @@ class AdvanceReceiptTest extends DuskTestCase
 {
     private function fixtureRoom(): object
     {
-        $room = DB::table('rooms as r')
+        $room = $this->findRoom();
+        if (!$room) {
+            // ทุกห้องมีบิลค้าง -> เตรียมห้องเอง (เฉพาะ DB เทส): เลือกห้องรายเดือนที่มีผู้เช่า แล้วปิดบิลค่าเช่าที่ค้างของห้องนั้น
+            //   เป็น "ชำระเงิน(โดยพนักงาน)" (2) — เงินล่วงหน้าจะได้ไม่ถูกหักเข้าบิลทันที
+            $occ = $this->baseQuery()->orderBy('r.id')->value('r.ref_occupancy_id');
+            if ($occ) {
+                DB::table('rent_bills')->where('ref_occupancy_id', $occ)->where('ref_type_id', 1)
+                    ->whereIn('ref_status_id', [1, 3, 7])->update(['ref_status_id' => 2]);
+            }
+            $room = $this->findRoom();
+        }
+        if (!$room) {
+            $this->fail('DB เทสไม่มีห้องรายเดือนที่มีผู้เช่า');
+        }
+        return $room;
+    }
+
+    private function baseQuery()
+    {
+        return DB::table('rooms as r')
             ->join('floors as f', 'f.id', '=', 'r.ref_floor_id')
             ->join('buildings as b', 'b.id', '=', 'f.ref_building_id')
-            ->where('b.ref_branch_id', self::BRANCH_ID)
+            ->where('b.ref_branch_id', self::BRANCH_ID)->whereNull('r.deleted_at')
             ->where('r.status', 2)->where('r.booking_type', 2)->whereNotNull('r.ref_occupancy_id')
-            ->whereExists(fn ($q) => $q->from('room_for_rents')->whereColumn('room_for_rents.ref_room_id', 'r.id'))
+            ->whereExists(fn ($q) => $q->from('room_for_rents')->whereColumn('room_for_rents.ref_room_id', 'r.id'));
+    }
+
+    private function findRoom(): ?object
+    {
+        return $this->baseQuery()
             ->whereNotExists(fn ($q) => $q->from('rent_bills')->whereColumn('rent_bills.ref_occupancy_id', 'r.ref_occupancy_id')
                 ->where('rent_bills.ref_type_id', 1)->whereIn('rent_bills.ref_status_id', [1, 3, 7]))
             ->orderBy('r.id')
             ->first(['r.id', 'r.name', 'r.ref_occupancy_id']);
-        if (!$room) {
-            $this->markTestSkipped('DB เทสไม่มีห้องรายเดือนที่มีผู้เช่าและไม่มีบิลค้าง');
-        }
-        return $room;
     }
 
     private function openPage(Browser $browser): void

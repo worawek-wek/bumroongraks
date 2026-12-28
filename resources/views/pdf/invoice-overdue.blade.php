@@ -203,6 +203,19 @@
                     {{ number_format($row->total_amount) }} บาท
                 </td>
             </tr>
+            @if (round($row->total_amount - $row->overdue_amount, 2) > 0)
+                {{-- แบ่งจ่ายไปแล้วบางส่วน: แสดงยอดที่ชำระแล้ว + ยอดคงค้าง --}}
+                <tr style="vertical-align: top;">
+                    <td></td>
+                    <td>ชำระแล้ว <br>(Paid)</td>
+                    <td style="font-size: large;">{{ number_format($row->total_amount - $row->overdue_amount) }} บาท</td>
+                </tr>
+                <tr style="vertical-align: top;">
+                    <td style="font-size: large;">({{ $overdue_thai[$row->id] ?? '' }})</td>
+                    <td>ยอดค้างชำระ <br>(Outstanding)</td>
+                    <td style="font-size: large;">{{ number_format($row->overdue_amount) }} บาท</td>
+                </tr>
+            @endif
         </table>
         <table>
             <tr>
@@ -287,6 +300,19 @@
                     {{ number_format($row->total_amount) }} บาท
                 </td>
             </tr>
+            @if (round($row->total_amount - $row->overdue_amount, 2) > 0)
+                {{-- แบ่งจ่ายไปแล้วบางส่วน: แสดงยอดที่ชำระแล้ว + ยอดคงค้าง --}}
+                <tr style="vertical-align: top;">
+                    <td></td>
+                    <td>ชำระแล้ว <br>(Paid)</td>
+                    <td style="font-size: large;">{{ number_format($row->total_amount - $row->overdue_amount) }} บาท</td>
+                </tr>
+                <tr style="vertical-align: top;">
+                    <td style="font-size: large;">({{ $overdue_thai[$row->id] ?? '' }})</td>
+                    <td>ยอดค้างชำระ <br>(Outstanding)</td>
+                    <td style="font-size: large;">{{ number_format($row->overdue_amount) }} บาท</td>
+                </tr>
+            @endif
         </table>
         <table>
             <tr>

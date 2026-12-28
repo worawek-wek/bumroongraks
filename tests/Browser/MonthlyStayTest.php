@@ -92,6 +92,27 @@ class MonthlyStayTest extends DuskTestCase
                 $('[name="contract[1][electricity_meter_start_living]"]').val('100');
             JS);
             $this->assertNotEmpty($browser->driver->executeScript("return $('#contract_end_date').val();"), 'วันสิ้นสุดสัญญาต้องคำนวณให้');
+
+            // กด "เพิ่มส่วนลดอื่น ๆ" เกิน 2 แถว แล้วกดลบทิ้ง -> ต้องลบได้ และบันทึกสัญญาได้ (เดิมปุ่มลบไม่ทำงาน ช่อง required ค้างทำให้บันทึกไม่ได้)
+            $rows = "$('#form_contract .discount_other-item').length";
+            $base = (int) $browser->driver->executeScript("return {$rows};");
+            $browser->script("$('#add_discount_other').trigger('click'); $('#add_discount_other').trigger('click');");
+            $this->assertSame($base + 2, (int) $browser->driver->executeScript("return {$rows};"), 'กดเพิ่มส่วนลดแล้วต้องมีแถวเพิ่ม');
+            $browser->script("$('#form_contract .remove-discount_other').each(function(){ this.click(); });");
+            $this->assertSame($base, (int) $browser->driver->executeScript("return {$rows};"), 'กดลบแถวส่วนลดที่เพิ่มเกินต้องลบได้');
+
+            // กรอกจำนวนเงินส่วนลดอย่างเดียว ไม่กรอกชื่อรายการ -> ฟอร์มต้องไม่ผ่าน (บังคับกรอกชื่อรายการ)
+            $t = "$('[name=\"contract[1][discount_other][0][title]\"]')";
+            $a = "$('[name=\"contract[1][discount_other][0][security_discount_other]\"]')";
+            $browser->script("{$a}.val('1').trigger('input');");
+            $this->assertFalse((bool) $browser->driver->executeScript("return document.getElementById('form_contract').checkValidity();"), 'กรอกยอดส่วนลดแต่ไม่กรอกรายการ ต้องบันทึกไม่ได้');
+            $this->assertSame('กรุณากรอกรายการค่าส่วนลดอื่น ๆ', $browser->driver->executeScript("return {$t}[0].validationMessage;"));
+            // กรอกชื่อรายการแล้ว -> ผ่าน ; ล้างทั้งแถว -> ผ่าน (ไม่ใช้ส่วนลด)
+            $browser->script("{$t}.val('ส่วนลดทดสอบ').trigger('input');");
+            $this->assertSame('', $browser->driver->executeScript("return {$t}[0].validationMessage;"));
+            $browser->script("{$t}.val('').trigger('input'); {$a}.val('').trigger('input');");
+            $this->assertTrue((bool) $browser->driver->executeScript("return document.getElementById('form_contract').checkValidity();"), 'แถวส่วนลดว่างทั้งแถวต้องบันทึกได้');
+
             $this->submitForm($browser, 'form_contract');
             $this->confirmSwal($browser, 'ยืนยันการดำเนินการ?');
             $browser->waitForTextIn('.swal2-popup', 'บันทึกสัญญาเรียบร้อยแล้ว', 20);

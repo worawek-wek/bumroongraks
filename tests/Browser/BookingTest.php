@@ -19,7 +19,7 @@ use Tests\DuskTestCase;
 class BookingTest extends DuskTestCase
 {
     // การจองรายวัน (สถานะจอง) 2 ช่วงในห้องเดียวกัน: [ช่วงแรก, ช่วงถัดไป]
-    private function twoBookingsInOneRoom(): array
+    private function twoBookingsInOneRoom(bool $created = false): array
     {
         $rows = RoomForRents::query()
             ->join('occupancys as o', 'o.id', '=', 'room_for_rents.ref_occupancy_id')
@@ -38,7 +38,41 @@ class BookingTest extends DuskTestCase
                 return [$list[0], $list[1]];
             }
         }
-        $this->markTestSkipped('DB เทสไม่มีห้องที่มีการจองรายวัน 2 ช่วง');
+        // ยังไม่มี -> สร้างเองผ่านหน้าจองรายวันจริง (ห้องว่าง 1 ห้อง จอง 2 ช่วงในอนาคต) แล้วหาใหม่
+        if (!$created) {
+            $this->createTwoDailyBookings();
+            return $this->twoBookingsInOneRoom(true);
+        }
+        $this->fail('สร้างการจองรายวัน 2 ช่วงแล้ว แต่ยังหาไม่เจอ');
+    }
+
+    // จองรายวันผ่านฟอร์มจริง /room/reserve/day/{room}: ช่วงที่ 1 = +30 วัน 2 คืน, ช่วงที่ 2 = +40 วัน 2 คืน (ชำระเงินสด)
+    private function createTwoDailyBookings(): void
+    {
+        $room = DailyStayTest::emptyRooms(1)->first();
+        if (!$room) {
+            $this->fail('DB เทสไม่มีห้องว่างให้สร้างการจองรายวัน');
+        }
+        $this->browse(function (Browser $browser) use ($room) {
+            $this->loginToBranch($browser);
+            foreach ([30, 40] as $i => $offset) {
+                $start = now()->addDays($offset)->format('d/m/Y');
+                $guest = 'E2E จองซ้อน '.($i + 1).' '.substr(uniqid(), -5);
+                $browser->visit('/room/reserve/day/'.$room->id)->waitFor("#start_stay_date{$room->id}", 20)->pause(500);
+                $browser->script(<<<JS
+                    $('#reserve_one_room [name=name]').val('{$guest}');
+                    $('#reserve_one_room [name=phone]').val('0800000000');
+                    $('#start_stay_date{$room->id}').datepicker('update', '{$start}').trigger('change');
+                    $('#num_period_day{$room->id}').val('2').trigger('input');
+                    $('#reservation_payByCash').prop('checked', true).trigger('change');
+                JS);
+                $browser->pause(1500); // ตรวจช่วงว่าง + คำนวณยอด
+                $browser->script("$('#reserve_one_room').trigger('submit');");
+                $this->confirmSwal($browser, 'ยืนยันการดำเนินการ?');
+                $browser->waitForTextIn('.swal2-popup', 'เพิ่มการจองเรียบร้อยแล้ว', 20);
+                $this->assertNoServerError($browser);
+            }
+        });
     }
 
     private function d($date): string

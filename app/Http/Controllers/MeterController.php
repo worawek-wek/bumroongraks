@@ -171,6 +171,7 @@ class MeterController extends Controller
         $data['floors'] = Floor::get();
         // ตัวเลือก filter สถานะห้อง (กรองฝั่งหน้าจอ)
         $data['room_statuses'] = \App\Models\StatusRoom::orderBy('id')->get();
+        $data['ele_multiplier'] = optional(\App\Models\Branch::find(session("branch_id")))->ele_multiplier ?? 1; // มิเตอร์ไฟ 3 เฟส
 
         return view('meter/index', $data);
     }
@@ -181,20 +182,75 @@ class MeterController extends Controller
         return response()->json([
             'status'  => true,
             'water_baht_per_unit' => $room->water_baht_per_unit,
-            'ele_baht_per_unit' => $room->ele_baht_per_unit
+            'ele_baht_per_unit' => $room->ele_baht_per_unit,
+            'ele_multiplier' => \App\Models\Branch::eleMultiplierForRoom($room_id), // มิเตอร์ไฟ 3 เฟส (1 = ปกติ)
         ]);
     }
-    public function change_meter(Request $request, $id)
+    // เปลี่ยนมิเตอร์ / มิเตอร์เต็ม — แยกน้ำ (meter_before_change, start_value_of_new_meter, ref_reason_id)
+    //   กับไฟ (ele_meter_before_change, ele_start_value_of_new_meter, ele_ref_reason_id)
+    //   เลขเดือนนี้ของมิเตอร์นั้นเปลี่ยนเป็นเลขเริ่มต้นของตัวใหม่ (มิเตอร์เต็ม = 0)
+    public function change_meter(Request $request, $type, $id)
     {
-        // return $request->meter_before_change[$request->ref_reason_id];
-        $meter = Meter::find($id);
-        $meter->meter_before_change  =  $request->meter_before_change[$request->ref_reason_id];
-        $meter->start_value_of_new_meter  =  $request->start_value_of_new_meter[$request->ref_reason_id];
-        $meter->water_unit  =  $request->start_value_of_new_meter[$request->ref_reason_id];
-        $meter->ref_reason_id  =  $request->ref_reason_id;
+        $request->validate([
+            'ref_reason_id' => 'required|in:1,2',
+            'meter_before_change.'.$request->ref_reason_id => 'required|numeric|min:0',
+            'start_value_of_new_meter.'.$request->ref_reason_id => 'required|numeric|min:0',
+        ], [
+            'ref_reason_id.*' => 'กรุณาเลือกเหตุผลการเปลี่ยนมิเตอร์',
+            'meter_before_change.*' => 'กรุณากรอกเลขมิเตอร์ตัวเก่าให้ถูกต้อง',
+            'start_value_of_new_meter.*' => 'กรุณากรอกเลขเริ่มต้นของมิเตอร์ตัวใหม่ให้ถูกต้อง',
+        ]);
+        $reason = (int) $request->ref_reason_id;
+        $before = $request->meter_before_change[$reason];
+        $start  = $request->start_value_of_new_meter[$reason];
+
+        $meter = Meter::findOrFail($id);
+        $unitColumn = $type === 'electricity' ? 'electricity_unit' : 'water_unit';
+
+        // เปลี่ยนมิเตอร์ (2) — ตัวอย่าง A108: เดือนก่อน 5, เดือนนี้จด 10, ช่องเลขตัวเก่ากรอก 6, ตัวใหม่เริ่ม 0
+        //   1) ช่อง "เลขล่าสุดของมิเตอร์ตัวเก่า" (ค่าเริ่มต้น = เลขเดือนก่อน) → อัปเดตเลขเดือนก่อนก่อน (5 → 6)
+        //   2) แล้วเข้า flow เปลี่ยนมิเตอร์ปกติ: เลขตัวเก่า = เลขเดือนนี้ก่อนเปลี่ยน (10) ; เลขเดือนนี้ = เลขเริ่มตัวใหม่ (0)
+        //   → ตารางแสดง (10 - 6) 0 ; หน่วยที่ใช้ = 0 + 10 - 0 - 6 = 4
+        //   เลขเดือนนี้ก่อนเปลี่ยน: ใช้เลขในช่องกรอกของตาราง (current_unit — รวมที่พิมพ์ไว้แต่ยังไม่บันทึก) ; ไม่ส่งมาใช้เลขที่บันทึกไว้
+        //   มิเตอร์เต็ม (1) ไม่แตะเดือนก่อน : เลขตัวเก่า = ค่าสูงสุดของหน้าปัด (9999)
+        $prevMeter = null;
+        if ($reason === 2) {
+            $prevDate = \Carbon\Carbon::create((int) $meter->year, (int) $meter->month, 1)->subMonth();
+            $prevMeter = Meter::where('ref_room_id', $meter->ref_room_id)
+                                ->where('month', $prevDate->month)
+                                ->where('year', $prevDate->year)
+                                ->first();
+            if (!$prevMeter) { // เดือนก่อนยังไม่มีแถว → สร้างใหม่ (อีกมิเตอร์เป็น 0 = ยังไม่จด)
+                $prevMeter = new Meter;
+                $prevMeter->ref_room_id = $meter->ref_room_id;
+                $prevMeter->month = $prevDate->month;
+                $prevMeter->year = $prevDate->year;
+                $prevMeter->water_unit = 0;
+                $prevMeter->electricity_unit = 0;
+            }
+            $prevMeter->{$unitColumn} = $before;
+            $prevMeter->save();
+
+            $before = is_numeric($request->current_unit) ? (float) $request->current_unit : (float) $meter->{$unitColumn};
+        }
+
+        if ($type === 'electricity') {
+            $meter->ele_meter_before_change = $before;
+            $meter->ele_start_value_of_new_meter = $start;
+            $meter->electricity_unit = $start;
+            $meter->ele_ref_reason_id = $reason;
+        } else {
+            $meter->meter_before_change = $before;
+            $meter->start_value_of_new_meter = $start;
+            $meter->water_unit = $start;
+            $meter->ref_reason_id = $reason;
+        }
         $meter->save();
 
         DB::commit();
+        if ($prevMeter) {
+            $this->createIncompleteBills([$prevMeter]); // บิลที่ใช้เลขเดือนก่อนคิดยอดใหม่
+        }
         $this->createIncompleteBills([$meter]);
         return true;
     }
@@ -219,15 +275,24 @@ class MeterController extends Controller
         }
     }
 
+    // ค่าเริ่มต้นของช่อง "หน่วยมิเตอร์ล่าสุดของมิเตอร์ตัวเก่า" = เลขของ "เดือนก่อนหน้า" ของเดือนที่เลือก (ไม่มีแถว = 0)
+    //   (หน้าจออ่านจากคอลัมน์เลขเดือนก่อนในตารางก่อน — endpoint นี้ใช้สำรอง)
+    private function previousMonthUnit($id, string $column): int
+    {
+        $meter = Meter::findOrFail($id);
+        $prev = \Carbon\Carbon::create((int) $meter->year, (int) $meter->month, 1)->subMonth();
+        return (int) Meter::where('ref_room_id', $meter->ref_room_id)
+                            ->where('month', $prev->month)
+                            ->where('year', $prev->year)
+                            ->value($column);
+    }
     public function get_water_meter_unit($id)
     {
-        $meter = Meter::find($id);
-        return (int) $meter->water_unit;
+        return $this->previousMonthUnit($id, 'water_unit');
     }
     public function get_electricity_meter_unit($id)
     {
-        $meter = Meter::find($id);
-        return (int) $meter->electricity_unit;
+        return $this->previousMonthUnit($id, 'electricity_unit');
     }
     public function get_expenses_water_ele($room_id) // ค่าน้ำค่าไฟ ต่อ ยูนิต
     {
@@ -288,10 +353,17 @@ class MeterController extends Controller
         $year_previous = explode('-', $year_month_previous)[0];
         //////// หา เดือนก่อนหน้า จบ
 
-        $results = Room::leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
+        // ทุกห้องของสาขาแสดงช่องกรอกเสมอ แม้เดือนนั้นยังไม่มีแถวมิเตอร์ (เช่นเดือนก่อน ๆ ที่ไม่เคยจด)
+        //   → meters_id = null ; view ใช้รหัสชั่วคราว "n{room}-{ปี}-{เดือน}" แล้วสร้างแถวตอนกดบันทึก (saveMeterUnits)
+        //   เดือนอนาคตยังแสดงเฉพาะห้องที่มีแถวแล้ว (ไม่ให้จดล่วงหน้า — ขึ้น "ยังไม่ถึงเดือน")
+        $results = Room::leftJoin('meters', function ($join) use ($month, $year) {
+                            $join->on('meters.ref_room_id', '=', 'rooms.id')
+                                 ->where('meters.month', (int) $month)
+                                 ->where('meters.year', (int) $year);
+                        })
                         ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
                         ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
-                        ->Where('meters.month', $month)->Where('meters.year', $year)
+                        ->when(sprintf('%04d-%02d', $year, $month) > date('Y-m'), fn($q) => $q->whereNotNull('meters.id'))
                         ->where('ref_branch_id',session("branch_id"))
                         ->orderBy('buildings.name')
                         ->orderBy('floors.name')
@@ -310,6 +382,15 @@ class MeterController extends Controller
                                 'meters.meter_before_change',
                                 'meters.start_value_of_new_meter',
                                 'meters.electricity_unit',
+                                'meters.ele_meter_before_change',
+                                'meters.ele_start_value_of_new_meter',
+                                DB::raw("
+                                    CASE meters.ele_ref_reason_id
+                                        WHEN 1 THEN 'มิเตอร์เต็ม'
+                                        WHEN 2 THEN 'เปลี่ยนมิเตอร์'
+                                        ELSE ''
+                                    END as ele_reason_name
+                                "),
                                 DB::raw("
                                     CASE meters.ref_reason_id
                                         WHEN 1 THEN 'มิเตอร์เต็ม'
@@ -374,6 +455,7 @@ class MeterController extends Controller
     public function electricity_datatable(Request $request)
     {
         $data = $this->datatable($request);
+        $data['ele_multiplier'] = optional(\App\Models\Branch::find(session("branch_id")))->ele_multiplier ?? 1; // มิเตอร์ไฟ 3 เฟส: ช่องหน่วยที่ใช้แสดง "3 เฟส xxx"
         
         return view('meter/electricity-table', $data);
     }
@@ -385,35 +467,48 @@ class MeterController extends Controller
     }
     public function water_unit_update(Request $request)
     {
-        try{
-            // return $request;
-            $saved = [];
-            foreach($request->meter as $meter){
-                $update = Meter::find($meter['id']);
-                $update->water_unit  =  $meter['value'];
-                $update->save();
-                $saved[] = $update;
-                // return $update;
-            }
-
-            DB::commit();
-            $this->createIncompleteBills($saved);
-            return true;
-        } catch (QueryException $err) {
-            DB::rollBack();
-        }
+        return $this->saveMeterUnits($request, 'water_unit');
     }
     public function electricity_unit_update(Request $request)
     {
+        return $this->saveMeterUnits($request, 'electricity_unit');
+    }
+    // บันทึกเลขมิเตอร์ทั้งตาราง ($field = water_unit | electricity_unit)
+    //   id ตัวเลข = แถวมิเตอร์ที่มีอยู่แล้ว
+    //   id "n{room}-{ปี}-{เดือน}" = ห้องที่เดือนนั้นยังไม่มีแถว → สร้างเมื่อกรอกเลข > 0 เท่านั้น
+    //     (หาแถวเดิมของห้อง/เดือนก่อน เผื่อเพิ่งถูกสร้างจากการบันทึกอีกตาราง เช่น บันทึกน้ำแล้วค่อยบันทึกไฟ)
+    private function saveMeterUnits(Request $request, string $field)
+    {
         try{
-            // return $request;
             $saved = [];
-            foreach($request->meter as $meter){
-                $update = Meter::find($meter['id']);
-                $update->electricity_unit  =  $meter['value'];
+            $branch_room_ids = null;
+            foreach((array) $request->meter as $meter){
+                $id = (string) ($meter['id'] ?? '');
+                $value = (float) ($meter['value'] ?? 0);
+
+                if (preg_match('/^n(\d+)-(\d{4})-(\d{1,2})$/', $id, $m)) {
+                    if ($value <= 0) continue; // ไม่ได้กรอก → ไม่สร้างแถว
+                    if ($branch_room_ids === null) { // ห้องต้องอยู่ในสาขาที่เลือก
+                        $branch_room_ids = Room::whereHas('floor.building', fn($q) => $q->where('ref_branch_id', session('branch_id')))
+                                                ->pluck('id')->flip();
+                    }
+                    if (!isset($branch_room_ids[(int) $m[1]])) continue;
+                    $update = Meter::where('ref_room_id', (int) $m[1])->where('month', (int) $m[3])->where('year', (int) $m[2])->first();
+                    if (!$update) { // Meter $fillable มีแค่ ref_reason_id → ตั้งค่าทีละฟิลด์
+                        $update = new Meter;
+                        $update->ref_room_id = (int) $m[1];
+                        $update->month = (int) $m[3];
+                        $update->year = (int) $m[2];
+                        $update->water_unit = 0;
+                        $update->electricity_unit = 0;
+                    }
+                } else {
+                    $update = Meter::find($id);
+                    if (!$update) continue;
+                }
+                $update->{$field} = $value;
                 $update->save();
                 $saved[] = $update;
-                // return $update;
             }
 
             DB::commit();

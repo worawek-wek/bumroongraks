@@ -167,7 +167,7 @@ class DashboardController extends Controller
             // modal โหลดผ่าน AJAX — คืนข้อความแทนที่จะให้ 500 เป็นหน้าขาวใน modal
             return '<div class="modal-body text-center text-danger py-5">ไม่พบข้อมูลบิล</div>';
         }
-        $receipt = Receipt::where('ref_rent_bill_id', $id)->get();
+        $receipt = Receipt::where('ref_rent_bill_id', $id)->where('ref_status_id', '!=', 0)->get(); // ไม่นับใบเสร็จยกเลิก
         $fine_invoice = PaymentList::where('ref_payment_id', $id)->where('document_type', 1)->where('fine', 1)->first();
         $data['fine_invoice_price'] = 0;
         if(@$fine_invoice){
@@ -267,15 +267,11 @@ class DashboardController extends Controller
                                 ->whereHas('room.floor.building', function ($q) use ($branch_id) {
                                     $q->where('ref_branch_id', $branch_id);
                                 })
-                                ->whereIn('ref_status_id', [2, 4, 5, 7])
+                                ->where('ref_status_id', 7) // ค้างชำระ (หนี้สูญ/ชำระแล้วไม่นับ)
                                 ->where('ref_type_id', 1)
                                 ->get()
                                 ->filter(function ($bill) {
-
-                                    $billTotal = $bill->total_amount ?? 0;
-                                    $receiptTotal = $bill->receipt?->sum('total_amount') ?? 0;
-
-                                    return $billTotal > $receiptTotal; // ค้างจริง
+                                    return $bill->overdue_amount > 0; // ค้างจริง (RentBill::overdue_amount)
                                 })
                                 ->values(); // filter() คง key เดิมไว้ ต้อง reindex ไม่งั้น $invoice[0] ใน view หาย → 500
         // $receipt = Receipt::where('ref_rent_bill_id', $id)->get();

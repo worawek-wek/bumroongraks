@@ -308,6 +308,28 @@
         $(this).closest('.deposit-item').remove();
     });
     
+    // ส่วนลดอื่น ๆ: กรอกจำนวนเงินแล้วต้องกรอกชื่อรายการ (และกลับกัน) — ทั้งแถวว่าง = ไม่ใช้ ไม่บังคับ
+    function syncDiscountOtherRequired($item) {
+        var $title = $item.find('input[name$="[title]"]');
+        var $amount = $item.find('input[name$="[security_discount_other]"]');
+        var hasTitle = $.trim($title.val()) !== '';
+        var hasAmount = $.trim($amount.val()) !== '' && parseFloat($amount.val()) !== 0;
+        var isAdded = $item.find('.remove-discount_other').length > 0; // แถวที่กดเพิ่มเอง = บังคับกรอกเสมอ (เดิม)
+        $title.prop('required', isAdded || hasAmount);
+        $amount.prop('required', isAdded || hasTitle);
+        $title[0].setCustomValidity(hasAmount && !hasTitle ? 'กรุณากรอกรายการค่าส่วนลดอื่น ๆ' : '');
+        $amount[0].setCustomValidity(hasTitle && !hasAmount ? 'กรุณากรอกจำนวนเงินส่วนลด' : '');
+    }
+    $('#discount_other-list').on('input change', 'input', function () {
+        syncDiscountOtherRequired($(this).closest('.discount_other-item'));
+    });
+    $('#discount_other-list .discount_other-item').each(function () { syncDiscountOtherRequired($(this)); });
+
+    // ลบแถวส่วนลดอื่น ๆ ที่กดเพิ่มเกิน (เดิมไม่มี handler → กดลบไม่ได้ และช่อง required ว่างทำให้บันทึกสัญญาไม่ได้)
+    $('#discount_other-list').on('click', '.remove-discount_other', function () {
+        $(this).closest('.discount_other-item').remove();
+    });
+
     $('#other-list').on('click', '.remove-other', function () {
         $(this).closest('.other-item').remove();
     });

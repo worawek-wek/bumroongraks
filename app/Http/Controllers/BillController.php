@@ -869,7 +869,7 @@ class BillController extends Controller
 
         // หน่วยที่ใช้ = มิเตอร์ล่าสุด − เลขตั้งต้น (รวมกรณีเปลี่ยน/มิเตอร์เต็ม)
         $current_month_usage_water = $current_water_unit + (int)optional($meter)->meter_before_change - (int)optional($meter)->start_value_of_new_meter - $prev_water_unit;
-        $current_month_usage_electricity = $current_electricity_unit + (int)optional($meter)->meter_before_change - (int)optional($meter)->start_value_of_new_meter - $prev_electricity_unit;
+        $current_month_usage_electricity = $current_electricity_unit + (int)optional($meter)->ele_meter_before_change - (int)optional($meter)->ele_start_value_of_new_meter - $prev_electricity_unit; // ไฟใช้คอลัมน์ ele_* ของตัวเอง
 
         $r_b_room = new RentBill;  // สร้างบิลค่าเช่าห้อง สำหรับ Test
         $r_b_room->ref_occupancy_id  =  $this_rent_bill->ref_occupancy_id;
@@ -914,10 +914,12 @@ $invoiceCode = 'INV'. $year
         $pay_list->document_type  =  1;
         $pay_list->save();
 
+        // มิเตอร์ไฟ 3 เฟส (ตั้งค่าหอพัก > ข้อมูลหอพัก): หน่วยที่ใช้ x ตัวคูณของสาขา ; unit เก็บเลขหน้าปัดเหมือนเดิม (ใช้เป็นเลขตั้งต้นรอบถัดไป)
+        $ele_mult = \App\Models\Branch::eleMultiplierForRoom($this_rent_bill->ref_room_id);
         $pay_list = new PaymentList; // สร้างรายการ ค่าไฟ
-        $pay_list->title  =  "ค่าไฟฟ้า (Electrical rate) เดือน ".($meterDate->format('m'))." (".$current_electricity_unit." - ".$prev_electricity_unit." = ".$current_month_usage_electricity." ยูนิต)";
+        $pay_list->title  =  "ค่าไฟฟ้า (Electrical rate) เดือน ".($meterDate->format('m'))." ".\App\Models\Branch::eleUsageText($current_electricity_unit, $prev_electricity_unit, $current_month_usage_electricity, $ele_mult);
         $pay_list->unit  =  $current_electricity_unit;
-        $pay_list->price  =  $this->utilityCharge(optional($room)->how_to_cal_ele, $current_month_usage_electricity, optional($room)->ele_baht_per_unit, optional($room)->minimum_ele_bill, optional($room)->ele_monthly_rental);
+        $pay_list->price  =  $this->utilityCharge(optional($room)->how_to_cal_ele, max(0, $current_month_usage_electricity) * $ele_mult, optional($room)->ele_baht_per_unit, optional($room)->minimum_ele_bill, optional($room)->ele_monthly_rental);
         $pay_list->ref_payment_id  =  $r_b_room->id;
         $pay_list->document_type  =  1;
         $pay_list->save();
@@ -1063,7 +1065,7 @@ $invoiceCode = 'INV'. $year
         );
 
         $usage_water = $current_water_unit + (int)$meter->meter_before_change - (int)$meter->start_value_of_new_meter - $prev_water_unit;
-        $usage_electricity = $current_electricity_unit + (int)$meter->meter_before_change - (int)$meter->start_value_of_new_meter - $prev_electricity_unit;
+        $usage_electricity = $current_electricity_unit + (int)$meter->ele_meter_before_change - (int)$meter->ele_start_value_of_new_meter - $prev_electricity_unit; // ไฟใช้คอลัมน์ ele_* ของตัวเอง
 
         $room = $invoice->room;
 
@@ -1077,9 +1079,10 @@ $invoiceCode = 'INV'. $year
 
         $elePl = PaymentList::where('ref_payment_id', $invoice->id)->where('document_type', 1)->where('title', 'like', '%Electrical rate%')->first();
         if($elePl){
-            $elePl->title = "ค่าไฟฟ้า (Electrical rate) เดือน ".$meterDate->format('m')." (".$current_electricity_unit." - ".$prev_electricity_unit." = ".$usage_electricity." ยูนิต)";
+            $ele_mult = \App\Models\Branch::eleMultiplierForRoom($invoice->ref_room_id); // มิเตอร์ไฟ 3 เฟส
+            $elePl->title = "ค่าไฟฟ้า (Electrical rate) เดือน ".$meterDate->format('m')." ".\App\Models\Branch::eleUsageText($current_electricity_unit, $prev_electricity_unit, $usage_electricity, $ele_mult);
             $elePl->unit  = $current_electricity_unit;
-            $elePl->price = $this->utilityCharge(optional($room)->how_to_cal_ele, $usage_electricity, optional($room)->ele_baht_per_unit, optional($room)->minimum_ele_bill, optional($room)->ele_monthly_rental);
+            $elePl->price = $this->utilityCharge(optional($room)->how_to_cal_ele, max(0, $usage_electricity) * $ele_mult, optional($room)->ele_baht_per_unit, optional($room)->minimum_ele_bill, optional($room)->ele_monthly_rental);
             $elePl->save();
         }
     }

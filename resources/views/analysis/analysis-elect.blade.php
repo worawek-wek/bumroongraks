@@ -445,6 +445,7 @@
                 let form = document.getElementById('insert_electricity_bill');
                 let formData = new FormData(form);
                 formData.append('_token', '{{ csrf_token() }}'); // สำหรับ Laravel CSRF
+                formData.append('month', $('input[name=month].p_search').val() || ''); // เดือนที่เลือก = เดือนที่รายการนี้จะแสดง
 
                 $.ajax({
                     url: '{{$page_url}}/insert-electricity-bill',

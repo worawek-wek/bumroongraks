@@ -94,11 +94,11 @@ class RentBill extends Model
     }
     public function receipt_pay_cash()
     {
-        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id')->where('payment_channel',1);
+        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id')->where('payment_channel',1)->where('ref_status_id', '!=', 0); // ไม่นับใบเสร็จยกเลิก
     }
     public function receipt_pay_transfer()
     {
-        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id')->where('payment_channel',2);
+        return $this->hasMany(Receipt::class, 'ref_rent_bill_id', 'id')->where('payment_channel',2)->where('ref_status_id', '!=', 0); // ไม่นับใบเสร็จยกเลิก
     }
     public function getTotalPaidIncludingFineAttribute()  // total_paid_including_fine
     {
@@ -237,6 +237,16 @@ class RentBill extends Model
 
 
         return $total - $discount;
+    }
+    // ยอดค้างชำระของบิล — ใช้ทุกจุดที่คิด "ค้างชำระ" ให้ได้ตัวเลขชุดเดียวกัน
+    //   นับเฉพาะบิลสถานะ 7 (ออกบิลแล้ว ยังจ่ายไม่ครบ) = ยอดคงค้าง (balance_amount: ไม่นับใบเสร็จยกเลิก, แบ่งจ่ายใช้ settled_amount) ไม่ติดลบ
+    //   รอออกบิล (1) / ไม่สมบูรณ์ (3) / หนี้สูญ (4) / ชำระแล้ว (5) / ชำระ(พนักงาน) (2) = 0
+    public function getOverdueAmountAttribute()
+    {
+        if ((int) $this->ref_status_id !== 7) {
+            return 0;
+        }
+        return max(0, round((float) $this->balance_amount, 2));
     }
     public function getBalanceAmountAttribute()
     {

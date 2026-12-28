@@ -30,6 +30,26 @@ DB::beginTransaction();
 
 class ReportController extends Controller
 {
+    // วันที่ชำระเงินของใบเสร็จ (ไม่มี payment_date → created_at) — ทุกรายงานกรองเดือน/วันที่ด้วยค่านี้
+    const PAID_AT = 'COALESCE(receipts.payment_date, receipts.created_at)';
+
+    // กรองใบเสร็จตาม "เดือนของวันที่ชำระเงิน" (?month=YYYY-MM) — ไม่ส่งเดือน/รูปแบบผิด = ไม่กรอง
+    public static function wherePaidMonth($query, $monthText)
+    {
+        if (!empty($monthText) && preg_match('/^\d{4}-\d{2}$/', $monthText)) {
+            $query->whereRaw("DATE_FORMAT(".self::PAID_AT.", '%Y-%m') = ?", [$monthText]);
+        }
+        return $query;
+    }
+    // กรองใบเสร็จตาม "วันที่ชำระเงิน" วันเดียว (Y-m-d)
+    public static function wherePaidDate($query, $date)
+    {
+        if (!empty($date)) {
+            $query->whereRaw("DATE(".self::PAID_AT.") = ?", [$date]);
+        }
+        return $query;
+    }
+
     
     protected $LeaveController;
 
@@ -70,7 +90,8 @@ class ReportController extends Controller
     }
     // ข้อมูลรายงานภาพรวม 1 แถว = 1 ห้อง ต่อ 1 เดือน (ใช้ร่วมกันทั้งหน้าจอ / PDF / Excel)
     //   รวมตามห้อง+เดือน ไม่ใช้ occupancy เพราะใบคืนเงินประกัน (type 6) เก็บ ref_occupancy_id = 0 และใบจองไม่มีสัญญา
-    //   บิลค่าเช่า ใช้เดือนของบิล (เฉพาะบิลที่ชำระครบ) / ใบอื่นใช้ receipts.created_at เพราะ payment_date ไม่น่าเชื่อถือ
+    //   ทุกประเภทใช้ "วันที่ชำระเงิน" (receipts.payment_date ; ไม่มี → created_at) ทั้งตัวกรองเดือนและเดือนของแถว
+    //   บิลค่าเช่านับเฉพาะบิลที่ชำระครบ
     //   $branchIds: null = สาขาปัจจุบัน (หน้าจอ/PDF) ; Excel ส่ง exportBranchIds() (สาขานี้ / ทั้งโครงการ)
     public static function overviewRows(Request $request, ?array $branchIds = null)
     {
@@ -95,15 +116,12 @@ class ReportController extends Controller
                                         $rent->where('receipts.ref_type_id', 1)
                                                 ->where('rent_bills.ref_type_id', 1)
                                                 ->where('rent_bills.ref_status_id', 5);
-                                        if ($has_month) {
-                                            $rent->where('rent_bills.year', $year)->where('rent_bills.month', $month);
-                                        }
-                                    })->orWhere(function ($other) use ($has_month, $year, $month) {
+                                    })->orWhere(function ($other) {
                                         $other->whereIn('receipts.ref_type_id', [2, 3, 4, 6]);
-                                        if ($has_month) {
-                                            $other->whereYear('receipts.created_at', $year)->whereMonth('receipts.created_at', $month);
-                                        }
                                     });
+                                })
+                                ->when($has_month, function ($q) use ($year, $month) { // เดือนของวันที่ชำระเงิน
+                                    $q->whereRaw("DATE_FORMAT(".self::PAID_AT.", '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]);
                                 })
                                 ->orderBy('rooms.id', 'ASC')
                                 ->orderBy('receipts.id', 'ASC')
@@ -116,9 +134,7 @@ class ReportController extends Controller
 
         foreach ($receipts as $receipt) {
             $is_rent = $receipt->ref_type_id == 1;
-            $period = $is_rent
-                ? sprintf('%04d-%02d', $receipt->bill_year, $receipt->bill_month)
-                : $receipt->created_at->format('Y-m');
+            $period = substr((string) $receipt->paid_at, 0, 7); // เดือนของวันที่ชำระเงิน (ทุกประเภท)
             $key = $receipt->ref_room_id.'|'.$period;
 
             if (!isset($rows[$key])) {
@@ -231,16 +247,12 @@ class ReportController extends Controller
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
                                 ->where('buildings.ref_branch_id', session("branch_id"))
                                 ->where('rent_bills.ref_type_id', 1)
-                                ->whereIn('rent_bills.ref_status_id', [2, 5])
+                                ->whereIn('rent_bills.ref_status_id', [2, 5, 7]) // 7 = แบ่งจ่ายแล้วบางส่วน (ใบเสร็จที่ชำระในเดือนนั้น)
                                 ->distinct('receipts.id')
                                 ->select('receipts.*','rent_bills.water_amount','rent_bills.electricity_amount', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone',
                                     'buildings.id as fg_building_id', 'floors.name as fg_floor_name');
         
-        if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
-            [$year, $month] = explode('-', $request->month);
-            $results = $results->where('rent_bills.year', $year)
-                            ->where('rent_bills.month', $month);
-        }
+        self::wherePaidMonth($results, $request->month); // เดือน = เดือนของวันที่ชำระเงิน
 
         // แสดงทั้งหมด ไม่แบ่งหน้า — เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง)
         $data['list_data'] = $this->sortByFloorGroup($results->get(), 'room_name');
@@ -250,40 +262,39 @@ class ReportController extends Controller
     }
     public function rent_bill_summary(Request $request)
     {
+        $has_month = !empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month);
+
+        // ชำระแล้ว = ใบเสร็จค่าเช่า (ไม่ยกเลิก) ที่ "วันที่ชำระเงิน" อยู่ในเดือนที่เลือก — รวมการแบ่งจ่ายของบิลที่ยังค้าง (ตรงกับรายการด้านล่าง)
         $paid = Receipt::with('payment_list') // เพื่อ preload
                             ->join('rent_bills', 'receipts.ref_rent_bill_id', '=', 'rent_bills.id')
-                            ->where('rent_bills.ref_status_id', 5)
+                            ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
+                            ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+                            ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
+                            ->where('buildings.ref_branch_id', session("branch_id"))
+                            ->whereIn('rent_bills.ref_status_id', [2, 5, 7])
+                            ->where('receipts.ref_status_id', '!=', 0) // ไม่นับใบเสร็จที่ยกเลิกแล้ว
                             ->where('rent_bills.ref_type_id', 1)
                             ->select('receipts.*');
-        
-        if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
-            [$year, $month] = explode('-', $request->month);
-            $paid = $paid->where('rent_bills.year', $year)
-                            ->where('rent_bills.month', $month);
-        }                    
-        $paid = $paid->get()->sum(function($receipt) {
+        $paid = self::wherePaidMonth($paid, $request->month)->get()->sum(function($receipt) {
                                 return $receipt->total_amount;
-                            });                    
-        // return $overdue = $paid->get()->sum->total_amount;
-
-        ////////////////////////////////////////////////////////////////
-
-        $overdue = RentBill::with('payment_list')
-                            ->where('ref_status_id', "!=", 3)
-                            ->where('ref_type_id', 1);
-                            
-        if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
-            [$year, $month] = explode('-', $request->month);
-            $overdue = $overdue->where('rent_bills.year', $year)
-                            ->where('rent_bills.month', $month);
-        }                    
-            $overdue = $overdue->get()
-                            ->sum(function($rent_bill) {
-                                return $rent_bill->total_amount;
                             });
 
+        ////////////////////////////////////////////////////////////////
+        // ค้างชำระ = ยอดคงค้างของบิลค่าเช่าสถานะค้างชำระ (7) ของเดือนบิล (ยอดค้างไม่มีวันที่ชำระ จึงนับตามเดือนของบิล)
+        //   RentBill::overdue_amount — หักที่แบ่งจ่ายแล้ว ไม่นับใบเสร็จยกเลิก ; หนี้สูญ/รอออกบิล/ไม่สมบูรณ์ไม่นับ
+        $overdue = RentBill::with(['payment_list', 'receipt.payment_list'])
+                            ->whereHas('room.floor.building', function ($q) { $q->where('ref_branch_id', session("branch_id")); })
+                            ->where('ref_status_id', 7)
+                            ->where('ref_type_id', 1);
+        if ($has_month) {
+            [$year, $month] = explode('-', $request->month);
+            $overdue = $overdue->where('rent_bills.year', (int) $year)
+                            ->where('rent_bills.month', (int) $month);
+        }
+        $overdue = $overdue->get()->sum('overdue_amount');
+
         $data['paid'] = number_format($paid).' บาท';
-        $data['overdue'] = number_format($overdue-$paid).' บาท';
+        $data['overdue'] = number_format($overdue).' บาท';
 
 
         return view('report/report-header', $data);
@@ -385,7 +396,7 @@ class ReportController extends Controller
                                         ->where('payment_lists.document_type', 2)
                                         ->where('payment_lists.discount', 0)
                                         ->where('receipts.ref_status_id', '!=', 0)
-                                        ->whereDate('receipts.created_at', $date)
+                                        ->whereRaw("DATE(COALESCE(receipts.payment_date, receipts.created_at)) = ?", [$date]) // วันที่ชำระเงิน
                                         ->first();
 
         $data += [
@@ -449,7 +460,7 @@ class ReportController extends Controller
 
                                                 })
 
-                                                ->whereDate('receipts.created_at', $date)
+                                                ->whereRaw("DATE(COALESCE(receipts.payment_date, receipts.created_at)) = ?", [$date]) // วันที่ชำระเงิน
 
                                                 ->groupByRaw("
                                                     CASE
@@ -675,8 +686,7 @@ class ReportController extends Controller
 
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
-            $results = $results->whereYear('created_at', $year)
-                                ->whereMonth('created_at', $month);
+            $results = $results->whereRaw("DATE_FORMAT(COALESCE(payment_date, created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
         }
         $results = $this->move_out_filter_room($results, $request);
 
@@ -743,8 +753,7 @@ class ReportController extends Controller
         $file_month = 'ทั้งหมด';
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
-            $results = $results->whereYear('created_at', $year)
-                                ->whereMonth('created_at', $month);
+            $results = $results->whereRaw("DATE_FORMAT(COALESCE(payment_date, created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
             $month_text = ($thaiMonths[(int) $month] ?? $month).'/'.$year;
             $file_month = $month.'-'.$year;
         }
@@ -1141,8 +1150,7 @@ class ReportController extends Controller
 
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
-            $results = $results->whereYear('created_at', $year)
-                                ->whereMonth('created_at', $month);
+            $results = $results->whereRaw("DATE_FORMAT(COALESCE(payment_date, created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
         }
 
         $limit = self::NO_PAGINATE_LIMIT; // รายงานไม่แบ่งหน้า แสดงทุกแถว
@@ -1840,15 +1848,14 @@ class ReportController extends Controller
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
                                 ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                                 ->where('rent_bills.ref_type_id', 1)
-                                ->whereIn('rent_bills.ref_status_id', [2, 5])
+                                ->whereIn('rent_bills.ref_status_id', [2, 5, 7]) // 7 = แบ่งจ่ายแล้วบางส่วน (ใบเสร็จที่ชำระในเดือนนั้น)
                                 ->distinct('receipts.id')
                                 ->select('receipts.*','rent_bills.water_amount','rent_bills.electricity_amount', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone',
                                     'buildings.id as fg_building_id', 'floors.name as fg_floor_name', 'buildings.ref_branch_id as export_branch_id');
 
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
-            $results = $results->where('rent_bills.year', $year)
-                            ->where('rent_bills.month', $month);
+            $results = $results->whereRaw("DATE_FORMAT(COALESCE(receipts.payment_date, receipts.created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
         }
 
         $results = $results->get();
@@ -2057,13 +2064,12 @@ class ReportController extends Controller
 
         return view('report/report-deposit-header', $data);
     }
-    // กรองตามวันที่รับเงินประกัน (ใช้ created_at = วันที่บันทึกใบเสร็จ ตรงกับที่แสดงบนใบเสร็จ) เมื่อเลือกเดือนเท่านั้น
+    // กรองตามวันที่ชำระเงินประกัน (payment_date ; ไม่มี → created_at) เมื่อเลือกเดือนเท่านั้น
     private function deposit_filter_month($query, Request $request)
     {
         if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
             [$year, $month] = explode('-', $request->month);
-            $query = $query->whereYear('receipts.created_at', $year)
-                            ->whereMonth('receipts.created_at', $month);
+            $query = $query->whereRaw("DATE_FORMAT(COALESCE(receipts.payment_date, receipts.created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
         }
         return $query;
     }

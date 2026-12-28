@@ -1710,7 +1710,7 @@
             if ($('#moe_meter_box').is(':visible')) { $('#moe_meter_box').slideUp(150); return; }
             $('#moe_water_old').val(moeMeter.water_old || 0); $('#moe_water_new').val(moeMeter.water_new || 0);
             $('#moe_ele_old').val(moeMeter.ele_old || 0);     $('#moe_ele_new').val(moeMeter.ele_new || 0);
-            $('#moe_water_rate').text(moeMeter.water_rate || 0); $('#moe_ele_rate').text(moeMeter.ele_rate || 0);
+            $('#moe_water_rate').text(moeMeter.water_rate || 0); $('#moe_ele_rate').text((moeMeter.ele_rate || 0) + (parseInt(moeMeter.ele_mult, 10) > 1 ? ' (มิเตอร์ 3 เฟส: หน่วย x ' + moeMeter.ele_mult + ')' : ''));
             moeMeterUsed();
             $('#moe_meter_box').slideDown(150);
         }
@@ -1723,7 +1723,10 @@
                 return /^ค่า(น้ำ|ไฟฟ้า)\s*\(/.test($.trim($(this).find('.moe-title').val()));
             }).remove();
             addMoveOutLine({ title: 'ค่าน้ำ (' + w.n + ' - ' + w.o + ' = ' + w.u + ' ยูนิต)', price: (w.u * (moeMeter.water_rate || 0)).toFixed(2), discount: 0 });
-            addMoveOutLine({ title: 'ค่าไฟฟ้า (' + e.n + ' - ' + e.o + ' = ' + e.u + ' ยูนิต)', price: (e.u * (moeMeter.ele_rate || 0)).toFixed(2), discount: 0 });
+            // มิเตอร์ไฟ 3 เฟส: หน่วยที่คิดเงิน = หน่วยหน้าปัด x ตัวคูณของสาขา
+            var em = parseInt(moeMeter.ele_mult, 10) > 1 ? parseInt(moeMeter.ele_mult, 10) : 1;
+            var eText = e.n + ' - ' + e.o + ' = ' + (e.u * em) + ' ยูนิต'; // 3 เฟส: เลขหน้าปัดไม่คูณ คูณเฉพาะหน่วยที่ใช้ เช่น (40 - 22 = 720 ยูนิต)
+            addMoveOutLine({ title: 'ค่าไฟฟ้า (' + eText + ')', price: (e.u * em * (moeMeter.ele_rate || 0)).toFixed(2), discount: 0 });
             moeMeter = $.extend(moeMeter, { water_old: w.o, water_new: w.n, ele_old: e.o, ele_new: e.n });
             $('#moe_meter_box').slideUp(150);
         }

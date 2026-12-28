@@ -919,6 +919,26 @@
             }
         });
     }
+    // หลังชำระเงินในแท็บชำระเงิน: บิลที่ชำระครบย้ายไปแสดงใน "เดือนของวันที่ชำระเงิน" → เลือกเดือนนั้น (เพิ่มตัวเลือกถ้ายังไม่มี) แล้วโหลดบิล
+    function roomBillGotoMonth(key, fallbackKey){
+        var $sel = $('#select2month');
+        var p = String(key || '').split('-'), y = +p[0], m = +p[1];
+        if (!y || !m) { get_bill(fallbackKey); return; }
+        key = y + '-' + m;
+        if (!$sel.find('option[value="' + key + '"]').length) {
+            var thai = ['', 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+            var $opt = $('<option>').val(key).attr('data-status', '').text(thai[m] + '/' + y);
+            var placed = false;
+            $sel.find('option').each(function () { // เรียงเดือนล่าสุดก่อน
+                var q = String(this.value).split('-');
+                if ((+q[0]) * 100 + (+q[1]) < y * 100 + m) { $opt.insertBefore(this); placed = true; return false; }
+            });
+            if (!placed) $sel.append($opt);
+        }
+        window._syncingBillMonth = true;
+        try { $sel.prop('disabled', false).val(key).trigger('change.select2'); } finally { window._syncingBillMonth = false; }
+        get_bill(key);
+    }
     // หลังโหลดบิล: ปรับ "(ค้างชำระ)" ของเดือนนั้นใน dropdown ให้ตรงสถานะจริง (จ่ายครบ → เอาออก, ยกเลิกใบเสร็จ → ใส่กลับ)
     function syncBillMonthOption(){
         var $state = $('#bill-month-state');

@@ -226,11 +226,12 @@ class AnalysisController extends Controller
     }
 
     // ยอดจ่ายค่าน้ำ/ค่าไฟ (ตาราง waters / electricitys) ของสาขา ตามปี (+เดือน ถ้าระบุ)
+    //   นับตาม bill_month = เดือนที่เลือกตอนทำรายการ (ไม่ใช่เดือนของวันที่จ่าย) — database/sql/utility_bill_month.sql
     private function utilityExpenseQuery($model, $year, $month = null)
     {
-        $q = $model::where("ref_branch_id", session("branch_id"))->whereYear('payment_date', $year);
+        $q = $model::where("ref_branch_id", session("branch_id"))->whereYear('bill_month', $year);
         if($month){
-            $q = $q->whereMonth('payment_date', $month);
+            $q = $q->whereMonth('bill_month', $month);
         }
         return $q;
     }
@@ -242,6 +243,7 @@ class AnalysisController extends Controller
                     ->whereHas('room.floor.building', function ($query) {
                         $query->where('ref_branch_id', session("branch_id"));
                     })
+                    ->where('ref_type_id', 1) // บิลค่าเช่ารายเดือนเท่านั้น (บิลย้ายออกค้างสถานะ 7 ตลอด ไม่ใช่ค่าน้ำไฟค้างชำระ)
                     ->where('ref_status_id', $status)
                     ->where('year', $year);
         if($month){
@@ -264,6 +266,7 @@ class AnalysisController extends Controller
                         ->whereHas('room.floor.building', function ($query) {
                             $query->where('ref_branch_id', session("branch_id"));
                         })
+                        ->where('ref_type_id', 1) // บิลค่าเช่ารายเดือนเท่านั้น
                         ->where('ref_status_id', $status)
                         ->where(function ($q) use ($year) {
                             $q->where(function ($q2) use ($year) {
@@ -354,7 +357,7 @@ class AnalysisController extends Controller
         $water = $this->toMonthlySeries(
             $this->utilityExpenseQuery(Water::class, $year)->get()
                 ->groupBy(function ($item) {
-                    return (int) Carbon::parse($item->payment_date)->format('m');
+                    return (int) Carbon::parse($item->bill_month)->format('m');
                 })
                 ->map(function ($group) { return $group->sum('amount'); })
         );
@@ -362,7 +365,7 @@ class AnalysisController extends Controller
         $total_income = $this->toMonthlySeries(
             $this->utilityBills($year, 5)
                 ->groupBy(function ($item) { return (int) $item->usage_month; })
-                ->map(function ($group) { return $group->sum('water_amount'); })
+                ->map(function ($group) { return $group->sum->total_water_amount; }) // ค่าน้ำจากรายการในบิล (คอลัมน์ water_amount ไม่ได้บันทึก)
         );
 
         $cepl = [];
@@ -379,7 +382,7 @@ class AnalysisController extends Controller
         return $this->toMonthlySeries(
             $this->utilityExpenseQuery(Water::class, $year)->get()
                 ->groupBy(function ($item) {
-                    return (int) Carbon::parse($item->payment_date)->format('m');
+                    return (int) Carbon::parse($item->bill_month)->format('m');
                 })
                 ->map(function ($group) { return $group->sum('amount'); })
         );
@@ -391,13 +394,13 @@ class AnalysisController extends Controller
         $total_income = $this->toMonthlySeries(
             $this->utilityBills($year, 5)
                 ->groupBy(function ($item) { return (int) $item->usage_month; })
-                ->map(function ($group) { return $group->sum('water_amount'); })
+                ->map(function ($group) { return $group->sum->total_water_amount; }) // ค่าน้ำจากรายการในบิล (คอลัมน์ water_amount ไม่ได้บันทึก)
         );
 
         $total_overdue = $this->toMonthlySeries(
             $this->utilityBills($year, 7)
                 ->groupBy(function ($item) { return (int) $item->usage_month; })
-                ->map(function ($group) { return $group->sum('water_amount'); })
+                ->map(function ($group) { return $group->sum->total_water_amount; }) // ค่าน้ำจากรายการในบิล (คอลัมน์ water_amount ไม่ได้บันทึก)
         );
 
         return [
@@ -418,7 +421,7 @@ class AnalysisController extends Controller
         $total_water = $this->toMonthlySeries(
             $this->utilityExpenseQuery(Water::class, $year)->get()
                 ->groupBy(function ($item) {
-                    return (int) Carbon::parse($item->payment_date)->format('m');
+                    return (int) Carbon::parse($item->bill_month)->format('m');
                 })
                 ->map(function ($group) { return $group->sum('use_unit'); })
         );
@@ -510,7 +513,7 @@ class AnalysisController extends Controller
         $electricity = $this->toMonthlySeries(
             $this->utilityExpenseQuery(Electricity::class, $year)->get()
                 ->groupBy(function ($item) {
-                    return (int) Carbon::parse($item->payment_date)->format('m');
+                    return (int) Carbon::parse($item->bill_month)->format('m');
                 })
                 ->map(function ($group) { return $group->sum('amount'); })
         );
@@ -518,7 +521,7 @@ class AnalysisController extends Controller
         $total_income = $this->toMonthlySeries(
             $this->utilityBills($year, 5)
                 ->groupBy(function ($item) { return (int) $item->usage_month; })
-                ->map(function ($group) { return $group->sum('electricity_amount'); })
+                ->map(function ($group) { return $group->sum->total_e_l_e_amount; }) // ค่าไฟจากรายการในบิล (คอลัมน์ electricity_amount ไม่ได้บันทึก)
         );
 
         $cepl = [];
@@ -535,7 +538,7 @@ class AnalysisController extends Controller
         return $this->toMonthlySeries(
             $this->utilityExpenseQuery(Electricity::class, $year)->get()
                 ->groupBy(function ($item) {
-                    return (int) Carbon::parse($item->payment_date)->format('m');
+                    return (int) Carbon::parse($item->bill_month)->format('m');
                 })
                 ->map(function ($group) { return $group->sum('amount'); })
         );
@@ -547,13 +550,13 @@ class AnalysisController extends Controller
         $total_income = $this->toMonthlySeries(
             $this->utilityBills($year, 5)
                 ->groupBy(function ($item) { return (int) $item->usage_month; })
-                ->map(function ($group) { return $group->sum('electricity_amount'); })
+                ->map(function ($group) { return $group->sum->total_e_l_e_amount; }) // ค่าไฟจากรายการในบิล (คอลัมน์ electricity_amount ไม่ได้บันทึก)
         );
 
         $total_overdue = $this->toMonthlySeries(
             $this->utilityBills($year, 7)
                 ->groupBy(function ($item) { return (int) $item->usage_month; })
-                ->map(function ($group) { return $group->sum('electricity_amount'); })
+                ->map(function ($group) { return $group->sum->total_e_l_e_amount; }) // ค่าไฟจากรายการในบิล (คอลัมน์ electricity_amount ไม่ได้บันทึก)
         );
 
         return [
@@ -574,7 +577,7 @@ class AnalysisController extends Controller
         $total_elect = $this->toMonthlySeries(
             $this->utilityExpenseQuery(Electricity::class, $year)->get()
                 ->groupBy(function ($item) {
-                    return (int) Carbon::parse($item->payment_date)->format('m');
+                    return (int) Carbon::parse($item->bill_month)->format('m');
                 })
                 ->map(function ($group) { return $group->sum('use_unit'); })
         );

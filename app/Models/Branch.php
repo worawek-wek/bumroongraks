@@ -29,6 +29,43 @@ class Branch extends Model
         return $list ? implode(self::PHONE_SEPARATOR, $list) : null;
     }
 
+    // มิเตอร์ไฟ 3 เฟส: 1 หน่วยบนหน้าปัด = 40 ยูนิต (ค่าตายตัว)
+    const ELE_3PHASE_MULTIPLIER = 40;
+
+    // มิเตอร์ไฟ 3 เฟส: ตัวคูณหน่วยที่ใช้ตอนคิดบิล (ไม่ใช้ 3 เฟส = 1)
+    //   หน้ามิเตอร์แสดงเลขตามหน้าปัด ; บิลค่าเช่า/ย้ายออก คิด (เลขใหม่ - เลขเก่า) x ตัวคูณ
+    public function getEleMultiplierAttribute(): int
+    {
+        return (int) $this->ele_3phase === 1 ? self::ELE_3PHASE_MULTIPLIER : 1;
+    }
+
+    // ตัวคูณของห้อง (ห้อง -> ชั้น -> ตึก -> สาขา) — แคชต่อ request
+    public static function eleMultiplierForRoom($roomId): int
+    {
+        static $cache = [];
+        $roomId = (int) $roomId;
+        if (!$roomId) return 1;
+        if (!array_key_exists($roomId, $cache)) {
+            $branch = self::query()
+                ->join('buildings', 'buildings.ref_branch_id', '=', 'branchs.id')
+                ->join('floors', 'floors.ref_building_id', '=', 'buildings.id')
+                ->join('rooms', 'rooms.ref_floor_id', '=', 'floors.id')
+                ->where('rooms.id', $roomId)
+                ->first(['branchs.ele_3phase']);
+            $cache[$roomId] = $branch ? $branch->ele_multiplier : 1;
+        }
+        return $cache[$roomId];
+    }
+
+    // ชื่อรายการค่าไฟในบิล — เลขมิเตอร์ = เลขหน้าปัด ; 3 เฟสคูณ 40 เฉพาะหน่วยที่ใช้ (ตัวเลขหลัง "=" = หน่วยที่คิดเงิน หน้าวิเคราะห์อ่านค่านี้)
+    //   ปกติ : เลขหน้าปัด 12 - 10 → (12 - 10 = 2 ยูนิต)
+    //   3 เฟส: เลขหน้าปัด 40 - 22 → (40 - 22 = 720 ยูนิต)
+    public static function eleUsageText($current, $previous, $usage, int $multiplier): string
+    {
+        $m = max(1, $multiplier);
+        return "(".((int) $current)." - ".((int) $previous)." = ".((int) $usage * $m)." ยูนิต)";
+    }
+
     // เบอร์ทั้งหมดเป็น array (ใช้เติมช่องในฟอร์ม)
     public function getPhoneListAttribute(): array
     {

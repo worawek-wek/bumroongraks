@@ -207,6 +207,7 @@ Route::middleware(['auth', 'db.upgrade'])->group(function() {
 
         Route::get('setting/dorm-info', 'dorm_info')->middleware('perm:21,59')->name('setting.dorm_info');    //////////////////////////
         Route::post('setting/dorm-info/update_branch', 'update_branch')->middleware('perm:21,59')->name('setting.update_branch');    //////////////////////////
+        Route::post('setting/dorm-info/ele-3phase', 'dorm_info_ele_3phase')->middleware('perm:21,59')->name('setting.dorm_info_ele_3phase');    // มิเตอร์ไฟ 3 เฟส
         Route::post('setting/dorm-info/project', 'dorm_info_project_save')->middleware('perm:21,59')->name('setting.dorm_info_project_save');    // โครงการ (กลุ่มสาขา) ใช้ตอน export Excel
         Route::post('setting/dorm-info/project/rename/{id}', 'dorm_info_project_rename')->middleware('perm:21,59')->name('setting.dorm_info_project_rename');    // แก้ชื่อโครงการ
         Route::post('setting/dorm-info/project/delete/{id}', 'dorm_info_project_delete')->middleware('perm:21,59')->name('setting.dorm_info_project_delete');    // ลบโครงการ
@@ -456,7 +457,7 @@ Route::middleware(['auth', 'db.upgrade'])->group(function() {
         Route::get('meter/get-electricity-meter-unit/{id}', 'get_electricity_meter_unit')->middleware('perm:3')->name('meter.get-electricity-meter-unit');    ////////////////////////// 
         Route::post('meter/water_unit', 'water_unit_update')->middleware('perm:3,49')->name('meter.water-unit_update');    //////////////////////////
         Route::post('meter/electricity_unit', 'electricity_unit_update')->middleware('perm:3,50')->name('meter.electricity-unit_update');    //////////////////////////
-        Route::post('meter/change-meter/water/{id}', 'change_meter')->middleware('perm:3')->name('meter.water-change-meter');    //////////////////////////
+        Route::post('meter/change-meter/{type}/{id}', 'change_meter')->whereIn('type', ['water', 'electricity'])->middleware('perm:3')->name('meter.water-change-meter');    //////////////////////////
         Route::get('meter/electricity/datatable', 'electricity_datatable')->middleware('perm:3')->name('meter.electricity-datatable');    //////////////////////////
         Route::get('meter/electricity/export/excel', 'electricityExportExcel')->middleware('perm:3')->name('meter.electricity-export-excel');    //////////////////////////
         Route::get('meter/water/export/excel', 'waterExportExcel')->middleware('perm:3')->name('meter.water-export-excel');    //////////////////////////

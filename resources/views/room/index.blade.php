@@ -263,6 +263,26 @@
                                                     <span><i class="ti ti-plus"></i> ชำระค่าจอง</span>
                                                 </button> --}}
                                             </div>
+                                                    {{-- filter สถานะห้อง (เลือกได้หลายสถานะ / ไม่เลือก = แสดงทุกห้อง) --}}
+                                                    <div class="col-12 mt-4 text-start">
+                                                        <div class="dropdown room-status-filter d-inline-block">
+                                                            <button type="button" class="btn btn-outline-secondary dropdown-toggle text-start" id="roomStatusFilterBtn"
+                                                                data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                                                                <i class="ti ti-filter me-1"></i><span id="roomStatusFilterLabel">สถานะห้อง: ทั้งหมด</span>
+                                                            </button>
+                                                            <div class="dropdown-menu p-2" style="min-width: 260px; max-height: 360px; overflow-y: auto;">
+                                                                <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="roomStatusFilterAll">
+                                                                    <i class="ti ti-building me-1"></i>แสดงทุกห้อง
+                                                                </button>
+                                                                @foreach (\App\Http\Controllers\RoomController::ROOM_FILTER_STATUSES as $rsKey => $rsLabel)
+                                                                    <div class="form-check py-1">
+                                                                        <input class="form-check-input js-room-status-filter" type="checkbox" value="{{ $rsKey }}" id="rsf_{{ $rsKey }}">
+                                                                        <label class="form-check-label text-black" for="rsf_{{ $rsKey }}">{{ $rsLabel }}</label>
+                                                                    </div>
+                                                                @endforeach
+                                                            </div>
+                                                        </div>
+                                                    </div>
                                         {{-- </div>
                                         <div class="card-body px-0 pt-0"> --}}
                                             {{-- แถบแจ้งเตือนเหนือผังห้อง (คลิกเพื่อเปิดรายการ) --}}
@@ -1472,14 +1492,50 @@
 
         // $(document).ready(function() {
         // });
+        // ===== filter สถานะห้อง — จำค่าที่เลือกไว้ในเครื่อง (localStorage) ใช้ต่อทุกครั้งที่โหลด/รีเฟรชอัตโนมัติ =====
+        function roomStatusFilterValues() {
+            // loadData ครั้งแรกถูกเรียกก่อนสคริปต์ส่วนนี้คืนค่า checkbox → อ่านจาก localStorage ตรง ๆ
+            if (!window.roomStatusFilterRestored) {
+                try { return JSON.parse(localStorage.getItem('roomStatusFilter') || '[]'); } catch (e) { return []; }
+            }
+            return $('.js-room-status-filter:checked').map(function () { return this.value; }).get();
+        }
+        function roomStatusFilterLabel() {
+            var $checked = $('.js-room-status-filter:checked');
+            var text = 'สถานะห้อง: ทั้งหมด';
+            if ($checked.length === 1) text = $checked.next('label').text();
+            else if ($checked.length > 1) text = 'สถานะห้อง: ' + $checked.length + ' สถานะ';
+            $('#roomStatusFilterLabel').text(text);
+            $('#roomStatusFilterBtn').toggleClass('btn-outline-secondary', $checked.length === 0)
+                                      .toggleClass('btn-outline-primary', $checked.length > 0);
+        }
+        (function restoreRoomStatusFilter() {
+            var saved = [];
+            try { saved = JSON.parse(localStorage.getItem('roomStatusFilter') || '[]'); } catch (e) {}
+            $('.js-room-status-filter').each(function () { this.checked = saved.indexOf(this.value) !== -1; });
+            window.roomStatusFilterRestored = true;
+            roomStatusFilterLabel();
+        })();
+        function roomStatusFilterChanged() {
+            try { localStorage.setItem('roomStatusFilter', JSON.stringify(roomStatusFilterValues())); } catch (e) {}
+            roomStatusFilterLabel();
+            loadData(page);
+        }
+        $(document).on('change', '.js-room-status-filter', roomStatusFilterChanged);
+        $('#roomStatusFilterAll').on('click', function () {
+            $('.js-room-status-filter').prop('checked', false);
+            roomStatusFilterChanged();
+        });
+
         function loadData(pages){
-            
+
             $('.p_search').each(function() {
                 var inputName = $(this).attr('name'); // ดึงชื่อ attribute 'name' ของ input
                 var inputValue = $(this).val(); // ดึงค่า value ของ input
-                
+
                 searchData[inputName] = inputValue; // เก็บข้อมูลลงในออบเจ็กต์ searchData
             });
+            searchData['statuses'] = roomStatusFilterValues(); // filter สถานะห้อง (ว่าง = ทุกห้อง)
 
             // alert(page);
             page = pages;

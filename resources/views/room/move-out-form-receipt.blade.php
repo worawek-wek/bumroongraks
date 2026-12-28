@@ -238,8 +238,13 @@
                                             const waterPrice = waterUsed * waterPricePerUnit;
 
                                             const electricPricePerUnit = response.ele_baht_per_unit; // ใส่ราคาต่อหน่วยจริง
-                                            const electricPrice = electricUsed * electricPricePerUnit;
-                                            
+                                            // มิเตอร์ไฟ 3 เฟส (ตั้งค่าหอพัก > ข้อมูลหอพัก): หน่วยที่คิดเงิน = หน่วยหน้าปัด x ตัวคูณ
+                                            const eleMult = parseInt(response.ele_multiplier, 10) > 1 ? parseInt(response.ele_multiplier, 10) : 1;
+                                            const electricBilled = electricUsed * eleMult;
+                                            const electricPrice = electricBilled * electricPricePerUnit;
+                                            // 3 เฟส: เลขหน้าปัดไม่คูณ คูณเฉพาะหน่วยที่ใช้ เช่น (40 - 22 = 720 ยูนิต)
+                                            const electricText = `${electricNew} - ${electricOld} = ${electricBilled} ยูนิต`;
+
                                             var modalEl = document.getElementById('move-out-edit-meter');
                                             var modalInstance = bootstrap.Modal.getInstance(modalEl); // <-- ดึง instance ที่เปิดอยู่
                                             if (modalInstance) {
@@ -249,7 +254,7 @@
                                             const _meterAddRow = window.__meterAddRow || addRow;
                                             // แสดงรายการค่าน้ำ/ค่าไฟฟ้าเสมอ แม้หน่วยที่ใช้จะเป็น 0 (ยอด 0 บาท)
                                             _meterAddRow(`ค่าน้ำ (${waterNew} - ${waterOld} = ${waterUsed} ยูนิต)`, waterPrice.toFixed(2), 0);
-                                            _meterAddRow(`ค่าไฟฟ้า (${electricNew} - ${electricOld} = ${electricUsed} ยูนิต)`, electricPrice.toFixed(2), 0);
+                                            _meterAddRow(`ค่าไฟฟ้า (${electricText})`, electricPrice.toFixed(2), 0);
 
                                         },
                                         error: function (xhr) {

@@ -34,7 +34,8 @@ class MeterBillPaymentTest extends DuskTestCase
                 ->where('month', (int) $meterDate->format('m'))->where('year', (int) $meterDate->format('Y'))->first();
             $hasWaterRow = DB::table('payment_lists')->where('ref_payment_id', $bill->bill_id)->where('document_type', 1)
                 ->where('title', 'like', '%Water rate%')->exists();
-            if ($meter && $hasWaterRow) {
+            // ข้ามห้องที่เดือนนั้นเปลี่ยนมิเตอร์น้ำ (หน่วยที่ใช้รวมของตัวเก่า ไม่ใช่ เลขใหม่ - เลขตั้งต้น) — มีเทสแยกใน MeterChangeTest
+            if ($meter && $hasWaterRow && (int) $meter->ref_reason_id === 0) {
                 $bill->meter_id = $meter->id;
                 $bill->meter_month = $meterDate->format('Y-m');
                 $bill->old_water = (int) $meter->water_unit;

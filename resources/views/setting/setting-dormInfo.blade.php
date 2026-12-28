@@ -254,6 +254,30 @@
                                         </form>
                                     </div>
                                 </div>
+
+                                {{-- มิเตอร์ไฟ 3 เฟส (ต่อสาขา): หน้ามิเตอร์จดเลขหน้าปัด ; บิลค่าเช่า/ย้ายออก คิดหน่วยที่ใช้ x ตัวคูณ --}}
+                                <div class="card mb-3">
+                                    <div class="card-header border-bottom border-light">
+                                        <h5 class="mb-0"><i class="ti ti-bolt text-warning me-1"></i>มิเตอร์ไฟ 3 เฟส</h5>
+                                    </div>
+                                    <div class="card-body pt-4">
+                                        <form id="form_ele_3phase">
+                                            @csrf
+                                            <div class="row g-3 align-items-center">
+                                                <div class="col-md-9">
+                                                    <div class="form-check form-switch mb-0">
+                                                        <input class="form-check-input" type="checkbox" id="ele_3phase" name="ele_3phase" value="1" @checked((int) @$branch->ele_3phase === 1)>
+                                                        <label class="form-check-label fw-semibold text-black" for="ele_3phase">สาขานี้ใช้มิเตอร์ไฟ 3 เฟส</label>
+                                                    </div>
+                                                    <small class="text-muted d-block mt-1">หน้ามิเตอร์จดเลขตามหน้าปัด แต่บิลค่าเช่าคิด 1 หน่วย = {{ \App\Models\Branch::ELE_3PHASE_MULTIPLIER }} ยูนิต</small>
+                                                </div>
+                                                <div class="col-md-3 text-end">
+                                                    <button type="submit" class="btn btn-main"><i class="ti ti-device-floppy me-2"></i>บันทึก</button>
+                                                </div>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -280,6 +304,30 @@
     <!-- / Layout wrapper -->
          @include('layout/inc_js')
          <script>
+            // มิเตอร์ไฟ 3 เฟส (1 หน่วย = 40 ยูนิต ตายตัว)
+            $('#form_ele_3phase').on('submit', function (event) {
+                event.preventDefault();
+                var on = $('#ele_3phase').is(':checked');
+                var mult = {{ \App\Models\Branch::ELE_3PHASE_MULTIPLIER }};
+                Swal.fire({
+                    title: 'ยืนยันการดำเนินการ?',
+                    html: on ? ('ตั้งสาขานี้เป็น <b>มิเตอร์ไฟ 3 เฟส</b><br>บิลค่าเช่าคิดหน่วยไฟ x ' + mult + '<br><small class="text-muted">บิลที่ยังไม่สมบูรณ์จะคิดยอดใหม่ ; บิลที่ส่งแล้ว/ชำระแล้วไม่เปลี่ยน</small>')
+                              : 'ยกเลิกมิเตอร์ไฟ 3 เฟส (คิดหน่วยไฟตามจริง x 1)?',
+                    icon: 'warning', showCancelButton: true, confirmButtonText: 'ตกลง', cancelButtonText: 'ยกเลิก'
+                }).then(function (result) {
+                    if (!result.isConfirmed) return;
+                    $.ajax({
+                        url: '/setting/dorm-info/ele-3phase', type: 'POST',
+                        data: { _token: '{{ csrf_token() }}', ele_3phase: on ? 1 : 0 },
+                        success: function () { Swal.fire('บันทึกเรียบร้อยแล้ว', '', 'success'); },
+                        error: function (xhr) {
+                            var msg = (xhr.responseJSON && xhr.responseJSON.message) || 'เกิดข้อผิดพลาด';
+                            Swal.fire('บันทึกไม่ได้', msg, 'error');
+                        }
+                    });
+                });
+            });
+
             // เลือกโครงการ: แสดงแผงตามตัวเลือก + เปลี่ยนปุ่ม (ออกจากโครงการ / เข้าโครงการนี้ / สร้างโครงการ)
             var PB_CURRENT = '{{ $myProjectId }}';
             function pbApply() {

@@ -707,17 +707,24 @@ class RoomController extends Controller
 
         $data['bill_month'] = RentBill::oldest()->first();
 
-        // เดือนในแท็บชำระเงิน = เดือนที่มีบิลค่าเช่าห้อง (ref_type_id 1) ของผู้เช่าปัจจุบัน ทุกสถานะ — เงื่อนไขเดียวกับ get_bill
+        // เดือนในแท็บชำระเงิน (เงื่อนไขเดียวกับ get_bill) ของผู้เช่าปัจจุบัน:
+        //   บิลค้างชำระ (7) → เดือนของบิล ; บิลชำระแล้ว (5) → เดือนของ "วันที่ชำระเงิน" ในใบเสร็จ
         $current_occupancy_id = optional($room)->ref_occupancy_id;
         $bill_months = RentBill::whereHas('room_for_rent', function ($q) use ($id, $current_occupancy_id) {
                                     $q->where('ref_room_id', $id)->where('ref_occupancy_id', $current_occupancy_id);
                                 })
                                 ->where('ref_type_id', 1)
-                                ->whereIn('ref_status_id', [7, 5]) // ตรงกับ get_bill: เฉพาะค้างชำระ/ชำระเงิน
+                                ->where('ref_status_id', 7)
                                 ->select('month', 'year')
                                 ->distinct()
                                 ->get();
-        $receipt_months = collect(); // รวมอยู่ใน $bill_months แล้ว (บิลที่ชำระแล้วก็นับ)
+        $receipt_months = Receipt::whereIn('ref_rent_bill_id', RentBill::whereHas('room_for_rent', function ($q) use ($id, $current_occupancy_id) {
+                                        $q->where('ref_room_id', $id)->where('ref_occupancy_id', $current_occupancy_id);
+                                    })->where('ref_type_id', 1)->where('ref_status_id', 5)->select('id'))
+                                ->where('ref_status_id', '!=', 0)
+                                ->selectRaw('YEAR(COALESCE(payment_date, created_at)) as year, MONTH(COALESCE(payment_date, created_at)) as month')
+                                ->distinct()
+                                ->get();
         // เดือนที่มีบิลค่าเช่าค้างชำระ (ref_status_id = 7) ของผู้เช่าปัจจุบัน → แสดง "(ค้างชำระ)" สีแดงใน dropdown เลือกบิลย้อนหลัง
         $data['overdue_months'] = RentBill::whereHas('room_for_rent', function ($q) use ($id, $current_occupancy_id) {
                                     $q->where('ref_room_id', $id)->where('ref_occupancy_id', $current_occupancy_id);
@@ -1480,7 +1487,7 @@ class RoomController extends Controller
                                                     ->orderBy('room_for_rents.created_at', 'desc') // หรือใช้ 'id' ตามที่ต้องการ
                                                     ->first();
 
-        $receipt_1 = Receipt::where('ref_contract_id', $contract->id)->where('ref_type_id', 1)->orderBy('id','DESC')->where('paid_on_checkout', 1)->latest()->first();
+        $receipt_1 = Receipt::where('ref_contract_id', $contract->id)->where('ref_type_id', 1)->orderBy('id','DESC')->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first();
         $cancel_receipt_1 = Receipt::where('ref_contract_id', $contract->id)->where('ref_type_id', 1)->orderBy('id','DESC')->where('paid_on_checkout', 1)->where('ref_status_id', 0)->latest()->first();
         $data['receipt_1'] = $receipt_1;
         $data['cancel_receipt_1'] = $cancel_receipt_1;
@@ -1609,7 +1616,7 @@ $invoiceCode = 'INV'. $year
 
         $deposit_bills = RentBill::depositBills($contract->id); // บิลเงินประกันทุกใบของสัญญานี้ (เพิ่มได้ไม่จำกัด)
 
-        $receipt_move_out_deducted = Receipt::where('ref_contract_id', $contract->id)->where('payment_channel', 7)->where('ref_type_id', 4)->latest()->first(); // ใบเสร็จย้ายออก ชำระ หักจากเงิน
+        $receipt_move_out_deducted = Receipt::where('ref_contract_id', $contract->id)->where('payment_channel', 7)->where('ref_type_id', 4)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จย้ายออก ชำระ หักจากเงิน
 
         // คำนวนยอดสรุปการย้ายออก เริ่ม
         $cal = $deposit_bills->sum(function ($deposit_bill) {
@@ -1719,7 +1726,7 @@ $invoiceCode = 'INV'. $year
         
         $deposit_bills = ($contract ? RentBill::depositBills($contract->id) : collect()); // เงินประกันทุกใบ (ดึงด้วย ref_contract_id ให้ตรงกับตอนสร้างบิลใน get_move_out_detail)
 
-        $receipt_1 = Receipt::where('ref_contract_id', optional($contract)->id)->where('ref_type_id', 1)->orderBy('id','DESC')->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าห้องที่ค้างชำระ
+        $receipt_1 = Receipt::where('ref_contract_id', optional($contract)->id)->where('ref_type_id', 1)->orderBy('id','DESC')->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าห้องที่ค้างชำระ
 
         $invoice = RentBill::where('ref_type_id', 4)->where('ref_room_id', $id)->where('ref_contract_id', optional($contract)->id)->first(); // invoice ใบเสร็จย้ายออก
 
@@ -2758,7 +2765,7 @@ $invoiceCode = 'INV'. $year
                     $found = true;
                 }
                 if (str_contains($line->title, 'ค่าไฟฟ้า') && preg_match('/\((\d+)/', $line->title, $m)) {
-                    $final['electricity_unit'] = (int) $m[1];
+                    $final['electricity_unit'] = (int) $m[1]; // เลขหน้าปัด (3 เฟสก็ไม่คูณ)
                     $found = true;
                 }
             }
@@ -3048,7 +3055,7 @@ $invoiceCode = 'INV'. $year
                 // return 456;
                 // $move_invoice_6 = RentBill::where('ref_type_id', 6)->where('ref_room_id', $room->id)->latest()->first(); // เงินประกัน
 
-                $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice_summarize->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
+                $receipt_rent_room_deducted = Receipt::where('ref_contract_id', $invoice_summarize->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 1)->where('paid_on_checkout', 1)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จค่าเช่าห้อง ที่ชำระโดย หักจากเงินประกัน
                 if($receipt_rent_room_deducted){
                     foreach($receipt_rent_room_deducted->payment_list as $payment_list){
                             $pay_list = new PaymentList; // สร้างรายการ Invoice หักจากเงินประกัน ใน ใบย้ายออก
@@ -3071,7 +3078,7 @@ $invoiceCode = 'INV'. $year
                     }
                 }
 
-                $receipt_move_out_deducted = Receipt::where('ref_contract_id', $invoice_summarize->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 4)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระโดย หักจากเงินประกัน
+                $receipt_move_out_deducted = Receipt::where('ref_contract_id', $invoice_summarize->ref_contract_id)->where('payment_channel', 7)->where('ref_type_id', 4)->where('ref_status_id', '!=', 0)->latest()->first(); // ใบเสร็จย้ายออก ที่ชำระโดย หักจากเงินประกัน
                 if($receipt_move_out_deducted){
                     foreach($receipt_move_out_deducted->payment_list as $payment_list){
                             $pay_list = new PaymentList; // สร้างรายการ Invoice หักจากเงินประกัน ใน ใบย้ายออก
@@ -3919,7 +3926,10 @@ $invoiceCode = 'INV'. $year
         $room = Room::find($id);
         // แท็บชำระเงิน = เฉพาะบิลค่าเช่าห้อง (ref_type_id 1) ของผู้เช่าปัจจุบันในเดือนนี้ — ทุกสถานะ รวมบิลที่ชำระแล้ว
         // แสดงแบบเดียวกับหน้า "บิลค่าเช่า" (bill/payment.blade.php): รายละเอียดบิล + ใบเสร็จของบิลนั้นอยู่ใต้บิล
-        // (ใบเสร็จจัดเข้าเดือนตามเดือนของบิล ไม่ใช่วันที่ออกใบเสร็จ)
+        // บิลค้างชำระ (7) → แสดงในเดือนของบิล (ยอดค้างไม่มีวันที่ชำระ)
+        // บิลชำระแล้ว (5) → แสดงในเดือนของ "วันที่ชำระเงิน" (มีใบเสร็จที่ไม่ยกเลิก ชำระในเดือนนี้)
+        [$sel_year, $sel_month] = array_map('intval', explode('-', $month));
+        $sel_ym = sprintf('%04d-%02d', $sel_year, $sel_month);
         $invoice = RentBill::leftJoin('room_for_rents', 'rent_bills.ref_room_for_rent_id', '=', 'room_for_rents.id')
                             ->leftJoin('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
                             ->whereHas('room_for_rent', function ($query) use ($room) {
@@ -3927,10 +3937,19 @@ $invoiceCode = 'INV'. $year
                             })
                             ->where('rooms.id', $id)
                             ->where('rent_bills.ref_type_id', 1)
-                            ->whereIn('rent_bills.ref_status_id', [7, 5]) // แสดงเฉพาะบิลค้างชำระ (7) และชำระเงินแล้ว (5)
-                            // month/year เป็น INT — ห้ามใช้ whereYear/whereMonth (YEAR(2026) = NULL → ไม่เคยเจอบิลค้าง)
-                            ->where('rent_bills.year', (int) explode('-', $month)[0])
-                            ->where('rent_bills.month', (int) explode('-', $month)[1])
+                            ->where(function ($q) use ($sel_year, $sel_month, $sel_ym) {
+                                // month/year เป็น INT — ห้ามใช้ whereYear/whereMonth (YEAR(2026) = NULL → ไม่เคยเจอบิลค้าง)
+                                $q->where(function ($overdue) use ($sel_year, $sel_month) {
+                                    $overdue->where('rent_bills.ref_status_id', 7)
+                                            ->where('rent_bills.year', $sel_year)
+                                            ->where('rent_bills.month', $sel_month);
+                                })->orWhere(function ($paid) use ($sel_ym) {
+                                    $paid->where('rent_bills.ref_status_id', 5)
+                                         ->whereHas('receipt', function ($r) use ($sel_ym) {
+                                             $r->whereRaw("DATE_FORMAT(COALESCE(receipts.payment_date, receipts.created_at), '%Y-%m') = ?", [$sel_ym]);
+                                         });
+                                });
+                            })
                             ->select('rent_bills.*') // กัน id ของ rooms/room_for_rents ทับ id บิลจาก leftJoin
                             ->with([
                                 'payment_list', 'status',
@@ -4064,6 +4083,13 @@ $invoiceCode = 'INV'. $year
         // กัน N+1 (เดิม view เรียก $row->rent_bill_247()->exists() ทีละห้อง ทุก 10 วินาที)
         $bill_247_rooms = Room::overdueRoomIds($results); // ใช้ร่วมกับหน้าบิลค่าเช่าแบบ Box
 
+        // filter สถานะห้อง (เลือกได้หลายสถานะ → แสดงห้องที่ตรงสถานะใดสถานะหนึ่ง) ; ไม่เลือก = แสดงทุกห้อง
+        $statuses = array_values(array_intersect(array_keys(self::ROOM_FILTER_STATUSES), (array) $request->input('statuses', [])));
+        if ($statuses) {
+            $tags = $this->roomFilterTags($results, $bill_247_rooms);
+            $results = $results->filter(fn ($room) => array_intersect($tags[$room->id] ?? [], $statuses))->values();
+        }
+
         $status_room = StatusRoom::select('name', 'color')->get()->toArray();
 
         $status_room = array_column($status_room, 'color', 'name');
@@ -4081,6 +4107,79 @@ $invoiceCode = 'INV'. $year
 
         return view('room/table', $data);
     }
+    // ตัวเลือก filter สถานะห้องในผังห้อง (key => ชื่อที่แสดง) — view ใช้วาด dropdown
+    const ROOM_FILTER_STATUSES = [
+        'overdue'      => 'ห้องค้างชำระ',
+        'paid'         => 'ห้องชำระเงินแล้ว',
+        'vacant'       => 'ห้องว่าง',
+        'reserve_month'=> 'ห้องจองรายเดือน',
+        'reserve_day'  => 'ห้องจองรายวัน',
+        'stay_month'   => 'ห้องมีผู้เช่ารายเดือน',
+        'stay_day'     => 'ห้องมีผู้เช่ารายวัน',
+        'expiring'     => 'ห้องที่ใกล้หมดสัญญา',
+        'expired'      => 'ห้องที่หมดสัญญาแล้ว',
+        'noti_1'       => 'ห้องแจ้งซ่อม',
+        'noti_2'       => 'ห้องแจ้งทำความสะอาด',
+        'noti_3'       => 'ห้องแจ้งย้ายออก',
+        'noti_4'       => 'ห้องแจ้งฉุกเฉิน',
+    ];
+
+    // สถานะของแต่ละห้อง สำหรับ filter → [room_id => ['vacant', 'noti_1', ...]] (ห้องหนึ่งมีได้หลายสถานะ)
+    //   ค้างชำระ    = มีบิลค้างของผู้เช่าปัจจุบัน (ชุดเดียวกับการ์ดสีแดง Room::overdueRoomIds)
+    //   ชำระเงินแล้ว = มีผู้พักอาศัย ไม่ค้างชำระ และบิลค่าเช่าใบล่าสุดของผู้เช่าปัจจุบันชำระแล้ว
+    //   จอง/มีผู้เช่า แยกรายเดือน/รายวัน ตาม occupancy ของห้อง
+    //   ใกล้หมดสัญญา = เหลือ 0–60 วัน (เกณฑ์เดียวกับแถบ "ห้องใกล้หมดสัญญา") ; หมดสัญญาแล้ว = เลยวันสิ้นสุด แต่ยังพักอยู่
+    //   แจ้งซ่อม/ทำความสะอาด/ย้ายออก/ฉุกเฉิน = มีรายการแจ้งที่ยังไม่ปิดงาน (relation notificate ที่ eager load มาแล้ว)
+    private function roomFilterTags($rooms, array $overdueIds): array
+    {
+        $rooms = collect($rooms);
+        $occIds = $rooms->where('status', 2)->pluck('ref_occupancy_id')->filter()->unique()->values();
+
+        // บิลค่าเช่าใบล่าสุดที่ "ออกบิลแล้ว" ของผู้เช่าปัจจุบัน (ต่อ occupancy)
+        //   ไม่นับบิลไม่สมบูรณ์ (3) / รอออกบิล (1) ของเดือนถัดไป ไม่งั้นห้องรายเดือนที่จ่ายครบจะไม่ขึ้น "ชำระเงินแล้ว"
+        $latestBillStatus = RentBill::whereIn('ref_occupancy_id', $occIds)->where('ref_type_id', 1)
+                                ->whereNotIn('ref_status_id', [1, 3])
+                                ->orderBy('id')->get(['ref_occupancy_id', 'ref_status_id'])
+                                ->keyBy('ref_occupancy_id')->map(fn ($b) => (int) $b->ref_status_id);
+        $contractEnd = Contract::whereIn('ref_occupancy_id', $occIds)->orderBy('id')
+                                ->get(['ref_occupancy_id', 'contract_end_date'])
+                                ->keyBy('ref_occupancy_id')->map(fn ($c) => $c->contract_end_date);
+        $today = Carbon::today();
+
+        $tags = [];
+        foreach ($rooms as $room) {
+            $t = [];
+            $status = (int) $room->status;
+            $overdue = isset($overdueIds[$room->id]);
+            if ($overdue) $t[] = 'overdue';
+
+            if ($status === 0) $t[] = 'vacant';
+            if ($status === 1) {
+                foreach ($room->occupancy_reserve as $occ) {
+                    $t[] = (int) $occ->booking_type === 1 ? 'reserve_day' : 'reserve_month';
+                }
+            }
+            if ($status === 2) {
+                $occ = $room->occupancy_main;
+                $t[] = ($occ && (int) $occ->booking_type === 1) ? 'stay_day' : 'stay_month';
+
+                $occId = $room->ref_occupancy_id;
+                if (!$overdue && ($latestBillStatus[$occId] ?? null) === 5) $t[] = 'paid';
+
+                if (!empty($contractEnd[$occId])) {
+                    $daysLeft = $today->diffInDays(Carbon::parse($contractEnd[$occId]), false);
+                    if ($daysLeft < 0) $t[] = 'expired';
+                    elseif ($daysLeft <= 60) $t[] = 'expiring';
+                }
+            }
+            foreach ($room->notificate as $n) {
+                $t[] = 'noti_'.(int) $n->type;
+            }
+            $tags[$room->id] = array_values(array_unique($t));
+        }
+        return $tags;
+    }
+
     public function get_today_check_in(Request $request)
     {
         // เรียงวันเข้าพักเก่าสุดก่อน (ห้องที่เลยวันเช็คอินมานานสุดอยู่บน)
@@ -5638,6 +5737,16 @@ $invoiceCode = 'INV'. $year
         // ลูกค้าบริษัทไม่บังคับเลขบัตร → ค่าว่างเก็บเป็น '' (renters/contracts.id_card_number เป็น NOT NULL)
         $request->merge(['id_card_number' => $request->id_card_number ?? '']);
 
+        // ส่วนลดอื่น ๆ: กรอกจำนวนเงินแล้วต้องกรอกชื่อรายการด้วย (ไม่งั้นบิลมีส่วนลดไม่มีชื่อ)
+        foreach ((array) $request->contract as $row) {
+            foreach ((array) ($row['discount_other'] ?? []) as $d) {
+                if ((float) ($d['security_discount_other'] ?? 0) > 0 && trim((string) ($d['title'] ?? '')) === '') {
+                    $msg = 'กรุณากรอกรายการค่าส่วนลดอื่น ๆ ให้ครบ (มีจำนวนเงินแต่ไม่มีชื่อรายการ)';
+                    return response()->json(['message' => $msg, 'errors' => ['discount_other' => [$msg]]], 422);
+                }
+            }
+        }
+
         // ช่วงสัญญาต้องไม่ทับการจองอื่นของห้อง — เช็คก่อนเขียนข้อมูลใด ๆ
         foreach ((array) $request->contract as $row) {
             $check_room_id = $row['ref_room_id'] ?? $request->ref_room_id;
@@ -5766,7 +5875,7 @@ $sequence = $latestInvoice
                 $r_f_r = ($rfr_occupancy_id ? RoomForRents::where('ref_occupancy_id', $rfr_occupancy_id)->orderBy('id', 'DESC')->first() : null)
                     ?? RoomForRents::where('ref_room_id', $row['ref_room_id'] ?? $request->ref_room_id)->latest()->first();
                 $current_month_usage_water = (int)$meter->water_unit+(int)$meter->meter_before_change-(int)$meter->start_value_of_new_meter - $water_meter_start;
-                $current_month_usage_electricity = (int)$meter->electricity_unit+(int)$meter->meter_before_change-(int)$meter->start_value_of_new_meter - $electricity_meter_start;
+                $current_month_usage_electricity = (int)$meter->electricity_unit+(int)$meter->ele_meter_before_change-(int)$meter->ele_start_value_of_new_meter - $electricity_meter_start; // ไฟใช้คอลัมน์ ele_* ของตัวเอง
 
                 $r_b_room = new RentBill;  // สร้างบิลค่าเช่าห้อง สำหรับ Test
                 $r_b_room->initial_bill  =  1;
