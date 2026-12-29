@@ -47,6 +47,7 @@ class ImportMonthlyStay extends Command
                             {--dry-run : ตรวจไฟล์ + ทดลองเขียนแล้วย้อนกลับ (rollback) ไม่บันทึกจริง}
                             {--replace-room : ห้องนี้มีข้อมูลการเข้าพักอยู่แล้ว → ลบทิ้งก่อนนำเข้า (เก็บตั้งค่าห้อง/มิเตอร์ไว้)}
                             {--bill-date=* : แก้วันที่ออกบิลที่กรอกผิด รูปแบบ เดือน/ปี=วว/ดด/ปปปป เช่น 12/2026=01/12/2026}
+                            {--skip-booking : ไม่นำเข้าค่าจอง (เช่น ค่าจองไปหักค่าทำสัญญา ไม่ใช่เงินประกัน)}
                             {--booking-channel= : ช่องทางรับค่าจอง (ไฟล์ไม่มีช่องนี้ — ค่าเริ่มต้น = ช่องทางรับเงินประกัน)}
                             {--bank-id= : receipts.ref_bank_id สำหรับใบเสร็จโอนเงิน (ค่าเริ่มต้น ว่าง)}
                             {--user=1 : ref_user_id ผู้บันทึก}
@@ -186,12 +187,17 @@ class ImportMonthlyStay extends Command
         if ($this->errors) return null;
 
         // ----- ชีต 1: แนวตั้ง คอลัมน์ A = หัวข้อ, B = ค่า -----
-        $form = [];
+        $form = []; $form_rows = [];
         foreach ($stay_ws->getRowIterator() as $row) {
             $r = $row->getRowIndex();
             $label = $this->cell($stay_ws, 'A', $r);
             if ($label === null || $label === '') continue;
-            $form[$this->norm($label)] = ['label' => trim((string) $label), 'value' => $this->cell($stay_ws, 'B', $r), 'row' => $r];
+            $item = ['key' => $this->norm($label), 'label' => trim((string) $label), 'value' => $this->cell($stay_ws, 'B', $r), 'row' => $r];
+            $form_rows[] = $item; // ตามลำดับแถว (แบบฟอร์มรุ่นใหม่มีหัวข้อชื่อซ้ำ เช่น ช่องทางรับเงิน/เลขที่ใบเสร็จ)
+            // หัวข้อซ้ำ: เก็บแถวแรกที่มีค่า
+            if (!isset($form[$item['key']]) || (($form[$item['key']]['value'] ?? '') === '' || $form[$item['key']]['value'] === null)) {
+                $form[$item['key']] = $item;
+            }
         }
 
         // ----- ชีต 2: หาแถวหัวตารางจากข้อความ "เดือน" -----
@@ -226,7 +232,7 @@ class ImportMonthlyStay extends Command
             $rows[] = ['row' => $r, 'vals' => $vals, 'extra' => $extra];
         }
 
-        return ['path' => $path, 'form' => $form, 'bill_sheet' => $bill_ws->getTitle(), 'col' => $col, 'rows' => $rows];
+        return ['path' => $path, 'form' => $form, 'form_rows' => $form_rows, 'bill_sheet' => $bill_ws->getTitle(), 'col' => $col, 'rows' => $rows];
     }
 
     private function cell($ws, $col_letter, $row)
@@ -280,6 +286,31 @@ class ImportMonthlyStay extends Command
         return $data['form'][$this->norm($label)]['value'] ?? null;
     }
 
+    // ค่าของหัวข้อแรกที่ตรงกับ $labels (ลองตามลำดับ) — ถ้าให้ $after = หาเฉพาะแถวหลังหัวข้อนั้น
+    private function formFirst($data, array $labels, $after = null)
+    {
+        foreach ($labels as $label) {
+            $key = $this->norm($label);
+            $started = $after === null;
+            foreach ($data['form_rows'] ?? [] as $row) {
+                if (!$started) { if ($row['key'] === $this->norm($after)) $started = true; continue; }
+                if ($row['key'] === $key && $row['value'] !== null && $row['value'] !== '') return $row['value'];
+            }
+        }
+        return null;
+    }
+
+    // ค่าของคอลัมน์ชีตบิลที่หัวขึ้นต้นด้วย $prefix (หัวรุ่นใหม่มีคำอธิบายในวงเล็บต่อท้าย)
+    private function colValue($vals, $prefix)
+    {
+        $p = $this->norm($prefix);
+        if (array_key_exists($p, $vals)) return $vals[$p];
+        foreach ($vals as $k => $v) {
+            if (mb_strpos($k, $p . ' (') === 0) return $v;
+        }
+        return null;
+    }
+
     // =====================================================================
     // ตรวจข้อมูล + แปลงเป็นโครงสร้างที่ใช้เขียน
     // =====================================================================
@@ -305,6 +336,15 @@ class ImportMonthlyStay extends Command
             ->where('rooms.name', $room_name)
             ->select('rooms.*', 'floors.ref_building_id as building_id')
             ->get();
+        if ($rooms->isEmpty()) { // ชื่อในไฟล์เว้นวรรคไม่ตรงระบบ (เช่น KS001 ↔ KS 001)
+            $rooms = Room::join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
+                ->where('buildings.ref_branch_id', $branch->id)
+                ->whereRaw("REPLACE(rooms.name, ' ', '') = ?", [str_replace(' ', '', $room_name)])
+                ->select('rooms.*', 'floors.ref_building_id as building_id')
+                ->get();
+            if ($rooms->count() === 1) $this->warnings[] = "ห้อง \"$room_name\" ในไฟล์ → ห้อง \"{$rooms->first()->name}\" ในระบบ (ต่างกันแค่เว้นวรรค)";
+        }
         if ($rooms->count() !== 1) {
             $this->errors[] = "ห้อง \"$room_name\" ในสาขา {$branch->name}: พบ {$rooms->count()} ห้อง (ต้องพบ 1)";
             return;
@@ -383,6 +423,10 @@ class ImportMonthlyStay extends Command
         }
         if ($f('ค่าเช่าเพิ่มเติม ต่อเดือน')) {
             if ($rent_items) $this->warnings[] = 'ชีต 1: ข้าม "ค่าเช่าเพิ่มเติม ต่อเดือน" (ใช้รายการค่าเช่าแยกของสาขาแทน)';
+            elseif (isset($data['col'][$this->norm('ค่าบริการอื่น')]) || isset($data['col'][$this->norm('ค่าเช่าเพิ่มเติม')])) {
+                // แบบฟอร์มรุ่นใหม่: ค่าเช่าเพิ่มเติมกรอกในบิลแต่ละเดือน (ค่าบริการอื่น / ค่าเช่าเพิ่มเติม) → ใช้ตามบิล
+                $this->warnings[] = 'ชีต 1: "ค่าเช่าเพิ่มเติม ต่อเดือน" = ' . $f('ค่าเช่าเพิ่มเติม ต่อเดือน') . ' — ใช้ตามที่กรอกในบิลแต่ละเดือน (ไม่ได้ตั้งเป็นรายการค่าเช่าของห้อง)';
+            }
             else $this->errors[] = 'ชีต 1: "ค่าเช่าเพิ่มเติม ต่อเดือน" แบบข้อความยังไม่รองรับ — ตั้งรายการค่าเช่าแยกในสาขาแล้วกรอกตามชื่อรายการ';
         }
         if ($f('เลขมิเตอร์ไฟ วันเข้าพัก') || $f('เลขมิเตอร์น้ำ วันเข้าพัก')) {
@@ -391,14 +435,46 @@ class ImportMonthlyStay extends Command
 
         // ----- ค่าจอง / เงินประกัน -----
         $booking = $this->num($f('ค่าจอง')) ?: 0;
+        if ($booking > 0 && $this->option('skip-booking')) {
+            $this->warnings[] = 'ชีต 1: ข้ามค่าจอง ' . number_format($booking, 2) . ' (--skip-booking)';
+            $booking = 0;
+        }
         $booking_date = $this->date($f('วันที่รับค่าจอง'));
-        $deposit = $this->num($f('เงินประกัน')) ?: 0;
-        $deposit_date = $this->date($f('วันที่รับเงินประกัน'));
-        $deposit_channel_name = trim((string) $f('ช่องทางรับเงินประกัน'));
-        $deposit_channel = $channels[$deposit_channel_name] ?? null;
-        if ($booking > 0 && !$booking_date) $this->errors[] = 'ชีต 1: มีค่าจองแต่ไม่มีวันที่รับค่าจอง';
-        if ($deposit > 0 && !$deposit_date) $this->errors[] = 'ชีต 1: มีเงินประกันแต่ไม่มีวันที่รับเงินประกัน';
-        if ($deposit > 0 && !$deposit_channel) $this->errors[] = "ชีต 1: ช่องทางรับเงินประกัน \"$deposit_channel_name\" ไม่รู้จัก";
+        if ($this->num($f('ค่าทำสัญญา'))) {
+            $this->warnings[] = 'ชีต 1: ข้ามค่าทำสัญญา ' . number_format($this->num($f('ค่าทำสัญญา')), 2) . ' (ไม่นำเข้า)';
+        }
+        // เงินประกัน: รุ่นเก่า "เงินประกัน" ก้อนเดียว / รุ่นใหม่ "เงินประกันการเช่า" + "เงินประกันการใช้ไฟฟ้า-ประปา" → รวมเป็นบิลเงินประกันใบเดียว แยกบรรทัด
+        $deposit_parts = [];
+        $part = function ($title, $amount, $date_v, $channel_v, $receipt_v) use (&$deposit_parts, $channels) {
+            $amount = $this->num($amount) ?: 0;
+            if ($amount <= 0) return;
+            $channel_name = trim((string) $channel_v);
+            $date = $this->date($date_v);
+            if (!$date) $this->errors[] = "ชีต 1: มี{$title}แต่ไม่มีวันที่รับเงิน";
+            if (!isset($channels[$channel_name])) $this->errors[] = "ชีต 1: ช่องทางรับ{$title} \"$channel_name\" ไม่รู้จัก";
+            $deposit_parts[] = ['title' => $title, 'amount' => $amount, 'payments' => [[
+                'date' => $date, 'amount' => $amount, 'channel' => $channels[$channel_name] ?? null, 'channel_name' => $channel_name,
+                'receipt_no' => trim((string) $receipt_v) ?: null, 'source' => 'ชีต 1',
+            ]]];
+        };
+        $part('เงินประกันห้อง',
+            $this->formFirst($data, ['เงินประกัน', 'เงินประกันการเช่า']),
+            $this->formFirst($data, ['วันที่รับเงินประกัน', 'วันที่รับเงินประกันการเช่า']),
+            $this->formFirst($data, ['ช่องทางรับเงินประกัน']) ?? $this->formFirst($data, ['ช่องทางรับเงินประกันการเช่า'], 'เงินประกันการเช่า'),
+            $this->formFirst($data, ['เลขที่ใบเสร็จเงินประกัน']) ?? $this->formFirst($data, ['เลขที่ใบเสร็จเงินประกันการเช่า'], 'เงินประกันการเช่า'));
+        $part('เงินประกันการใช้ไฟฟ้า-ประปา',
+            $this->formFirst($data, ['เงินประกันการใช้ไฟฟ้า-ประปา']),
+            $this->formFirst($data, ['วันที่รับเงินประกันการใช้ไฟฟ้า-ประปา']),
+            $this->formFirst($data, ['ช่องทางรับเงินประกันการใช้ไฟฟ้า-ประปา']) ?? $this->formFirst($data, ['ช่องทางรับเงินประกันการเช่า'], 'วันที่รับเงินประกันการใช้ไฟฟ้า-ประปา'),
+            $this->formFirst($data, ['เลขที่ใบเสร็จเงินประกันการเช่า'], 'วันที่รับเงินประกันการใช้ไฟฟ้า-ประปา'));
+        $deposit = round(array_sum(array_column($deposit_parts, 'amount')), 2);
+        $deposit_channel = $deposit_parts[0]['payments'][0]['channel'] ?? null;
+        $deposit_channel_name = $deposit_parts[0]['payments'][0]['channel_name'] ?? '';
+        // ภาษีที่ดินฯ ในชีต 1 (ปีภาษี ตามลำดับ) — ยอด/การชำระใช้ตามชีต 2
+        $tax_years = [];
+        foreach ($data['form_rows'] as $row) {
+            if ($row['key'] === $this->norm('ปีภาษี') && $row['value'] !== null && $row['value'] !== '') $tax_years[] = (int) $row['value'];
+        }
         if ($booking > $deposit) $this->errors[] = 'ค่าจองมากกว่าเงินประกัน — หักจากเงินประกันไม่ได้';
         $booking_channel_name = $this->option('booking-channel') ?: $deposit_channel_name;
         $booking_channel = $channels[$booking_channel_name] ?? null;
@@ -437,6 +513,9 @@ class ImportMonthlyStay extends Command
         }
 
         $bills = [];
+        $sheet2_deposit = ['rows' => [], 'payments' => []]; // แถวเงินประกันในชีตบิล (รุ่นใหม่)
+        $taxes = ['bills' => [], 'payments' => []];         // ภาษีที่ดินฯ → รายรับ
+        $skipped_contract = ['bill' => 0, 'paid' => 0, 'rows' => []]; // ค่าทำสัญญา → ไม่นำเข้า
         foreach ($data['rows'] as $row) {
             $v = $row['vals']; $r = $row['row'];
             $month = $v['เดือน'] ?? null; $year = $v['ปี'] ?? null;
@@ -449,11 +528,52 @@ class ImportMonthlyStay extends Command
                 if (!$pdate) $this->errors[] = "ชีตบิล แถว $r: วันที่ชำระว่าง/อ่านไม่ได้";
                 if (!$pamount) $this->errors[] = "ชีตบิล แถว $r: ยอดที่ชำระว่าง/ไม่ใช่ตัวเลข";
                 if (!isset($channels[$pch_name])) $this->errors[] = "ชีตบิล แถว $r: ช่องทาง \"$pch_name\" ไม่รู้จัก";
+                $rno = $this->colValue($v, 'เลขที่ใบเสร็จรับเงิน') ?? ($v['เลขที่ใบเสร็จ'] ?? null);
                 $pay = [
                     'row' => $r, 'date' => $pdate, 'amount' => $pamount, 'channel' => $channels[$pch_name] ?? null,
-                    'channel_name' => $pch_name, 'receipt_no' => isset($v['เลขที่ใบเสร็จ']) ? trim((string) $v['เลขที่ใบเสร็จ']) : null,
+                    'channel_name' => $pch_name, 'receipt_no' => $rno !== null ? trim((string) $rno) : null,
                     'note' => isset($v['หมายเหตุ']) ? trim((string) $v['หมายเหตุ']) : '',
                 ];
+            }
+            // ----- แบบฟอร์มรุ่นใหม่: แถวที่ไม่ใช่บิลค่าเช่า -----
+            $note = isset($v['หมายเหตุ']) ? trim((string) $v['หมายเหตุ']) : '';
+            $has_rent = isset($v['ค่าเช่าห้อง']);
+            $fee = $this->num($v[$this->norm('ค่าทำสัญญา')] ?? null);
+            $tax = $this->num($v[$this->norm('ภาษีที่ดินสิ่งปลูกสร้าง')] ?? null);
+            $dep_rent = $this->num($v[$this->norm('เงินประกันค่าเช่าห้อง')] ?? null);
+            $dep_util = $this->num($v[$this->norm('เงินประกันการใช้ไฟฟ้า-ประปา')] ?? null);
+            if (!$has_rent && $fee) { // บิลค่าทำสัญญา → ข้าม
+                $skipped_contract['bill'] += $fee;
+                $skipped_contract['rows'][] = $r;
+                if ($pay) $skipped_contract['paid'] += $pay['amount'];
+                continue;
+            }
+            if ($month !== null && !$has_rent && ($dep_rent || $dep_util)) { // บิลเงินประกัน
+                $sheet2_deposit['rows'][] = [
+                    'row' => $r, 'part' => $dep_rent ? 'เงินประกันห้อง' : 'เงินประกันการใช้ไฟฟ้า-ประปา', 'amount' => $dep_rent ?: $dep_util,
+                    'invoice_no' => ($inv = $this->colValue($v, 'เลขที่ใบแจ้งหนี้')) !== null ? trim((string) $inv) : null,
+                    'issue' => $this->date($v['วันที่ออกบิล'] ?? null),
+                ];
+                if ($pay) $sheet2_deposit['payments'][] = $pay + ['part' => $dep_rent ? 'เงินประกันห้อง' : 'เงินประกันการใช้ไฟฟ้า-ประปา'];
+                continue;
+            }
+            if ($month === null && $tax) { // ยอดภาษีที่ดินฯ (ไม่อยู่ในบิล)
+                $taxes['bills'][] = ['row' => $r, 'amount' => $tax];
+                if ($pay) $taxes['payments'][] = $pay;
+                continue;
+            }
+            if ($month === null && $pay) { // แถวจ่ายเพิ่ม: ดูจากหมายเหตุว่าเป็นของอะไร
+                if (mb_strpos($note, 'ภาษี') !== false) { $taxes['payments'][] = $pay; continue; }
+                if (mb_strpos($note, 'เงินประกัน') !== false) {
+                    $is_util = mb_strpos($note, 'ไฟฟ้า') !== false || mb_strpos($note, 'ประปา') !== false;
+                    $sheet2_deposit['payments'][] = $pay + ['part' => $is_util ? 'เงินประกันการใช้ไฟฟ้า-ประปา' : 'เงินประกันห้อง'];
+                    continue;
+                }
+                if (preg_match('/^จ่ายครั้งที่/u', $note) || mb_strpos($note, 'ค่าทำสัญญา') !== false) {
+                    $skipped_contract['paid'] += $pay['amount'];
+                    $skipped_contract['rows'][] = $r;
+                    continue;
+                }
             }
             if ($month === null) { // แถวจ่ายเพิ่มของบิลด้านบน
                 if (!$bills) { $this->errors[] = "ชีตบิล แถว $r: มีการชำระแต่ไม่มีบิลด้านบน"; continue; }
@@ -508,7 +628,7 @@ class ImportMonthlyStay extends Command
             if (!$issue) $this->errors[] = "ชีตบิล แถว $r: วันที่ออกบิลว่าง/อ่านไม่ได้";
 
             $bills[] = [
-                'row' => $r, 'month' => $month, 'year' => $year, 'invoice_no' => isset($v['เลขที่ใบแจ้งหนี้']) ? trim((string) $v['เลขที่ใบแจ้งหนี้']) : null,
+                'row' => $r, 'month' => $month, 'year' => $year, 'invoice_no' => ($inv = $this->colValue($v, 'เลขที่ใบแจ้งหนี้')) !== null ? trim((string) $inv) : null,
                 'issue' => $issue, 'lines' => $lines, 'total' => $sum, 'payments' => $pay ? [$pay] : [],
                 'note' => $row['extra'] ? [implode(' ', $row['extra'])] : [],
             ];
@@ -528,7 +648,7 @@ class ImportMonthlyStay extends Command
                 $this->errors[] = "$label วันที่ออกบิล {$b['issue']->format('d/m/Y')} ก่อนบิลก่อนหน้า ({$prev['issue']->format('d/m/Y')}) — ถ้ากรอกผิดให้แก้ด้วย --bill-date={$b['month']}/{$b['year']}=วว/ดด/ปปปป";
             }
             $paid = round(array_sum(array_column($b['payments'], 'amount')), 2);
-            if ($paid - $b['total'] > 0.01) $this->errors[] = "$label ชำระ $paid เกินยอดบิล {$b['total']}";
+            if ($paid - $b['total'] > 0.01) $this->warnings[] = "$label ชำระ $paid เกินยอดบิล {$b['total']} — บันทึกตามที่จ่าย ส่วนเกิน " . ($paid - $b['total']) . ' ใส่บรรทัด "ชำระเกินยอดบิล" ในใบเสร็จ';
             foreach ($b['payments'] as $p) {
                 if ($p['date'] && $b['issue'] && $p['date']->lt($b['issue'])) $this->warnings[] = "$label ชำระ {$p['date']->format('d/m/Y')} ก่อนวันออกบิล";
             }
@@ -537,6 +657,62 @@ class ImportMonthlyStay extends Command
             $prev = $b;
         }
         unset($b);
+
+        // ----- เงินประกันจากชีตบิล (รุ่นใหม่): ใช้วันที่/ช่องทาง/เลขใบเสร็จตามชีตบิล ยอดต้องตรงกับชีต 1 -----
+        $deposit_invoice = null; $deposit_issue = null;
+        if ($sheet2_deposit['rows']) {
+            $deposit_invoice = $sheet2_deposit['rows'][0]['invoice_no'];
+            $deposit_issue = $sheet2_deposit['rows'][0]['issue'] ?: null;
+            if (count($sheet2_deposit['rows']) > 1) {
+                $this->warnings[] = 'เงินประกัน: ชีตบิลมี ' . count($sheet2_deposit['rows']) . ' ใบ (' . implode(', ', array_filter(array_column($sheet2_deposit['rows'], 'invoice_no'))) . ") → รวมเป็นบิลเงินประกันใบเดียว เลขที่ $deposit_invoice";
+            }
+            foreach ($deposit_parts as &$dp_part) {
+                $rows_of = array_filter($sheet2_deposit['rows'], fn ($x) => $x['part'] === $dp_part['title']);
+                $amount2 = round(array_sum(array_column($rows_of, 'amount')), 2);
+                if ($rows_of && abs($amount2 - $dp_part['amount']) > 0.01) $this->errors[] = "{$dp_part['title']}: ชีต 1 = {$dp_part['amount']} แต่ชีตบิล = $amount2";
+                $pays = array_values(array_filter($sheet2_deposit['payments'], fn ($x) => $x['part'] === $dp_part['title']));
+                if ($pays) {
+                    $p1 = $dp_part['payments'][0];
+                    $p2 = $pays[0];
+                    if ($p1['date'] && $p2['date'] && !$p1['date']->eq($p2['date'])) {
+                        $this->warnings[] = "{$dp_part['title']}: วันที่รับเงินชีต 1 = {$p1['date']->format('d/m/Y')} ไม่ตรงชีตบิล {$p2['date']->format('d/m/Y')} → ใช้ชีตบิล";
+                    }
+                    $dp_part['payments'] = array_map(fn ($x) => $x + ['source' => 'ชีตบิล แถว ' . $x['row']], $pays);
+                }
+                $paid2 = round(array_sum(array_column($dp_part['payments'], 'amount')), 2);
+                if ($paid2 - $dp_part['amount'] > 0.01) $this->errors[] = "{$dp_part['title']}: ชำระ $paid2 เกินยอด {$dp_part['amount']}";
+            }
+            unset($dp_part);
+            foreach ($sheet2_deposit['rows'] as $x) {
+                if (!in_array($x['part'], array_column($deposit_parts, 'title'), true)) $this->errors[] = "ชีตบิล แถว {$x['row']}: มี{$x['part']} แต่ชีต 1 ไม่ได้กรอก";
+            }
+        }
+
+        // ----- ภาษีที่ดินฯ (ชีตบิล) → รายรับ ไล่จับคู่การชำระกับยอดภาษีแต่ละปีตามลำดับ -----
+        $tax_incomes = [];
+        if ($taxes['bills'] || $taxes['payments']) {
+            $queue = array_map(fn ($tb, $i) => ['amount' => $tb['amount'], 'left' => $tb['amount'], 'year' => $tax_years[$i] ?? null, 'row' => $tb['row']], $taxes['bills'], array_keys($taxes['bills']));
+            $qi = 0;
+            foreach ($taxes['payments'] as $p) {
+                $need = $p['amount'];
+                while ($qi < count($queue) && $queue[$qi]['left'] <= 0.009) $qi++;
+                $year_of = $queue[$qi]['year'] ?? null;
+                if ($qi < count($queue)) $queue[$qi]['left'] = round($queue[$qi]['left'] - $need, 2);
+                else $this->warnings[] = "ชีตบิล แถว {$p['row']}: ชำระภาษีที่ดินฯ {$p['amount']} เกินยอดภาษีที่กรอกไว้";
+                $tax_incomes[] = $p + ['year' => $year_of];
+            }
+            foreach ($queue as $q) {
+                if ($q['left'] > 0.009) $this->warnings[] = sprintf('ภาษีที่ดินฯ%s (ชีตบิล แถว %d) ยอด %s ยังไม่ได้ชำระ %s — ไม่นำเข้าส่วนที่ยังไม่จ่าย', $q['year'] ? ' ปี ' . $q['year'] : '', $q['row'], number_format($q['amount'], 2), number_format($q['left'], 2));
+                if ($q['left'] < -0.009) $this->warnings[] = sprintf('ภาษีที่ดินฯ%s (ชีตบิล แถว %d) ชำระเกินยอด %s', $q['year'] ? ' ปี ' . $q['year'] : '', $q['row'], number_format(-$q['left'], 2));
+            }
+        }
+        if ($skipped_contract['rows']) {
+            $this->warnings[] = sprintf('ชีตบิล: ข้ามค่าทำสัญญา (ยอด %s, รับชำระ %s) แถว %s', number_format($skipped_contract['bill'], 2), number_format($skipped_contract['paid'], 2), implode(',', $skipped_contract['rows']));
+        }
+        // เลขใบเสร็จซ้ำในไฟล์ (ใบเสร็จเดียวจ่ายหลายบิล) → ระบบแยกใบเสร็จต่อบิล ใช้เลขเดิมซ้ำได้
+        $nos = [];
+        foreach ($bills as $b) foreach ($b['payments'] as $p) if ($p['receipt_no']) $nos[$p['receipt_no']][] = sprintf('%02d/%d', $b['month'], $b['year']);
+        foreach ($nos as $no => $where) if (count($where) > 1) $this->warnings[] = "เลขใบเสร็จ $no ใช้กับหลายบิล (" . implode(', ', $where) . ') — สร้างใบเสร็จแยกต่อบิล เลขเดียวกัน';
 
         $data['branch'] = $branch;
         $data['room'] = $room;
@@ -547,7 +723,10 @@ class ImportMonthlyStay extends Command
             'water_start' => (int) $this->num($f('เลขมิเตอร์น้ำ วันเข้าพัก')), 'ele_start' => (int) $this->num($f('เลขมิเตอร์ไฟ วันเข้าพัก')),
         ];
         $data['booking'] = ['amount' => $booking, 'date' => $booking_date, 'channel' => $booking_channel];
-        $data['deposit'] = ['amount' => $deposit, 'date' => $deposit_date, 'channel' => $deposit_channel, 'receipt_no' => trim((string) $f('เลขที่ใบเสร็จเงินประกัน')) ?: null];
+        $first_pay = $deposit_parts[0]['payments'][0] ?? null;
+        $data['deposit'] = ['amount' => $deposit, 'date' => $first_pay['date'] ?? null, 'channel' => $deposit_channel, 'parts' => $deposit_parts,
+                            'invoice_no' => $deposit_invoice, 'issue' => $deposit_issue];
+        $data['taxes'] = $tax_incomes;
         $data['bills'] = $bills;
     }
 
@@ -559,10 +738,18 @@ class ImportMonthlyStay extends Command
         $this->line(sprintf('ผู้เช่า: %s %s %s  เลขบัตร %s', $data['renter']['prefix'], $data['renter']['name'], $data['renter']['surname'], $data['renter']['id_card_number']));
         $this->line(sprintf('สัญญา %s – %s (%d เดือน) เข้าพัก %s ค่าเช่า %s/เดือน', $c['start']->format('d/m/Y'), $c['end']->format('d/m/Y'), $c['period'], $c['move_in']->format('d/m/Y'), number_format($c['rent'], 2)));
         $d = $data['deposit']; $bk = $data['booking'];
-        $this->line(sprintf('ค่าจอง %s (%s) | เงินประกัน %s − หักค่าจอง %s = รับเพิ่ม %s (%s เลขที่ %s)',
+        $this->line(sprintf('ค่าจอง %s (%s) | เงินประกันรวม %s − หักค่าจอง %s = รับเพิ่ม %s  บิลเลขที่ %s',
             number_format($bk['amount'], 2), $bk['date'] ? $bk['date']->format('d/m/Y') : '-',
-            number_format($d['amount'], 2), number_format($bk['amount'], 2), number_format($d['amount'] - $bk['amount'], 2),
-            $d['date'] ? $d['date']->format('d/m/Y') : '-', $d['receipt_no'] ?: '(สร้างใหม่)'));
+            number_format($d['amount'], 2), number_format($bk['amount'], 2), number_format($d['amount'] - $bk['amount'], 2), $d['invoice_no'] ?: '(สร้างใหม่)'));
+        foreach ($d['parts'] as $pt) {
+            foreach ($pt['payments'] as $p) {
+                $this->line(sprintf('   - %s %s: รับ %s %s %s เลขที่ %s (%s)', $pt['title'], number_format($pt['amount'], 2), $p['date'] ? $p['date']->format('d/m/Y') : '-',
+                    number_format($p['amount'], 2), $p['channel_name'], $p['receipt_no'] ?: '(สร้างใหม่)', $p['source'] ?? ''));
+            }
+        }
+        foreach ($data['taxes'] ?? [] as $t) {
+            $this->line(sprintf('รายรับ ภาษีที่ดินฯ%s: %s %s %s  (%s)', $t['year'] ? ' ปี ' . $t['year'] : '', $t['date']->format('d/m/Y'), number_format($t['amount'], 2), $t['channel_name'], $t['note']));
+        }
         $rows = [];
         $sum_total = 0; $sum_paid = 0;
         foreach ($data['bills'] as $b) {
@@ -597,6 +784,13 @@ class ImportMonthlyStay extends Command
             return;
         }
         if (!$this->option('replace-room')) {
+            $now = DB::table('rooms')->where('id', $room_id)->first(['status', 'ref_occupancy_id']);
+            // ห้องว่าง: ref_occupancy_id = 0 หรือยังชี้การเข้าพักเดิมที่จบแล้ว (ย้ายออกในระบบไม่ล้างค่านี้)
+            $active = DB::table('occupancys')->whereIn('id', $occ_ids ?: [0])->whereIn('status', [1, 2])->exists();
+            if ((int) $now->status === 0 && !$active) {
+                $this->line('ห้องว่าง (มีประวัติการเข้าพักเดิม ' . count($occ_ids) . ' ครั้ง เก็บไว้ ไม่ลบ)');
+                return;
+            }
             throw new \RuntimeException("ห้อง {$data['room']->name} มีข้อมูลการเข้าพักเดิม (occupancy " . implode(',', $occ_ids) . ') — ใส่ --replace-room เพื่อลบก่อนนำเข้า');
         }
         $contract_ids = DB::table('contracts')->whereIn('ref_occupancy_id', $occ_ids ?: [0])->orWhere('ref_room_id', $room_id)->pluck('id')->all();
@@ -798,18 +992,25 @@ class ImportMonthlyStay extends Command
         $base['contract'] = $contract;
 
         // ----- บิลเงินประกัน (type 2) หักค่าจอง + ใบเสร็จ (insert_receipt: จ่ายเต็ม ref_type 2) -----
+        //   รุ่นใหม่: เงินประกันการเช่า + เงินประกันการใช้ไฟฟ้า-ประปา → บิลเดียว แยกบรรทัด ; จ่ายแยกวัน → ใบเสร็จต่อการชำระ
         if ($dp['amount'] > 0) {
-            $bill = $this->newBill($base, 2, (int) $c['start']->format('m'), (int) $c['start']->format('Y'), $this->systemInvoiceNo($dp['date']), $contract_at, $contract->id);
-            $this->billLine($bill, 'เงินประกันห้อง', $dp['amount'], 0, null, $contract_at);
-            if ($bk['amount'] > 0) $this->billLine($bill, 'หักจากค่าจองห้องพัก', $bk['amount'], 1, null, $contract_at);
+            $bill_at = $dp['issue'] ? $this->at($dp['issue']) : $contract_at;
+            $bill = $this->newBill($base, 2, (int) $c['start']->format('m'), (int) $c['start']->format('Y'), $dp['invoice_no'] ?: $this->systemInvoiceNo($dp['date']), $bill_at, $contract->id);
+            foreach ($dp['parts'] as $pt) $this->billLine($bill, $pt['title'], $pt['amount'], 0, null, $bill_at);
+            if ($bk['amount'] > 0) $this->billLine($bill, 'หักจากค่าจองห้องพัก', $bk['amount'], 1, null, $bill_at);
             $this->finishBill($bill, $dp['channel']);
-            $at = $this->at($dp['date']);
-            $receipt_no = $dp['receipt_no'] ?: null;
-            $rc = $this->newReceipt($base, $bill, $contract->id, 2, 1, $dp['channel'], $dp['date'], $receipt_no, '', $at, 0);
-            $this->receiptLine($rc, 'ค่าเงินประกันห้อง', $dp['amount'], 0, null, $at);
-            if ($bk['amount'] > 0) $this->receiptLine($rc, 'หักจากค่าจองห้องพัก', $bk['amount'], 1, null, $at);
-            $this->finishReceipt($rc, $at, 'ใบเสร็จค่าประกันห้อง');
-            $this->settleBill($bill, $at);
+            $pays = [];
+            foreach ($dp['parts'] as $pt) foreach ($pt['payments'] as $p) $pays[] = $p + ['title' => $pt['title']];
+            usort($pays, fn ($a, $b) => $a['date'] <=> $b['date']);
+            $single = count($pays) === 1;
+            foreach ($pays as $i => $p) {
+                $at = $this->at($p['date']);
+                $rc = $this->newReceipt($base, $bill, $contract->id, 2, $single ? 1 : 2, $p['channel'], $p['date'], $p['receipt_no'] ?: null, $p['note'] ?? '', $at, 0);
+                $this->receiptLine($rc, $p['title'] === 'เงินประกันห้อง' ? 'ค่าเงินประกันห้อง' : $p['title'], $p['amount'], 0, null, $at);
+                if ($i === 0 && $bk['amount'] > 0) $this->receiptLine($rc, 'หักจากค่าจองห้องพัก', $bk['amount'], 1, null, $at);
+                $this->finishReceipt($rc, $at, 'ใบเสร็จค่าประกันห้อง');
+                $this->settleBill($bill, $at);
+            }
         }
 
         // ----- บิลค่าเช่า (บิลแรก = แรกเข้า) + การชำระ -----
@@ -857,17 +1058,26 @@ class ImportMonthlyStay extends Command
                         $need = round($need - $take, 2);
                     }
                     unset($rm);
-                    if ($need > 0.009) throw new \RuntimeException(sprintf('บิล %02d/%d: ยอดชำระเกินรายการ', $b['month'], $b['year']));
+                    if ($need > 0.009) $this->receiptLine($rc, 'ชำระเกินยอดบิล', $need, 0, null, $pat); // จ่ายเกิน: บันทึกตามที่รับจริง
                 }
                 $this->finishReceipt($rc, $pat, 'ใบเสร็จค่าเช่าห้อง');
                 $bill->payment_channel = $p['channel'];
             }
             $bill->load('payment_list', 'receipt.payment_list');
             $paid = $bill->receipt->sum(fn ($r) => $r->settled_amount);
-            $bill->ref_status_id = ($paid + 0.009 >= $bill->total_amount) ? 5 : 3; // 5 ชำระแล้ว / 3 ไม่สมบูรณ์-ค้างชำระ
+            $bill->ref_status_id = ($paid + 0.009 >= $bill->total_amount) ? 5 : 7; // 5 ชำระแล้ว / 7 ค้างชำระ (ยังจ่ายไม่ครบ)
             $bill->total = $bill->total_amount;
             $bill->save();
             if ($b['payments']) $this->times['rent_bills'][$bill->id][1] = $this->lastAt;
+        }
+
+        // ----- ภาษีที่ดินฯ → รายรับ หมวด "ภาษีที่ดินและสิ่งปลูกสร้าง" (แบบฟอร์มเพิ่มรายรับ: รายรับ + ใบเสร็จประเภท 0) -----
+        if ($data['taxes'] ?? []) {
+            $cat_name = 'ภาษีที่ดินและสิ่งปลูกสร้าง';
+            $had = \App\Models\Category::where('name', $cat_name)->exists();
+            $cat_id = \App\Models\Category::findOrCreateByName($cat_name, 1);
+            if (!$had) $this->log['inserted']['categorys'][] = $cat_id;
+            foreach ($data['taxes'] as $t) $this->writeTaxIncome($base, $t, $cat_id, $cat_name);
         }
 
         $this->fixTimestamps();
@@ -879,6 +1089,55 @@ class ImportMonthlyStay extends Command
     }
 
     private $lastAt;
+
+    private function writeTaxIncome($base, $t, $cat_id, $cat_name)
+    {
+        $at = $this->at($t['date']);
+        $label = $cat_name . ($t['year'] ? ' ปี ' . $t['year'] : '');
+        $renter = $base['renter'];
+
+        $rc = new Receipt;
+        $rc->ref_room_id = $base['room']->id;
+        $rc->ref_rent_bill_id = 0;
+        $rc->ref_contract_id = 0;
+        $rc->ref_renter_id = 0;
+        $rc->payment_format = 0;
+        $rc->payment_channel = $t['channel'];
+        $rc->ref_bank_id = (int) $t['channel'] === 2 ? ($base['bank_id'] ?: 0) : 0;
+        $rc->transfer_time = 0;
+        $rc->payment_date = $t['date']->format('Y-m-d');
+        $rc->amount = $t['amount'];
+        $rc->ref_type_id = 0;
+        $rc->evidence_of_money_transfer = '';
+        $rc->ref_user_id = $base['user_id'];
+        $rc->remark = trim($t['note'] . $this->tag);
+        $this->stamp($rc, $at)->save();
+        $number = $t['receipt_no'] ?: $this->systemReceiptNo(Receipt::receiptPrefix($rc), $t['date']);
+        DB::table('receipts')->where('id', $rc->id)->update(['receipt_number' => $number]);
+        $this->track('receipts', $rc);
+        $this->receiptLine($rc, $label, $t['amount'], 0, null, $at);
+
+        $ie = new IncomeExpenses;
+        $ie->type = 1;
+        $ie->label = $label;
+        $ie->amount = $t['amount'];
+        $ie->payment_channel = $t['channel'];
+        $ie->time = substr($at, 11, 5);
+        $ie->date = substr($at, 0, 10);
+        $ie->ref_category_id = $cat_id;
+        $ie->ref_room_id = $base['room']->id;
+        $ie->name = $renter->fullName();
+        $ie->address = $renter->fullThaiAddress();
+        $ie->id_card_number = $renter->id_card_number;
+        $ie->branch = 0;
+        $ie->phone = $renter->phone;
+        $ie->remark = trim($t['note'] . $this->tag) ?: 0;
+        $ie->ref_user_id = $base['user_id'];
+        $ie->ref_receipt_id = $rc->id;
+        $ie->ref_branch_id = $base['branch_id'];
+        $this->stamp($ie, $at)->save();
+        $this->track('income_expenses', $ie);
+    }
 
     private function newBill($base, $type, $month, $year, $invoice_no, $at, $contract_id, $initial = 0)
     {
