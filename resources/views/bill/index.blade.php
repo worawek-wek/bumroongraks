@@ -342,7 +342,7 @@
                                             <h4 id="thai-month-label"></h4>
                                         </div>
                                         <div class="col-md-2" style="padding-right: unset !important;">
-                                            <input onchange='loadData("{{$page_url}}/datatable")' name="month" type="month" class="form-control p_search" id="exampleFormControlInput1" placeholder="" value="{{ now()->format('Y-m') }}" />
+                                            <input onchange='loadData("{{$page_url}}/datatable")' name="month" type="month" class="form-control p_search" id="exampleFormControlInput1" placeholder="" value="{{ $default_month ?? now()->format('Y-m') }}" />
                                         </div>
                                         
                                     </div>

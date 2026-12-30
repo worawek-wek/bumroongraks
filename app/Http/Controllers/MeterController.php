@@ -519,6 +519,44 @@ class MeterController extends Controller
         }
     }
 
+    // Excel มิเตอร์: ห้องที่ผู้ใช้ติ๊ก "เลขเข้าพัก" ไว้บนหน้าจอ (เก็บใน localStorage ของเครื่อง → ส่งมาเป็น ?move_in_ele=ids&move_in_water=ids ของ meters.id)
+    //   แทนเลขมิเตอร์เดือนก่อนด้วยเลขมิเตอร์เข้าพักจากสัญญา — เงื่อนไขเดียวกับหน้าจอ (index):
+    //   ห้องมีผู้พักอาศัย + สัญญาแรกเข้าของการเข้าพักปัจจุบันอยู่ในเดือนที่ export + รายเดือน ; ไม่ตรงเงื่อนไข = ไม่แทน
+    private function applyMoveInToPrevious(Request $request, $results, $month, $year)
+    {
+        $ids = function ($key) use ($request) {
+            return collect(explode(',', (string) $request->input($key)))->map(fn ($v) => (int) $v)->filter()->all();
+        };
+        $ele = $ids('move_in_ele');
+        $water = $ids('move_in_water');
+        if (!$ele && !$water) return;
+
+        $targets = $results->filter(fn ($r) => (int) $r->status === 2 && $r->ref_occupancy_id
+            && (in_array((int) $r->meters_id, $ele, true) || in_array((int) $r->meters_id, $water, true)));
+        if ($targets->isEmpty()) return;
+
+        $contracts = Contract::whereIn('ref_occupancy_id', $targets->pluck('ref_occupancy_id')->unique())
+            ->whereYear('contract_date', $year)
+            ->whereMonth('contract_date', $month)
+            ->whereHas('occupancy', fn ($q) => $q->where('booking_type', 2))
+            ->orderBy('id', 'asc')
+            ->get()
+            ->keyBy('ref_room_id');
+
+        foreach ($targets as $row) {
+            $ct = $contracts->get($row->id);
+            if (!$ct || (int) $ct->ref_occupancy_id !== (int) $row->ref_occupancy_id) continue;
+            $prev = $row->meterPrevious ? clone $row->meterPrevious : new Meter();
+            if (in_array((int) $row->meters_id, $ele, true)) {
+                $prev->electricity_unit = intval($ct->electricity_meter_start_living);
+            }
+            if (in_array((int) $row->meters_id, $water, true)) {
+                $prev->water_unit = intval($ct->water_meter_start_living);
+            }
+            $row->setRelation('meterPrevious', $prev);
+        }
+    }
+
     public function electricityExportExcel(Request $request)
     {
         $month = date('m');
@@ -569,6 +607,7 @@ class MeterController extends Controller
         }
 
         $results = $results->get();
+        $this->applyMoveInToPrevious($request, $results, $month, $year); // ติ๊ก "เลขเข้าพัก" บนหน้าจอ → Excel ใช้เลขเข้าพักเป็นเลขก่อนหน้า
         $data =
         [
             [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
@@ -664,6 +703,7 @@ class MeterController extends Controller
         }
 
         $results = $results->get();
+        $this->applyMoveInToPrevious($request, $results, $month, $year); // ติ๊ก "เลขเข้าพัก" บนหน้าจอ → Excel ใช้เลขเข้าพักเป็นเลขก่อนหน้า
         $data =
         [
             [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
@@ -742,6 +782,7 @@ class MeterController extends Controller
                         ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id', 'buildings.ref_branch_id as export_branch_id')
                         ->when($isProject, fn($q) => $q->reorder('buildings.ref_branch_id')->orderBy('rooms.name')) // ทั้งโครงการ: เรียงตามสาขาก่อน
                         ->get();
+        $this->applyMoveInToPrevious($request, $results, $month, $year); // ติ๊ก "เลขเข้าพัก" บนหน้าจอ → Excel ใช้เลขเข้าพักเป็นเลขก่อนหน้า
         $data =
         [
             [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],

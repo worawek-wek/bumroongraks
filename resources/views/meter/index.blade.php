@@ -792,10 +792,25 @@ table {
         // alert(page);
     }
     
+    // ห้องที่ติ๊ก "เลขเข้าพัก" (จำไว้ใน localStorage: meter_move_in_ele_{meters.id} / meter_move_in_water_{meters.id})
+    // → ส่งไปกับ Excel ให้ใช้เลขเข้าพักเป็นเลขก่อนหน้า ; ฝั่ง server เช็คเงื่อนไขสัญญาเข้าพักซ้ำอีกชั้น
+    function moveInExportQuery(){
+        var ele = [], water = [];
+        try {
+            for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i), m;
+                if (localStorage.getItem(k) !== '1') continue;
+                if ((m = k.match(/^meter_move_in_ele_(\d+)$/))) ele.push(m[1]);
+                else if ((m = k.match(/^meter_move_in_water_(\d+)$/))) water.push(m[1]);
+            }
+        } catch (e) {}
+        return (ele.length ? '&move_in_ele=' + ele.join(',') : '') + (water.length ? '&move_in_water=' + water.join(',') : '');
+    }
+
     function all_export_excel(){
         // ส่งเดือนที่เลือกไปด้วย (เดิมไม่ส่ง → ได้เดือนปัจจุบันเสมอ)
         var month = $('.p_water_search[name="month"]').val() || '';
-        var fullUrl = '{{$page_url}}/all/export/excel' + (month ? '?month=' + encodeURIComponent(month) : '');
+        var fullUrl = '{{$page_url}}/all/export/excel?month=' + encodeURIComponent(month) + moveInExportQuery();
 
         window.open(fullUrl, '_blank');
     }
@@ -813,7 +828,7 @@ table {
             .map(key => encodeURIComponent(key) + '=' + encodeURIComponent(searchWaterData[key]))
             .join('&');
 
-        var fullUrl = '{{$page_url}}/water/export/excel' + '?' + queryString;
+        var fullUrl = '{{$page_url}}/water/export/excel' + '?' + queryString + moveInExportQuery();
 
         window.open(fullUrl, '_blank');
     }
@@ -834,7 +849,7 @@ table {
             .map(key => encodeURIComponent(key) + '=' + encodeURIComponent(searchElectricityData[key]))
             .join('&');
 
-        var fullUrl = '{{$page_url}}/electricity/export/excel' + '?' + queryString;
+        var fullUrl = '{{$page_url}}/electricity/export/excel' + '?' + queryString + moveInExportQuery();
 
         window.open(fullUrl, '_blank');
     }

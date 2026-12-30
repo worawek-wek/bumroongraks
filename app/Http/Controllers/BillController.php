@@ -105,8 +105,31 @@ class BillController extends Controller
         // เดิม Building::get()/Floor::get() ได้ตึก/ชั้นทุกสาขาปนกัน → dropdown ชั้นซ้ำ "ชั้น 1, ชั้น 2, ชั้น 1, ..."
         $data['buildings'] = Building::where('ref_branch_id', session("branch_id"))->get();
         $data['floors'] = collect();
+        $data['default_month'] = self::defaultBillMonth();
+        try {
+            $this->createNextMonthIncompleteBills(session('branch_id')); // เผื่อ scheduler บนเครื่องนี้ไม่ได้รัน
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) DB::rollBack();
+            \Log::error('สร้างบิลไม่สมบูรณ์เดือนถัดไปไม่สำเร็จ: ' . $e->getMessage());
+        }
 
         return view('bill/index', $data);
+    }
+
+    // เดือนเริ่มต้นของตัวกรองหน้าบิลค่าเช่า ตาม "วันที่ทำบิล" ของสาขา (ตั้งค่า → หอพักของคุณทำบิลทุกวันที่เท่าไหร่)
+    //   ยังไม่ถึงวันทำบิล → เดือนปัจจุบัน ; ถึงแล้ว (>=) → เดือนถัดไป
+    //   วันทำบิลเกินจำนวนวันของเดือน (เช่น 31 ในเดือน 30 วัน) → ใช้วันสุดท้ายของเดือน ; ไม่ได้ตั้งค่า → เดือนปัจจุบัน
+    public static function defaultBillMonth($branch_id = null, ?Carbon $today = null)
+    {
+        $today = $today ?: Carbon::today();
+        $billing_day = (int) Branch::where('id', $branch_id ?: session('branch_id'))->value('billing_date');
+        if ($billing_day <= 0) {
+            return $today->format('Y-m');
+        }
+        $billing_day = min($billing_day, $today->daysInMonth);
+        return $today->day >= $billing_day
+            ? $today->copy()->startOfMonth()->addMonth()->format('Y-m')
+            : $today->format('Y-m');
     }
     // $bill_ids = บิลเฉพาะที่ต้องหักใหม่ (เช่น หลังยกเลิกเงินล่วงหน้า ถอนแถวหักออกจากบิลค้าง status 3/7)
     // ไม่ส่ง = บิลค่าเช่าที่ยังไม่สมบูรณ์ (status 3) ทั้งหมด เหมือนเดิม
@@ -837,6 +860,7 @@ class BillController extends Controller
         // ดึงเลขล่าสุดครั้งเดียว
 
         $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
+                                    ->whereRaw('LENGTH(invoice_number) = ?', [strlen($check_last_inv) + 6]) // เฉพาะเลขรูปแบบระบบ INVปปปปดด+6 หลัก (เลขนำเข้าที่สั้นกว่า เช่น INV202612001 ไม่ให้ปนตัวนับ)
                                     ->lockForUpdate() // 🔒 สำคัญมาก
                                     ->latest('id')
                                     ->first();
@@ -893,7 +917,7 @@ $invoiceCode = 'INV'. $year
         $r_b_room->ref_contract_id =  $this_rent_bill->ref_contract_id;
         $r_b_room->ref_status_id =  3; // 3 = ไม่สมบูรณ์ / ค้างชำระ
         $r_b_room->ref_type_id =  1; // 1 = ค่าเช่าห้อง
-        $r_b_room->ref_user_id =  Auth::id();
+        $r_b_room->ref_user_id =  Auth::id() ?? 0; // 0 = ระบบสร้างเอง (scheduler ไม่มีผู้ใช้ล็อกอิน ; คอลัมน์ NOT NULL)
         $r_b_room->save();
 
         // foreach($this_rent_bill->payment_list as $last_payment){
@@ -935,6 +959,68 @@ $invoiceCode = 'INV'. $year
     // บิลที่มีอยู่แล้วไม่สร้างซ้ำ — ค่าน้ำ/ไฟของบิลไม่สมบูรณ์อัปเดตเองตอนเปิดดู (refreshIncompleteBillUtilities)
     // $room_months = [room_id => [month, year], ...] (เดือน/ปีของมิเตอร์ที่บันทึก)
     // ⚠ เรียกหลัง DB::commit() ของมิเตอร์แล้วเท่านั้น (createMonthlyRentBill commit เอง + ไฟล์นี้ beginTransaction ระดับไฟล์)
+    // ตั้งแต่วันที่ 1 ของเดือน M → สร้างบิลค่าเช่าไม่สมบูรณ์ (status 3) เดือน M+1 ให้ห้องรายเดือนที่มีผู้พัก
+    //   ยอดน้ำ/ไฟยังเป็น 0 ได้ — บิลไม่สมบูรณ์คิดใหม่เองเมื่อบันทึกมิเตอร์/เปิดดู (refreshIncompleteBillUtilities)
+    //   สร้างเฉพาะห้องที่มีผู้เช่า + สัญญายังครอบคลุมเดือนบิล (วันเริ่มสัญญา ≤ สิ้นเดือน M+1 และวันสิ้นสุดสัญญา ≥ วันที่ 1 ของ M+1 ; ไม่มีวันสิ้นสุด = ไม่จำกัด)
+    //   สร้างเฉพาะห้องที่บิลค่าเช่าล่าสุดเป็นของเดือน M (ต่อกัน 1 ใบ) — ห้องที่บิลล่าสุดเก่ากว่านั้น (ข้อมูลเก่า/ขาดช่วง) ข้าม ไม่ไล่สร้างย้อนหลัง
+    //   $branch_id = null → ทุกสาขา ; คืนค่า [จำนวนที่สร้าง, รายการห้องที่ข้ามเพราะบิลขาดช่วง]
+    public function createNextMonthIncompleteBills($branch_id = null)
+    {
+        $cur = Carbon::today();
+        $curVal = $cur->year * 12 + $cur->month;
+        $rooms = Room::query()
+            ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+            ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
+            ->when($branch_id, fn ($q) => $q->where('buildings.ref_branch_id', $branch_id))
+            ->where('rooms.status', 2)
+            ->where('rooms.booking_type', 2)
+            ->whereNotNull('rooms.ref_occupancy_id')
+            ->get(['rooms.id', 'rooms.name', 'rooms.ref_occupancy_id', 'buildings.ref_branch_id']);
+
+        $created = 0;
+        $skipped = [];
+        foreach ($rooms as $room) {
+            $latest = RentBill::where('ref_occupancy_id', $room->ref_occupancy_id)
+                ->where('ref_type_id', 1)
+                ->orderByRaw('year DESC, month DESC')
+                ->orderBy('id', 'DESC')
+                ->first();
+            if (!$latest) continue; // ยังไม่มีบิลตั้งต้น
+            $latestVal = (int) $latest->year * 12 + (int) $latest->month;
+            if ($latestVal > $curVal) continue;            // มีบิลเดือนถัดไปแล้ว
+            if ($latestVal < $curVal) {                     // บิลขาดช่วง → ไม่สร้างย้อนหลัง
+                $skipped[] = "สาขา {$room->ref_branch_id} ห้อง {$room->name} บิลล่าสุด {$latest->month}/{$latest->year}";
+                continue;
+            }
+            // สัญญาของบิลล่าสุด (ไม่มี → สัญญาล่าสุดของการเข้าพักนี้) ต้องยังครอบคลุมเดือนบิลถัดไป
+            $contract = Contract::find($latest->ref_contract_id)
+                ?: Contract::where('ref_occupancy_id', $room->ref_occupancy_id)->orderByDesc('id')->first();
+            $billStart = $cur->copy()->startOfMonth()->addMonth();
+            if (!$contract
+                || ($contract->contract_date && Carbon::parse($contract->contract_date)->gt($billStart->copy()->endOfMonth()))
+                || ($contract->contract_end_date && Carbon::parse($contract->contract_end_date)->lt($billStart))) {
+                $skipped[] = "สาขา {$room->ref_branch_id} ห้อง {$room->name} สัญญาไม่ครอบคลุมเดือน " . $billStart->format('m/Y')
+                    . ($contract ? " (สัญญา {$contract->contract_date} ถึง {$contract->contract_end_date})" : ' (ไม่มีสัญญา)');
+                continue;
+            }
+            // createMonthlyRentBill commit เอง (มี lockForUpdate ตอนออกเลขบิล) → ต้องอยู่ใน transaction
+            if (DB::transactionLevel() === 0) {
+                DB::beginTransaction();
+            }
+            try {
+                $this->createMonthlyRentBill($latest->id);
+                $created++;
+            } catch (\Throwable $e) {
+                DB::rollBack();
+                \Log::error("createNextMonthIncompleteBills ห้อง {$room->id}: " . $e->getMessage());
+            }
+        }
+        if (DB::transactionLevel() > 0) {
+            DB::commit();
+        }
+        return [$created, $skipped];
+    }
+
     public function createIncompleteBillsFromMeter(array $room_months)
     {
         $created = 0;

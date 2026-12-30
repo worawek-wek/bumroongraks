@@ -129,6 +129,7 @@ $year = date('Y');
 $check_last_inv = "INV$year$month";
 // ดึงเลขล่าสุดครั้งเดียว
 $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
+                                    ->whereRaw('LENGTH(invoice_number) = ?', [strlen($check_last_inv) + 6]) // เฉพาะเลขรูปแบบระบบ INVปปปปดด+6 หลัก (เลขนำเข้าที่สั้นกว่า เช่น INV202612001 ไม่ให้ปนตัวนับ)
                             ->lockForUpdate() // 🔒 สำคัญมาก
                             ->latest('id')
                             ->first();

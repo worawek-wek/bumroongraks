@@ -22,14 +22,12 @@ class Kernel extends ConsoleKernel
                  ->everyMinute()
                  ->withoutOverlapping();
 
-        // สร้างบิลค่าเช่าเดือนปัจจุบันให้ห้องรายเดือนที่มีผู้พักอาศัย เมื่อถึง "วันที่ทำบิล" ของแต่ละสาขา
-        // รันทุกชั่วโมงเป็น safety net: เช็คทุกสาขาว่าถึง billing_date หรือยัง (>=) ถ้าถึงแล้วและยังไม่มีบิลเดือนนี้จึงสร้าง
-        // command เช็คก่อนสร้างทุกใบ + มี guard กันสร้างบิลล้ำอนาคต จึง idempotent รันซ้ำได้ไม่สร้างซ้ำ
-        // ปิดแล้ว: เปลี่ยนเป็นสร้างบิลไม่สมบูรณ์ตอนบันทึกมิเตอร์ (MeterController → BillController::createIncompleteBillsFromMeter)
-        // บันทึกมิเตอร์เดือน X → สร้างบิลเดือน X+1 ทันที; command ยังเรียกเองได้ด้วย php artisan bill:generate-monthly
-        // $schedule->command('bill:generate-monthly')
-        //          ->hourly()
-        //          ->withoutOverlapping();
+        // ตั้งแต่วันที่ 1 ของเดือน M สร้างบิลค่าเช่าไม่สมบูรณ์เดือน M+1 ให้ห้องรายเดือนที่มีผู้พัก (ทุกสาขา)
+        // ค่าน้ำ/ไฟคิดใหม่เองเมื่อบันทึกมิเตอร์/เปิดดูบิล ; รันทุกชั่วโมงเป็น safety net — มีบิลแล้วไม่สร้างซ้ำ
+        // (บันทึกมิเตอร์เดือน X ก็ยังสร้างบิลเดือน X+1 ได้เหมือนเดิม — MeterController → createIncompleteBillsFromMeter)
+        $schedule->command('bill:generate-monthly')
+                 ->hourly()
+                 ->withoutOverlapping();
     }
 
     /**
