@@ -27,6 +27,9 @@ class IncomeExpenses extends Model
             }
             $key = self::systemCategoryKeyFor(Receipt::find($row->ref_receipt_id));
             $id = $key ? Category::systemId($key) : null;
+            if (!$id && $key === Category::SYS_MOVE_IN) {
+                $id = Category::systemId(Category::SYS_BILL); // ยังไม่ได้รัน SQL หมวดย้ายเข้า → ใช้หมวดจ่ายบิลไปก่อน
+            }
             if ($id) {
                 $row->ref_category_id = $id;
             }
@@ -45,12 +48,26 @@ class IncomeExpenses extends Model
         $daily = str_starts_with((string) $receipt->receipt_number, 'RCD')
             || (int) optional(Occupancy::find($receipt->ref_occupancy_id))->booking_type === 1;
 
-        if ($type === 1) return $daily ? Category::SYS_RESERVE_DAY : Category::SYS_BILL;
+        if ($type === 1) {
+            if ($daily) return Category::SYS_RESERVE_DAY;
+            return self::isMoveInBill($receipt) ? Category::SYS_MOVE_IN : Category::SYS_BILL;
+        }
         if ($type === 2) return Category::SYS_DEPOSIT;
         if ($type === 3) return $daily ? Category::SYS_RESERVE_DAY : Category::SYS_RESERVE_MONTH;
         if ($type >= 4 && $type <= 7) return Category::SYS_MOVE_OUT;
         if ($type === 8) return Category::SYS_ADVANCE;   // ใบเสร็จรับเงินล่วงหน้า → ค่าห้องพัก
         return null;
+    }
+
+    // ใบเสร็จนี้ชำระบิลแรกเข้าหรือไม่ = บิลค่าเช่า (ประเภท 1) ใบแรกของการเข้าพักนั้น
+    public static function isMoveInBill($receipt): bool
+    {
+        $bill = $receipt->ref_rent_bill_id ? RentBill::find($receipt->ref_rent_bill_id) : null;
+        if (!$bill || !$bill->ref_occupancy_id) {
+            return false;
+        }
+        $firstId = RentBill::where('ref_occupancy_id', $bill->ref_occupancy_id)->where('ref_type_id', 1)->min('id');
+        return (int) $firstId === (int) $bill->id;
     }
 
     // ช่องทางการชำระเงินมาตรฐาน (ตรงกับ receipts.payment_channel)

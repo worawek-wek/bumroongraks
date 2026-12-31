@@ -133,8 +133,11 @@
                                                         <select onchange="loadInvoiceData('{{$page_url}}/invoice/datatable')" name="ref_type_id" id="selectpickerBasic" class="form-select me-2 p_invoice_search" data-style="btn-default">
                                                                 <option value="all">ประเภท</option>
                                                                 <option value="3">ค่าจองห้อง</option>
+                                                                <option value="reserve_day">จองห้องรายวัน</option>
                                                                 <option value="2">ค่าเงินประกันห้อง</option>
+                                                                <option value="move_in">ย้ายเข้า</option>
                                                                 <option value="1">ค่าเช่ารายเดือน</option>
+                                                                <option value="move_out">ย้ายออก</option>
                                                                 {{-- <option value="3">3</option>
                                                                 <option value="4">4</option>
                                                                 <option value="5">5</option> --}}
@@ -238,8 +241,11 @@
                                                         <select onchange="loadReceiptData('{{$page_url}}/receipt/datatable')" id="selectpickerBasic" class="form-select me-2 p_receipt_search" name="ref_type_id" data-style="btn-default">
                                                                 <option value="all">ประเภท</option>
                                                                 <option value="3">ค่าจองห้อง</option>
+                                                                <option value="reserve_day">จองห้องรายวัน</option>
                                                                 <option value="2">ค่าเงินประกันห้อง</option>
+                                                                <option value="move_in">ย้ายเข้า</option>
                                                                 <option value="1">ค่าเช่ารายเดือน</option>
+                                                                <option value="move_out">ย้ายออก</option>
                                                                 {{-- <option value="3">3</option>
                                                                 <option value="4">4</option>
                                                                 <option value="5">5</option> --}}

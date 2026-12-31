@@ -81,10 +81,36 @@ class AuditController extends Controller
         if(@$request->ref_status_id !== null && $request->ref_status_id !== '' && $request->ref_status_id != "all"){
             $results->where('rent_bills.ref_status_id', $request->ref_status_id);
         }
-        if(@$request->ref_type_id !== null && $request->ref_type_id !== '' && $request->ref_type_id != "all"){
-            $results->where('rent_bills.ref_type_id', $request->ref_type_id);
-        }
+        $this->applyTypeFilter($results, 'rent_bills.ref_type_id', 'rent_bills.id', $request->ref_type_id);
         return $this->applyDateRange($results, 'rent_bills.created_at', $request);
+    }
+
+    // ตัวกรอง "ประเภท" (หน้าตรวจสอบ ใบแจ้งหนี้/ใบเสร็จ + Excel)
+    //   ตัวเลข = ref_type_id ตรง ๆ (1 ค่าเช่า, 2 ประกัน, 3 จอง)
+    //   reserve_day = จองห้องรายวัน / move_in = ย้ายเข้า (บิลค่าเช่าใบแรกของการเข้าพักรายเดือน) / move_out = ย้ายออก (ประเภท 4-7)
+    private function applyTypeFilter($q, string $typeCol, string $billIdCol, $value)
+    {
+        if ($value === null || $value === '' || $value === 'all') {
+            return;
+        }
+        if ($value === 'reserve_day') {
+            // ห้องรายวัน: ค่าห้อง/ค่าจอง บันทึกเป็นประเภท 1 หรือ 3 (ใบเสร็จรายวันขึ้นต้น RCD) — เหมือนหมวด "จองห้องรายวัน" ในรายรับ-รายจ่าย
+            $isReceipt = str_starts_with($typeCol, 'receipts.');
+            $q->whereIn($typeCol, [1, 3])->where(function ($w) use ($isReceipt) {
+                $w->where('occupancys.booking_type', 1);
+                if ($isReceipt) {
+                    $w->orWhere('receipts.receipt_number', 'LIKE', 'RCD%');
+                }
+            });
+        } elseif ($value === 'move_in') {
+            $q->where($typeCol, 1)->whereRaw('COALESCE(occupancys.booking_type, 2) != 1')
+              ->when(str_starts_with($typeCol, 'receipts.'), fn ($w) => $w->where('receipts.receipt_number', 'NOT LIKE', 'RCD%'))
+              ->whereRaw("$billIdCol = (SELECT MIN(rb2.id) FROM rent_bills rb2 WHERE rb2.ref_type_id = 1 AND rb2.ref_occupancy_id = (SELECT rb3.ref_occupancy_id FROM rent_bills rb3 WHERE rb3.id = $billIdCol))");
+        } elseif ($value === 'move_out') {
+            $q->whereBetween($typeCol, [4, 7]);
+        } else {
+            $q->where($typeCol, (int) $value);
+        }
     }
 
     // query ใบเสร็จ — ใช้ร่วมกันระหว่างหน้าจอ (receipt_datatable) และ Excel
@@ -107,9 +133,7 @@ class AuditController extends Controller
                     ->orWhere('receipts.receipt_number','LIKE','%'.$request->search.'%');
             });
         }
-        if(@$request->ref_type_id !== null && $request->ref_type_id !== '' && $request->ref_type_id != "all"){
-            $results->where('receipts.ref_type_id', $request->ref_type_id);
-        }
+        $this->applyTypeFilter($results, 'receipts.ref_type_id', 'receipts.ref_rent_bill_id', $request->ref_type_id);
         return $this->applyDateRange($results, 'receipts.created_at', $request);
     }
 
