@@ -256,7 +256,9 @@
                 endDate.setDate(endDate.getDate() + (periodVal - 1));
             } else {
                 // รายเดือน: บวกตามจำนวนเดือน (เดือนชนเดือน)
+                var __day = endDate.getDate(); // บวกเดือนแบบไม่ล้น: 31/01 + 1 เดือน = 28/02 (ไม่ใช่ 03/03)
                 endDate.setMonth(endDate.getMonth() + periodVal);
+                if (endDate.getDate() !== __day) endDate.setDate(0);
             }
 
             var day   = String(endDate.getDate()).padStart(2, '0');

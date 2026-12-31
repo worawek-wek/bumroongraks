@@ -84,7 +84,7 @@
                 </thead>
                 <tbody>
                     <tr>
-                        <td class="text-center">{{ date('d/m/Y', strtotime($row->created_at)) }}</td>
+                        <td class="text-center">{{ $row->paid_at ? date('d/m/Y', strtotime($row->paid_at)) : '-' }}{{-- วันที่ชำระเงิน (ตัวกรองเดือนก็ใช้ค่านี้) --}}</td>
                         <td class="text-center">{{ number_format($water) }}</td>
                         <td class="text-center">{{ number_format($electric) }}</td>
                         <td class="text-center">{{ number_format($debtSum) }}</td>

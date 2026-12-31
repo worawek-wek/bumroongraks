@@ -125,7 +125,8 @@
                                                                 tabindex="0" aria-controls="DataTables_Table_0"
                                                                 type="button" aria-haspopup="dialog"
                                                                 aria-expanded="false"  
-                                                                onclick="window.open('{{$page_url}}/export/excel', '_blank')">
+                                                                onclick="window.open('{{$page_url}}/export/excel?search=' + encodeURIComponent($('.p_search[name=search]').val() || ''), '_blank')">
+                                                                {{-- ส่งคำค้นหาไปด้วย → Excel ได้รายชื่อเดียวกับที่เห็นบนหน้าจอ --}}
                                                                 <span>
                                                                     <i class="ti ti-upload"></i> 
                                                                     ดาวน์โหลด Excel

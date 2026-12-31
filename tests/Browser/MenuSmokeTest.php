@@ -25,6 +25,9 @@ class MenuSmokeTest extends DuskTestCase
                 ->filter(fn ($u) => str_starts_with($u, $base.'/'))
                 ->map(fn ($u) => strtok($u, '#'))
                 ->reject(fn ($u) => preg_match('#/(logout|branch/add|pdf/|.*excel|.*export)#', $u))
+                // ลิงก์เปลี่ยนสาขา (room/set_branch/{id}) ไม่เปิด — เดิมเปิดกลางทางแล้วหน้าที่เหลือถูกตรวจในสาขาอื่น
+                // (พลาดบั๊กหน้าตรวจสอบที่เกิดเฉพาะข้อมูลสาขาที่ล็อกอิน)
+                ->reject(fn ($u) => preg_match('#/(room/set_branch|dashboard)/\d+#', $u))
                 // เว็บจริง: กันลิงก์ที่ชื่อสื่อว่าทำงานเปลี่ยนข้อมูล (แม้เป็น GET) ไว้ก่อน
                 ->when(static::isRemote(), fn ($c) => $c->reject(fn ($u) => preg_match('#(delete|destroy|cancel|import|generate|create|reset|remove|clear|send|approve|confirm)#i', $u)))
                 ->unique()->values();
@@ -41,7 +44,15 @@ class MenuSmokeTest extends DuskTestCase
             foreach ($links as $url) {
                 $browser->driver->manage()->getLog('browser'); // ล้าง log ของหน้าก่อน
                 $browser->visit($url);
-                $browser->pause(800); // รอ ajax / datatable โหลด
+                $browser->pause(800); // รอ ajax / datatable เริ่มโหลด
+                // รอจน ajax ทั้งหมดของหน้าเสร็จจริง (ตารางที่โหลดตามหลัง เช่น ใบเสร็จในหน้าตรวจสอบ) — เดิมรอแค่ 0.8 วิ
+                // ถ้า ajax ตอบ error หลังจากนั้น log จะถูกล้างตอนเปิดหน้าถัดไป → พลาดบั๊กใน datatable
+                try {
+                    $browser->waitUntil('!window.jQuery || jQuery.active === 0', 20);
+                } catch (\Throwable $e) {
+                    $problems[] = "$url -> ajax ไม่จบภายใน 20 วินาที";
+                }
+                $browser->pause(300);
                 if ($error = $this->serverErrorOf($browser)) {
                     $problems[] = "$url -> $error";
                     continue;

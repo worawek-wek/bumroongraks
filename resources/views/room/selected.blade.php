@@ -309,7 +309,9 @@ $(function() {
         }
 
         let endDate = new Date(startDate);
+        var __day = endDate.getDate(); // บวกเดือนแบบไม่ล้น: 31/01 + 1 เดือน = 28/02 (ไม่ใช่ 03/03)
         endDate.setMonth(endDate.getMonth() + months);
+        if (endDate.getDate() !== __day) endDate.setDate(0);
 
         let d = String(endDate.getDate()).padStart(2, '0');
         let m = String(endDate.getMonth() + 1).padStart(2, '0');

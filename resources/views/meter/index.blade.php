@@ -800,17 +800,29 @@ table {
             for (var i = 0; i < localStorage.length; i++) {
                 var k = localStorage.key(i), m;
                 if (localStorage.getItem(k) !== '1') continue;
-                if ((m = k.match(/^meter_move_in_ele_(\d+)$/))) ele.push(m[1]);
-                else if ((m = k.match(/^meter_move_in_water_(\d+)$/))) water.push(m[1]);
+                // id = meters.id หรือรหัสชั่วคราว n{ห้อง}-{ปี}-{เดือน} (ห้องที่เดือนนั้นยังไม่มีแถวมิเตอร์)
+                if ((m = k.match(/^meter_move_in_ele_(\d+|n\d+-\d{4}-\d{1,2})$/))) ele.push(m[1]);
+                else if ((m = k.match(/^meter_move_in_water_(\d+|n\d+-\d{4}-\d{1,2})$/))) water.push(m[1]);
             }
         } catch (e) {}
         return (ele.length ? '&move_in_ele=' + ele.join(',') : '') + (water.length ? '&move_in_water=' + water.join(',') : '');
     }
 
+    // filter ชื่อห้อง / สถานะ ที่กรองไว้บนหน้าจอ → ส่งไปกับ Excel ให้ได้แถวเดียวกับที่เห็น
+    function meterFilterExportQuery(target){
+        var name = String($('.js-meter-filter-name[data-target="' + target + '"]').val() || '').trim();
+        var status = String($('.js-meter-filter-status[data-target="' + target + '"]').val() || 'all');
+        return (name !== '' ? '&room_name=' + encodeURIComponent(name) : '') + (status !== 'all' ? '&room_status=' + encodeURIComponent(status) : '');
+    }
+
     function all_export_excel(){
-        // ส่งเดือนที่เลือกไปด้วย (เดิมไม่ส่ง → ได้เดือนปัจจุบันเสมอ)
+        // ส่งเดือน + ตึก/ชั้น + filter ของแท็บน้ำ (ตารางน้ำ/ไฟโหลดด้วยเงื่อนไขเดียวกัน)
         var month = $('.p_water_search[name="month"]').val() || '';
-        var fullUrl = '{{$page_url}}/all/export/excel?month=' + encodeURIComponent(month) + moveInExportQuery();
+        var building = $('.p_water_search[name="building"]').val() || 'all';
+        var floor = $('.p_water_search[name="floor"]').val() || 'all';
+        var fullUrl = '{{$page_url}}/all/export/excel?month=' + encodeURIComponent(month)
+            + '&building=' + encodeURIComponent(building) + '&floor=' + encodeURIComponent(floor)
+            + meterFilterExportQuery('.water_table') + moveInExportQuery();
 
         window.open(fullUrl, '_blank');
     }
@@ -828,7 +840,7 @@ table {
             .map(key => encodeURIComponent(key) + '=' + encodeURIComponent(searchWaterData[key]))
             .join('&');
 
-        var fullUrl = '{{$page_url}}/water/export/excel' + '?' + queryString + moveInExportQuery();
+        var fullUrl = '{{$page_url}}/water/export/excel' + '?' + queryString + meterFilterExportQuery('.water_table') + moveInExportQuery();
 
         window.open(fullUrl, '_blank');
     }
@@ -849,7 +861,7 @@ table {
             .map(key => encodeURIComponent(key) + '=' + encodeURIComponent(searchElectricityData[key]))
             .join('&');
 
-        var fullUrl = '{{$page_url}}/electricity/export/excel' + '?' + queryString + moveInExportQuery();
+        var fullUrl = '{{$page_url}}/electricity/export/excel' + '?' + queryString + meterFilterExportQuery('.electricity_table') + moveInExportQuery();
 
         window.open(fullUrl, '_blank');
     }

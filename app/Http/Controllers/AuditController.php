@@ -30,7 +30,30 @@ class AuditController extends Controller
 
         return view('audit/index', $data);
     }
-    public function invoice_datatable(Request $request)
+    // ช่วงวันที่ตัวกรอง (month_from / month_to เป็น type=date "Y-m-d") → [from|null, to|null]
+    // ไม่กรอก/รูปแบบผิด = ไม่กรองฝั่งนั้น (เดิม Carbon::parse(null) = วันนี้ → เหลือแค่ข้อมูลวันนี้)
+    private function dateRange(Request $request): array
+    {
+        $parse = function ($v) {
+            $v = trim((string) $v);
+            if ($v === '') return null;
+            try { return Carbon::parse($v); } catch (\Throwable $e) { return null; }
+        };
+        $from = $parse($request->month_from);
+        $to   = $parse($request->month_to);
+        return [$from ? $from->startOfDay() : null, $to ? $to->endOfDay() : null];
+    }
+
+    private function applyDateRange($query, $column, Request $request)
+    {
+        [$from, $to] = $this->dateRange($request);
+        if ($from) $query->where($column, '>=', $from);
+        if ($to)   $query->where($column, '<=', $to);
+        return $query;
+    }
+
+    // query ใบแจ้งหนี้ — ใช้ร่วมกันระหว่างหน้าจอ (invoice_datatable) และ Excel ให้ได้แถวชุดเดียวกัน
+    private function invoiceQuery(Request $request, array $branchIds)
     {
         $results = RentBill::orderBy('rent_bills.id','DESC')
                                 ->join('room_for_rents', 'rent_bills.ref_room_for_rent_id', '=', 'room_for_rents.id')
@@ -43,36 +66,57 @@ class AuditController extends Controller
                                     $join->on('rent_bills.id', '=', 'payment_lists.ref_payment_id')
                                         ->where('payment_lists.document_type', 1);
                                 })
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $branchIds)
                                 // ->where('rent_bills.ref_status_id', '!=', 3)
                                 ->distinct('rent_bills.id')
-                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'occupancys.booking_type');
-        
+                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'occupancys.booking_type', 'buildings.ref_branch_id as export_branch_id');
+
         if(@$request->search){
-            $results = $results->Where(function ($query) use ($request) {
-                                    $query->whereRaw("CONCAT(renters.prefix ,' ' , renters.name, ' ', renters.surname) LIKE ?", ["%{$request->search}%"])
-                                        ->orWhere('rooms.name','LIKE','%'.$request->search.'%')
-                                        ->orWhere('rent_bills.invoice_number','LIKE','%'.$request->search.'%');
-                                });
+            $results->where(function ($query) use ($request) {
+                $query->whereRaw("CONCAT(renters.prefix ,' ' , renters.name, ' ', renters.surname) LIKE ?", ["%{$request->search}%"])
+                    ->orWhere('rooms.name','LIKE','%'.$request->search.'%')
+                    ->orWhere('rent_bills.invoice_number','LIKE','%'.$request->search.'%');
+            });
         }
-        if(@$request->ref_status_id != "all"){
-            $results = $results->Where('rent_bills.ref_status_id', $request->ref_status_id);
+        if(@$request->ref_status_id !== null && $request->ref_status_id !== '' && $request->ref_status_id != "all"){
+            $results->where('rent_bills.ref_status_id', $request->ref_status_id);
         }
-        if(@$request->ref_type_id != "all"){
-            $results = $results->Where('rent_bills.ref_type_id', $request->ref_type_id);
+        if(@$request->ref_type_id !== null && $request->ref_type_id !== '' && $request->ref_type_id != "all"){
+            $results->where('rent_bills.ref_type_id', $request->ref_type_id);
         }
-        if(@$request->month_from){
+        return $this->applyDateRange($results, 'rent_bills.created_at', $request);
+    }
 
-            $monthFrom = Carbon::parse($request->month_from)->startOfDay();
-            $monthTo   = Carbon::parse($request->month_to)->endOfDay();
+    // query ใบเสร็จ — ใช้ร่วมกันระหว่างหน้าจอ (receipt_datatable) และ Excel
+    // occupancys = left join: ใบเสร็จย้ายออกบางใบไม่มี ref_occupancy_id (0) ต้องแสดงด้วย (booking_type เป็น null → ประเภทใช้ $type_by_ref)
+    private function receiptQuery(Request $request, array $branchIds)
+    {
+        $results = Receipt::join('renters', 'receipts.ref_renter_id', '=', 'renters.id')
+                                ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
+                                ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+                                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
+                                ->leftJoin('occupancys', 'receipts.ref_occupancy_id', '=', 'occupancys.id')
+                                ->whereIn('buildings.ref_branch_id', $branchIds)
+                                ->distinct('receipts.id')
+                                ->select('receipts.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'occupancys.booking_type', 'buildings.ref_branch_id as export_branch_id');
 
-            // สร้างช่วงวันที่เต็ม (เริ่มต้นเดือน ถึง สิ้นเดือน)
-            // $startDate = Carbon::parse($monthFrom)->startOfMonth()->toDateString(); // 2025-06-01
-            // $endDate = Carbon::parse($monthTo)->endOfMonth()->toDateString();       // 2025-06-30
-
-            $results = $results->whereBetween('rent_bills.created_at', [$monthFrom, $monthTo]);
+        if(@$request->search){
+            $results->where(function ($query) use ($request) {
+                $query->whereRaw("CONCAT(renters.prefix ,' ' , renters.name, ' ', renters.surname) LIKE ?", ["%{$request->search}%"])
+                    ->orWhere('rooms.name','LIKE','%'.$request->search.'%')
+                    ->orWhere('receipts.receipt_number','LIKE','%'.$request->search.'%');
+            });
         }
-        
+        if(@$request->ref_type_id !== null && $request->ref_type_id !== '' && $request->ref_type_id != "all"){
+            $results->where('receipts.ref_type_id', $request->ref_type_id);
+        }
+        return $this->applyDateRange($results, 'receipts.created_at', $request);
+    }
+
+    public function invoice_datatable(Request $request)
+    {
+        $results = $this->invoiceQuery($request, [(int) session("branch_id")]);
+
         $limit = 15;
         if(@$request['limit']){
             $limit = $request['limit'];
@@ -97,44 +141,7 @@ class AuditController extends Controller
     }
     public function receipt_datatable(Request $request)
     {
-        $results = Receipt::orderBy('receipts.id','DESC')
-                                // ->join('room_for_rents', 'receipts.ref_room_for_rent_id', '=', 'room_for_rents.id')
-                                ->join('renters', 'receipts.ref_renter_id', '=', 'renters.id')
-                                ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
-                                ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
-                                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->join('occupancys', 'receipts.ref_occupancy_id', '=', 'occupancys.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
-                                // ->where('receipts.ref_status_id', '!=', 3)
-                                ->distinct('receipts.id')
-                                ->select('receipts.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'occupancys.booking_type');
-        
-        if(@$request->search){
-            $results = $results->Where(function ($query) use ($request) {
-                                    $query->whereRaw("CONCAT(renters.prefix ,' ' , renters.name, ' ', renters.surname) LIKE ?", ["%{$request->search}%"])
-                                        ->orWhere('rooms.name','LIKE','%'.$request->search.'%')
-                                        ->orWhere('receipts.receipt_number','LIKE','%'.$request->search.'%');
-                                });
-        }
-        // if(@$request->ref_status_id != "all"){
-        //     $results = $results->Where('receipts.ref_status_id', $request->ref_status_id);
-        // }
-        if(@$request->ref_type_id != "all"){
-            $results = $results->Where('receipts.ref_type_id', $request->ref_type_id);
-        }
-        if(@$request->month_from){
-            
-            $monthFrom = Carbon::parse($request->month_from)->startOfDay();
-            $monthTo   = Carbon::parse($request->month_to)->endOfDay();
-
-            // สร้างช่วงวันที่เต็ม (เริ่มต้นเดือน ถึง สิ้นเดือน)
-            // $startDate = Carbon::parse($monthFrom)->startOfMonth()->toDateString(); // 2025-06-01
-            // $endDate = Carbon::parse($monthTo)->endOfMonth()->toDateString();       // 2025-06-30
-
-            $results = $results->whereBetween('receipts.created_at', [$monthFrom, $monthTo]);
-            // $results = $results->whereBetween('receipts.created_at', [$startDate, $endDate]);
-        }
-        
+        $results = $this->receiptQuery($request, [(int) session("branch_id")])->orderBy('receipts.id','DESC');
 
         $limit = 15;
         if(@$request['limit']){
@@ -160,41 +167,29 @@ class AuditController extends Controller
     }
     public function invoice_export_excel(Request $request)
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        // ตัวอย่างข้อมูล
-        $results = RentBill::orderBy('rent_bills.id','DESC')
-                                ->join('room_for_rents', 'rent_bills.ref_room_for_rent_id', '=', 'room_for_rents.id')
-                                ->join('renters', 'room_for_rents.ref_renter_id', '=', 'renters.id')
-                                ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
-                                ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
-                                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                                ->distinct('rent_bills.id')
-                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'buildings.ref_branch_id as export_branch_id');
-
-        $monthFrom = Carbon::parse($request->month_from)->startOfDay();
-        $monthTo   = Carbon::parse($request->month_to)->endOfDay();
-
-        // สร้างช่วงวันที่เต็ม (เริ่มต้นเดือน ถึง สิ้นเดือน)
-        $startDate = $monthFrom->toDateString();
-        $endDate   = $monthTo->toDateString();
-
-        $results = $results->whereBetween('rent_bills.created_at', [$monthFrom, $monthTo])
+        // แถวชุดเดียวกับหน้าจอ (ตัวกรอง/join เดียวกัน) ขอบเขตสาขานี้ / ทั้งโครงการ (?scope=project)
+        $results = $this->invoiceQuery($request, $this->exportBranchIds())
                             ->get()
                             ->load(['receipt', 'status', 'payment_list']); // eager load กัน N+1 (เดิมยิง query ทีละแถว)
+        [$monthFrom, $monthTo] = $this->dateRange($request);
+        $periodText = ($monthFrom || $monthTo)
+            ? ' วันที่ '.($monthFrom ? $monthFrom->format('d/m/Y') : '...').' - '.($monthTo ? $monthTo->format('d/m/Y') : '...')
+            : ' ทั้งหมด';
+        $periodFile = ($monthFrom ? $monthFrom->format('d-m-Y') : 'เริ่มต้น').'-'.($monthTo ? $monthTo->format('d-m-Y') : 'ล่าสุด');
 
         $branch = Branch::find(session("branch_id"));
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
-        $type = [ 8 => "ใบแจ้งหนี้ล่วงหน้า", 7 => "ใบย้ายออก(สรุป)", 6 => "คืนเงินประกัน(ย้ายออก)", 5 => "หนี้สูญ", 4 => "ย้ายออก(ใบเสร็จย้ายออก)", 3 => "ค่าจองห้อง", 2 => "ค่าเงินประกันห้อง", 1 => "ค่าเช่ารายเดือน"];
+        // ประเภทเหมือนหน้าจอ (audit/invoice-table): key = booking_type (1 รายวัน / 2 รายเดือน) + ref_type_id, ไม่มีคู่นั้น → ตามประเภทอย่างเดียว
+        $type = [ "23" => "ค่าจองห้อง", "22" => "ค่าเงินประกันห้อง", "11" => "ค่าเช่ารายวัน", "12" => "ค่าประกันรายวัน", "21" => "ค่าเช่ารายเดือน", "24" => "ย้ายออก(ใบเสร็จย้ายออก)", "25" => "หนี้สูญ", "26" => "คืนเงินประกัน(ย้ายออก)", "27" => "ใบย้ายออก(สรุป)", "18" => "ชำระเงินล่วงหน้า", "28" => "ชำระเงินล่วงหน้า"];
+        $type_by_ref = [1 => "ค่าเช่า", 2 => "ค่าเงินประกันห้อง", 3 => "ค่าจองห้อง", 4 => "ย้ายออก(ใบเสร็จย้ายออก)", 5 => "หนี้สูญ", 6 => "คืนเงินประกัน(ย้ายออก)", 7 => "ใบย้ายออก(สรุป)", 8 => "ชำระเงินล่วงหน้า"];
 
         $data =
         [
             [
-                'ข้อมูลยานพาหนะ '.($isProject ? $this->exportScopeName() : $branch->name)
+                $isProject ? $this->exportScopeName() : $branch->name
             ],
             [
-                'รายงานใบแจ้งหนี้ วันที่ '.date('d/m/Y',strtotime($startDate)).' - '.date('d/m/Y',strtotime($endDate))
+                'รายงานใบแจ้งหนี้'.$periodText
             ],
             [
 
@@ -225,12 +220,12 @@ class AuditController extends Controller
             $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         date('d/m/Y', strtotime($row->created_at)),
                         $row->invoice_number,
-                        $type[$row->ref_type_id] ?? '-',
+                        $type[$row->booking_type.$row->ref_type_id] ?? ($type_by_ref[$row->ref_type_id] ?? '-'),
                         $row->room_name,
-                        $row->prefix.' '.$row->renter_name,
-                        number_format($row->total_amount),
+                        trim($row->prefix.' '.$row->renter_name),
+                        (float) $row->total_amount,
                         0,
-                        number_format($row->total_amount),
+                        (float) $row->total_amount,
                         $status
 
             ]);
@@ -238,7 +233,7 @@ class AuditController extends Controller
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
+        $sheet->fromArray($data, null, 'A1', true); // nullValue = null → 0 ยังแสดงเป็น 0
         foreach (range('A', $sheet->getHighestColumn()) as $col) {
             $sheet->getColumnDimension($col)->setAutoSize(true);
         }
@@ -250,41 +245,23 @@ class AuditController extends Controller
         
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/รายงานใบแจ้งหนี้-เดือน-".date('d-m-Y',strtotime($startDate)).'-'.date('d-m-Y',strtotime($endDate)).".xlsx");
-        return redirect("upload/export_excel/รายงานใบแจ้งหนี้-เดือน-".date('d-m-Y',strtotime($startDate)).'-'.date('d-m-Y',strtotime($endDate)).".xlsx");
+        $fileName = "upload/export_excel/รายงานใบแจ้งหนี้-เดือน-".$periodFile.".xlsx";
+        $writer->save($fileName);
+        return redirect($fileName);
     }
     public function receipt_export_excel(Request $request)
     {
-        $results = Receipt::orderBy('receipts.created_at','ASC')
+        // แถวชุดเดียวกับหน้าจอ (ตัวกรอง/join เดียวกัน) — รายงานเรียงตามวันที่ออกใบเสร็จ เก่า → ใหม่
+        $results = $this->receiptQuery($request, $this->exportBranchIds())
+                                ->orderBy('receipts.created_at','ASC')
                                 ->orderBy('receipts.id','ASC')
-                                ->join('renters', 'receipts.ref_renter_id', '=', 'renters.id')
-                                ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
-                                ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
-                                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                                ->distinct('receipts.id')
-                                ->select('receipts.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'buildings.ref_branch_id as export_branch_id')
-                                ->with(['payment_list', 'invoice.payment_electricity']);
-
-        if(@$request->search){
-            $results = $results->where(function ($query) use ($request) {
-                                    $query->whereRaw("CONCAT(renters.prefix ,' ' , renters.name, ' ', renters.surname) LIKE ?", ["%{$request->search}%"])
-                                        ->orWhere('rooms.name','LIKE','%'.$request->search.'%')
-                                        ->orWhere('receipts.receipt_number','LIKE','%'.$request->search.'%');
-                                });
-        }
-        if(@$request->ref_type_id && $request->ref_type_id != "all"){
-            $results = $results->where('receipts.ref_type_id', $request->ref_type_id);
-        }
-
-        $monthFrom = Carbon::parse($request->month_from)->startOfDay();
-        $monthTo   = Carbon::parse($request->month_to)->endOfDay();
-
-        $startDate = $monthFrom->toDateString();
-        $endDate   = $monthTo->toDateString();
-
-        $results = $results->whereBetween('receipts.created_at', [$monthFrom, $monthTo])
+                                ->with(['payment_list', 'invoice.payment_electricity'])
                                 ->get();
+        [$monthFrom, $monthTo] = $this->dateRange($request);
+        $periodText = ($monthFrom || $monthTo)
+            ? ' วันที่ '.($monthFrom ? $monthFrom->format('d/m/Y') : '...').' - '.($monthTo ? $monthTo->format('d/m/Y') : '...')
+            : ' ทั้งหมด';
+        $periodFile = ($monthFrom ? $monthFrom->format('d-m-Y') : 'เริ่มต้น').'-'.($monthTo ? $monthTo->format('d-m-Y') : 'ล่าสุด');
 
         $branch = Branch::find(session("branch_id"));
 
@@ -342,7 +319,7 @@ class AuditController extends Controller
             $cancelled = $item->ref_status_id == 0;
 
             $sheet->fromArray([
-                date('d/m/Y', strtotime($item->created_at)),
+                date('d/m/Y', strtotime($item->paid_at)), // วันที่ชำระจริง เหมือนหน้าจอ
                 $item->receipt_number,
                 $item->room_name,
                 trim($item->prefix.' '.$item->renter_name),
@@ -440,10 +417,10 @@ class AuditController extends Controller
 
         // หัวรายงาน (เขียนหลังแทรกคอลัมน์ เพื่อให้อยู่ A1:A2 เสมอ)
         $sheet->setCellValue('A1', $isProject ? $this->exportScopeName() : @$branch->name);
-        $sheet->setCellValue('A2', 'รายงานใบเสร็จรับเงิน วันที่ '.date('d/m/Y',strtotime($startDate)).' - '.date('d/m/Y',strtotime($endDate)));
+        $sheet->setCellValue('A2', 'รายงานใบเสร็จรับเงิน'.$periodText);
         $sheet->getStyle('A1:A2')->getFont()->setBold(true);
 
-        $fileName = "upload/export_excel/รายงานใบเสร็จรับเงิน-เดือน-".date('d-m-Y',strtotime($startDate)).'-'.date('d-m-Y',strtotime($endDate)).".xlsx";
+        $fileName = "upload/export_excel/รายงานใบเสร็จรับเงิน-เดือน-".$periodFile.".xlsx";
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
         $writer->save($fileName);

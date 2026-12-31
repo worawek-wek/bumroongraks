@@ -62,17 +62,7 @@
                         @php $fgKey = trim((string) $row->fg_floor_name); @endphp
                         @include('partials.floor-group-header', ['floor_name' => $row->fg_floor_name, 'mode' => 'table', 'colspan' => 8])
                     @endif
-                    @php
-                        // สัญญาของการเข้าพักครั้งนั้น (ไม่ใช้ room->contract เพราะจะได้สัญญาของผู้เช่าปัจจุบันในห้องนั้นแทน)
-                        $old_contract = $contracts[$row->occupancy_id] ?? null;
-                        $old_contract_end = null;
-                        if ($old_contract) {
-                            $old_contract_end = $old_contract->contract_end_date
-                                ?: ($old_contract->contract_date && $old_contract->period
-                                    ? date('Y-m-d', strtotime("+{$old_contract->period} months", strtotime($old_contract->contract_date)))
-                                    : null);
-                        }
-                    @endphp
+                    {{-- สัญญาของการเข้าพักครั้งนั้น (RenterController::attachContractInfo — ไม่ใช้ room->contract เพราะจะได้สัญญาของผู้เช่าปัจจุบันในห้องนั้นแทน) --}}
                     <tr class="odd">
                         <td class="text-center">
                             {{ $loop->iteration + (($list_data->currentPage() - 1) * $list_data->perPage()) }}
@@ -83,13 +73,13 @@
                         <td class="text-center">{{ @$row->room_name ?? '-' }}
                         </td>
                         <td class="text-center">
-                            {{ optional($old_contract)->contract_date ? date('d/m/Y', strtotime($old_contract->contract_date)) : '-' }}
+                            {{ $row->ct_date }}
                         </td>
                         <td class="text-center">
-                            {{ $old_contract_end ? date('d/m/Y', strtotime($old_contract_end)) : '-' }}
+                            {{ $row->ct_end }}
                         </td>
                         <td class="text-center">
-                            {{ optional($old_contract)->period ?? '-' }}
+                            {{ $row->ct_period }}
                         </td>
                         <td class="text-center text-danger">
                             {{-- วันที่ย้ายออก = วันที่ใบย้ายออก(สรุป) ของการเข้าพักครั้งนั้น (subquery ใน RenterController::old_datatable) --}}

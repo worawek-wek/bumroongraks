@@ -131,7 +131,7 @@
                 <td><span>{{ number_format(@$row->payment_electricity->price ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_car_parking_fee->price ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_motorcycle_parking_fee->price ?? 0) }}</span></td>
-                <td><span>{{ number_format(@$row->payment_other_total_amount ?? 0) }}</span></td>
+                <td><span>{{ number_format($row->rb_other_amount ?? 0) }}</span></td>
                 <td><span>{{ number_format(@$row->payment_discount_total_amount ?? 0) }}</span></td>
                 <td><span>{{ number_format($row->total_amount) }}</span></td>
                 <td><span class="badge bg-label-{{ optional($row->status)->color ?? 'secondary' }}"

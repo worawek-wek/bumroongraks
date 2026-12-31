@@ -228,7 +228,7 @@
                                                         type="button" aria-haspopup="dialog"
                                                         {{-- aria-expanded="false"
                                                         data-bs-toggle="modal" data-bs-target="#deposit" --}}
-                                                        onclick="window.open('{{$page_url}}/export/excel', '_blank')"
+                                                        onclick="exportRoomExcel()"
                                                         >
                                                 <span>
                                                 <i class="ti ti-upload"></i> ดาวน์โหลด Excel</span>
@@ -1527,6 +1527,17 @@
             roomStatusFilterChanged();
         });
 
+        // ดาวน์โหลด Excel ตามตัวกรองเดียวกับผังห้อง (ค้นหา / ตึก / ชั้น / สถานะห้อง)
+        function exportRoomExcel() {
+            var params = {};
+            $('.p_search').each(function() {
+                var name = $(this).attr('name');
+                if (!name || name === 'limit') return;
+                params[name] = $(this).val() == null ? '' : $(this).val();
+            });
+            params['statuses'] = roomStatusFilterValues();
+            window.open('{{$page_url}}/export/excel?' + $.param(params), '_blank');
+        }
         function loadData(pages){
 
             $('.p_search').each(function() {

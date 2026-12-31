@@ -2287,7 +2287,7 @@ class SettingController extends Controller
             $payment_date = Carbon::createFromFormat('d/m/Y', $request->payment_date)->format('Y-m-d');
             // เดือนที่เลือกบนหน้าวิเคราะห์ตอนทำรายการ (YYYY-MM) — รายการจะแสดงในเดือนนี้ ไม่ใช่เดือนของวันที่จ่าย
             try {
-                $bill_month = Carbon::createFromFormat('Y-m', (string) $request->month)->startOfMonth();
+                $bill_month = Carbon::createFromFormat('!Y-m', (string) $request->month)->startOfMonth();
             } catch (\Exception $e) {
                 $bill_month = Carbon::parse($payment_date)->startOfMonth();
             }

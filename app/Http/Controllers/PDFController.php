@@ -604,31 +604,8 @@ class PDFController extends Controller
         //     $results = $results->where('rent_bills.year', $year)
         //                     ->where('rent_bills.month', $month);
         // }
-        // eager load ทุก relation ที่ view ใช้ (เดิม N+1 ~14 query/แถว) — เหมือน ReportController::rent_bill_datatable
-        $results = Receipt::with([
-                                    'renter', 'user', 'status', 'room',
-                                    'payment_list', 'payment_rent_room_array', 'payment_water', 'payment_electricity',
-                                    'payment_car_parking_fee', 'payment_motorcycle_parking_fee',
-                                    'payment_other_array', 'payment_discount_array',
-                                ])
-                                ->orderBy('rooms.id','ASC')
-                                ->join('rent_bills', 'receipts.ref_rent_bill_id', '=', 'rent_bills.id')
-                                ->join('renters', 'receipts.ref_renter_id', '=', 'renters.id')
-                                ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
-                                ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
-                                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
-                                ->where('rent_bills.ref_type_id', 1)
-                                ->whereIn('rent_bills.ref_status_id', [2, 5, 7]) // 7 = แบ่งจ่ายแล้วบางส่วน (ใบเสร็จที่ชำระในเดือนนั้น)
-                                ->distinct('receipts.id')
-                                ->select('receipts.*','rent_bills.water_amount','rent_bills.electricity_amount', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone');
-
-        if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
-            [$year, $month] = explode('-', $request->month);
-            $results = $results->whereRaw("DATE_FORMAT(COALESCE(receipts.payment_date, receipts.created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
-        }
-        // dd($results);
-        $data['list_data'] = $results->get();
+        // ใช้ query เดียวกับหน้าจอ + Excel (ReportController::rentBillReceipts) — ไม่นับใบเสร็จที่ยกเลิก, "อื่น ๆ" ไม่นับซ้ำ, เรียงตามชั้น
+        $data['list_data'] = app(ReportController::class)->rentBillReceipts($request, [(int) session("branch_id")]);
         $data['month'] = $request->month;
 
         return view('pdf/report-rentBill', $data);

@@ -482,7 +482,9 @@
                                                 if (contractDate && periodMonths && !isNaN(periodMonths)) {
                                                     const dateParts = contractDate.split('/');
                                                     const contractDateObject = new Date(dateParts[2], dateParts[1] - 1, dateParts[0]);
+                                                    var __day = contractDateObject.getDate(); // บวกเดือนแบบไม่ล้น: 31/01 + 1 เดือน = 28/02 (ไม่ใช่ 03/03)
                                                     contractDateObject.setMonth(contractDateObject.getMonth() + periodMonths);
+                                                    if (contractDateObject.getDate() !== __day) contractDateObject.setDate(0);
                                                     const endDate = contractDateObject.toLocaleDateString('en-GB');
                                                     contractDateToField.val(endDate);
                                                     // sync ปฏิทินให้เปิดมาที่วันที่คำนวณ (val() อย่างเดียวปฏิทินยังจำวันนี้)

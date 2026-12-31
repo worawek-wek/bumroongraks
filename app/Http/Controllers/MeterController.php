@@ -519,20 +519,179 @@ class MeterController extends Controller
         }
     }
 
-    // Excel มิเตอร์: ห้องที่ผู้ใช้ติ๊ก "เลขเข้าพัก" ไว้บนหน้าจอ (เก็บใน localStorage ของเครื่อง → ส่งมาเป็น ?move_in_ele=ids&move_in_water=ids ของ meters.id)
+    // ===================== Excel มิเตอร์ (น้ำ / ไฟ / รวม) =====================
+    // ให้ตรงกับตารางบนหน้าจอ (datatable + water-table / electricity-table)
+    //   - ทุกห้องของสาขา แม้เดือนนั้นยังไม่มีแถวมิเตอร์ (left join meters พร้อมเงื่อนไขเดือน/ปี) ; เดือนอนาคตเฉพาะห้องที่มีแถวแล้ว
+    //   - กรองตึก/ชั้น + ชื่อห้อง/สถานะ (filter ฝั่งหน้าจอ ส่งมาเป็น room_name / room_status)
+    //   - เรียงแบบผังห้อง (sortByFloorGroup) ; ทั้งโครงการ เรียงตามสาขาก่อน
+    //   - หน่วยที่ใช้ รวมการเปลี่ยนมิเตอร์/มิเตอร์เต็ม (สูตรเดียวกับหน้าจอ) ; ไฟ 3 เฟส แสดงหน่วย x ตัวคูณ
+
+    // เดือนที่ export + เดือนก่อนหน้า (รูปแบบผิด/ไม่ส่งมา = เดือนปัจจุบัน)
+    private function exportMeterMonth(Request $request): array
+    {
+        $ym = ($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)) ? $request->month : date('Y-m');
+        $cur = Carbon::createFromFormat('!Y-m', $ym);
+        $prev = $cur->copy()->subMonthNoOverflow();
+        return [$cur->format('m'), $cur->format('Y'), $prev->format('m'), $prev->format('Y')];
+    }
+
+    private function exportMeterRows(Request $request, $month, $year, $month_previous, $year_previous)
+    {
+        $branchIds = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (?scope=project)
+        $query = Room::leftJoin('meters', function ($join) use ($month, $year) {
+                            $join->on('meters.ref_room_id', '=', 'rooms.id')
+                                 ->where('meters.month', (int) $month)
+                                 ->where('meters.year', (int) $year);
+                        })
+                        ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
+                        ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
+                        ->when(sprintf('%04d-%02d', $year, $month) > date('Y-m'), fn($q) => $q->whereNotNull('meters.id'))
+                        ->whereIn('buildings.ref_branch_id', $branchIds)
+                        ->with([
+                            'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
+                            'room_status',
+                            'room_for_rent.rent_bill_not_pay', // สถานะ "ห้องจอง(ค้างชำระ)" แบบหน้าจอ
+                        ])
+                        ->select('rooms.*',
+                                'rooms.name as room_name',
+                                'floors.name as floor_name',
+                                'floors.name as fg_floor_name',
+                                'buildings.id as fg_building_id',
+                                'buildings.ref_branch_id as export_branch_id',
+                                'meters.water_unit',
+                                'meters.meter_before_change',
+                                'meters.start_value_of_new_meter',
+                                'meters.electricity_unit',
+                                'meters.ele_meter_before_change',
+                                'meters.ele_start_value_of_new_meter',
+                                DB::raw("CASE meters.ele_ref_reason_id WHEN 1 THEN 'มิเตอร์เต็ม' WHEN 2 THEN 'เปลี่ยนมิเตอร์' ELSE '' END as ele_reason_name"),
+                                DB::raw("CASE meters.ref_reason_id WHEN 1 THEN 'มิเตอร์เต็ม' WHEN 2 THEN 'เปลี่ยนมิเตอร์' ELSE '' END as reason_name"),
+                                'meters.id as meters_id');
+
+        if ($request->filled('building') && $request->building != "all") {
+            $query->where('floors.ref_building_id', $request->building);
+        }
+        if ($request->filled('floor') && $request->floor != "all") {
+            $query->where('rooms.ref_floor_id', $request->floor);
+        }
+        // filter ชื่อห้อง / สถานะห้อง ที่กรองไว้บนหน้าจอ
+        if (trim((string) $request->room_name) !== '') {
+            $query->where('rooms.name', 'like', '%'.trim((string) $request->room_name).'%');
+        }
+        if ($request->filled('room_status') && $request->room_status != "all") {
+            $query->where('rooms.status', $request->room_status);
+        }
+
+        $rows = $query->get();
+        // เรียงแบบผังห้องในแต่ละสาขา (ทั้งโครงการ: เรียงตามลำดับสาขา)
+        $sorted = collect();
+        foreach ($branchIds as $bid) {
+            $sorted = $sorted->concat($this->sortByFloorGroup($rows->where('export_branch_id', $bid)->values(), 'name'));
+        }
+        $this->applyMoveInToPrevious($request, $sorted, $month, $year); // ติ๊ก "เลขเข้าพัก" บนหน้าจอ → Excel ใช้เลขเข้าพักเป็นเลขก่อนหน้า
+        return $sorted;
+    }
+
+    // หน่วยที่ใช้ — สูตรเดียวกับ water-table / electricity-table
+    //   ยังไม่กรอกเลขเดือนนี้ (= 0) และไม่ได้เปลี่ยนมิเตอร์ → 0 ; เปลี่ยนมิเตอร์ → เลขล่าสุด + เลขก่อนเปลี่ยน - เลขเริ่มตัวใหม่ - เลขก่อนหน้า
+    private function exportMeterUsage($row, string $type): int
+    {
+        if ($type === 'water') {
+            $prev = intval(optional($row->meterPrevious)->water_unit);
+            return (intval($row->water_unit) === 0 && $row->reason_name == '')
+                ? 0
+                : intval($row->water_unit + $row->meter_before_change - $row->start_value_of_new_meter) - $prev;
+        }
+        $prev = intval(optional($row->meterPrevious)->electricity_unit);
+        return (intval($row->electricity_unit) === 0 && $row->ele_reason_name == '')
+            ? 0
+            : intval($row->electricity_unit + $row->ele_meter_before_change - $row->ele_start_value_of_new_meter) - $prev;
+    }
+
+    // สถานะห้อง แบบเดียวกับคอลัมน์ "สถานะห้อง" บนหน้าจอ
+    private function exportMeterStatus($row): string
+    {
+        if ($row->status == 1 && count($row->room_for_rent->rent_bill_not_pay ?? []) > 0) {
+            return 'ห้องจอง(ค้างชำระ)';
+        }
+        return (string) optional($row->room_status)->name;
+    }
+
+    // หมายเหตุ: เปลี่ยนมิเตอร์ / ใช้เลขเข้าพัก
+    private function exportMeterRemark($row, string $type): string
+    {
+        $notes = [];
+        if ($type === 'water') {
+            if ($row->reason_name != '') {
+                $notes[] = $row->reason_name.'น้ำ (เลขก่อนเปลี่ยน '.intval($row->meter_before_change).' / เลขเริ่มตัวใหม่ '.intval($row->start_value_of_new_meter).')';
+            }
+            if (!empty($row->move_in_water_used)) $notes[] = 'ใช้เลขมิเตอร์น้ำเข้าพัก';
+        } else {
+            if ($row->ele_reason_name != '') {
+                $notes[] = $row->ele_reason_name.'ไฟ (เลขก่อนเปลี่ยน '.intval($row->ele_meter_before_change).' / เลขเริ่มตัวใหม่ '.intval($row->ele_start_value_of_new_meter).')';
+            }
+            if (!empty($row->move_in_ele_used)) $notes[] = 'ใช้เลขมิเตอร์ไฟเข้าพัก';
+        }
+        return implode(', ', $notes);
+    }
+
+    // ตัวคูณไฟ 3 เฟสของแต่ละสาขา (ไม่ใช้ 3 เฟส = 1)
+    private function exportEleMultipliers(): array
+    {
+        return Branch::whereIn('id', $this->exportBranchIds())->get()
+            ->mapWithKeys(fn ($b) => [(int) $b->id => (int) $b->ele_multiplier])->all();
+    }
+
+    private function exportMeterSave(array $data, string $file)
+    {
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->fromArray($data);
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
+            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
+        }
+        $sheet->getStyle(
+            'A1:' .
+            $sheet->getHighestColumn() .
+            $sheet->getHighestRow()
+        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+
+        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
+        $writer = new WriterXlsx($spreadsheet);
+        $writer->save("upload/export_excel/".$file.".xlsx");
+        return redirect("upload/export_excel/".$file.".xlsx");
+    }
+
+    // Excel มิเตอร์: ห้องที่ผู้ใช้ติ๊ก "เลขเข้าพัก" ไว้บนหน้าจอ (เก็บใน localStorage ของเครื่อง → ส่งมาเป็น ?move_in_ele=ids&move_in_water=ids)
+    //   id = meters.id หรือรหัสชั่วคราว n{ห้อง}-{ปี}-{เดือน} (ห้องที่เดือนนั้นยังไม่มีแถวมิเตอร์)
     //   แทนเลขมิเตอร์เดือนก่อนด้วยเลขมิเตอร์เข้าพักจากสัญญา — เงื่อนไขเดียวกับหน้าจอ (index):
     //   ห้องมีผู้พักอาศัย + สัญญาแรกเข้าของการเข้าพักปัจจุบันอยู่ในเดือนที่ export + รายเดือน ; ไม่ตรงเงื่อนไข = ไม่แทน
     private function applyMoveInToPrevious(Request $request, $results, $month, $year)
     {
-        $ids = function ($key) use ($request) {
-            return collect(explode(',', (string) $request->input($key)))->map(fn ($v) => (int) $v)->filter()->all();
+        $ids = function ($key) use ($request, $month, $year) {
+            $meterIds = [];
+            $roomIds = [];
+            foreach (explode(',', (string) $request->input($key)) as $v) {
+                $v = trim($v);
+                if (preg_match('/^n(\d+)-(\d{4})-(\d{1,2})$/', $v, $m)) {
+                    if ((int) $m[2] === (int) $year && (int) $m[3] === (int) $month) $roomIds[] = (int) $m[1];
+                } elseif (ctype_digit($v) && (int) $v > 0) {
+                    $meterIds[] = (int) $v;
+                }
+            }
+            return [$meterIds, $roomIds];
         };
         $ele = $ids('move_in_ele');
         $water = $ids('move_in_water');
-        if (!$ele && !$water) return;
+        if (!$ele[0] && !$ele[1] && !$water[0] && !$water[1]) return;
+
+        $picked = fn ($r, $sel) => $r->meters_id
+            ? in_array((int) $r->meters_id, $sel[0], true)
+            : in_array((int) $r->id, $sel[1], true);
 
         $targets = $results->filter(fn ($r) => (int) $r->status === 2 && $r->ref_occupancy_id
-            && (in_array((int) $r->meters_id, $ele, true) || in_array((int) $r->meters_id, $water, true)));
+            && ($picked($r, $ele) || $picked($r, $water)));
         if ($targets->isEmpty()) return;
 
         $contracts = Contract::whereIn('ref_occupancy_id', $targets->pluck('ref_occupancy_id')->unique())
@@ -547,11 +706,13 @@ class MeterController extends Controller
             $ct = $contracts->get($row->id);
             if (!$ct || (int) $ct->ref_occupancy_id !== (int) $row->ref_occupancy_id) continue;
             $prev = $row->meterPrevious ? clone $row->meterPrevious : new Meter();
-            if (in_array((int) $row->meters_id, $ele, true)) {
+            if ($picked($row, $ele)) {
                 $prev->electricity_unit = intval($ct->electricity_meter_start_living);
+                $row->move_in_ele_used = true;
             }
-            if (in_array((int) $row->meters_id, $water, true)) {
+            if ($picked($row, $water)) {
                 $prev->water_unit = intval($ct->water_meter_start_living);
+                $row->move_in_water_used = true;
             }
             $row->setRelation('meterPrevious', $prev);
         }
@@ -559,289 +720,120 @@ class MeterController extends Controller
 
     public function electricityExportExcel(Request $request)
     {
-        $month = date('m');
-        $year = date('Y');
-
-        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — รูปแบบผิด/ไม่ส่งมา ใช้เดือนปัจจุบันแทน
-        if($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)){
-            $month = explode('-', $request->month)[1];
-            $year = explode('-', $request->month)[0];
-        }
-
-        //////// หา เดือนก่อนหน้า
-        $year_month_previous = date('Y-m', strtotime($year.'-'.$month . ' -1 month'));
-        // dd($year_month_previous);
-        $month_previous = explode('-', $year_month_previous)[1];
-        $year_previous = explode('-', $year_month_previous)[0];
-        //////// หา เดือนก่อนหน้า จบ
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
+        [$month, $year, $month_previous, $year_previous] = $this->exportMeterMonth($request);
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
-        // ตัวอย่างข้อมูล
-        $results = Room::orderBy('rooms.name')
-                        ->leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
-                        ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
-                        ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
-                        ->Where('meters.month', $month)->Where('meters.year', $year)
-                        ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                        ->with([
-                            // 'meterCurrent' => fn($q) => $q->where('month', $month)->where('year', $year),
-                            'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
-                            ])
-                        // ->WhereHas('room_for_rent', function ($query) {
-                        //     $query->where('status', 0); // กรอง User ที่มี Position status = 'active'
-                        // })
-                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id', 'buildings.ref_branch_id as export_branch_id')
-                        ->when($isProject, fn($q) => $q->reorder('buildings.ref_branch_id')->orderBy('rooms.name')); // ทั้งโครงการ: เรียงตามสาขาก่อน
+        $results = $this->exportMeterRows($request, $month, $year, $month_previous, $year_previous);
+        $mults = $this->exportEleMultipliers();
+        $has3Phase = max($mults ?: [1]) > 1; // มีสาขาที่ใช้ไฟ 3 เฟส → เพิ่มคอลัมน์หน่วยที่ใช้ x ตัวคูณ (ตรงกับ "3 เฟส xxx" บนหน้าจอ)
 
-
-        if ($request->building != "all") {
-            // return 456;
-            $results->whereHas('floor', function ($query) use ($request) {
-                $query->where('ref_building_id', $request->building);
-            });
-        }
-        if ($request->floor != "all") {
-            // return 123;
-            $results->where('rooms.ref_floor_id', $request->floor);
-        }
-
-        $results = $results->get();
-        $this->applyMoveInToPrevious($request, $results, $month, $year); // ติ๊ก "เลขเข้าพัก" บนหน้าจอ → Excel ใช้เลขเข้าพักเป็นเลขก่อนหน้า
         $data =
         [
             [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์ไฟ'],
-            [
-                'เดือน '.date('m/Y', strtotime($year.'-'.$month))
-            ],
+            [ 'เดือน '.$month.'/'.$year ],
             array_merge($isProject ? ["สาขา"] : [], [
                 "ชั้น",
                 "ห้อง",
+                "สถานะห้อง",
                 "เลขมิเตอร์ไฟฟ้าก่อนหน้า",
                 "เลขมิเตอร์ไฟฟ้าล่าสุด",
-                "หน่วยที่ใช้"
-            ])
+                "หน่วยที่ใช้",
+            ], $has3Phase ? ["หน่วยที่ใช้ 3 เฟส (x".max($mults).")"] : [], ["หมายเหตุ"])
         ];
-        // return $data;
-        foreach($results as $key=>$row){
+        foreach($results as $row){
+            $usage = $this->exportMeterUsage($row, 'ele');
             $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->floor_name,
                         $row->room_name,
+                        $this->exportMeterStatus($row),
                         (string) intval(optional($row->meterPrevious)->electricity_unit),
                         (string) intval($row->electricity_unit),
-                        // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
-                        (string) (intval($row->electricity_unit) === 0 ? 0 : intval($row->electricity_unit) - intval(optional($row->meterPrevious)->electricity_unit ?? 0)),
+                        (string) $usage,
+            ], $has3Phase ? [(string) ($usage * ($mults[(int) $row->export_branch_id] ?? 1))] : [], [
+                        $this->exportMeterRemark($row, 'ele'),
             ]);
         }
 
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
-        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
-        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
-            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
-        }
-        $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
-            $sheet->getHighestRow()
-        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
-        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
-        $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลมิเตอร์ไฟ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลมิเตอร์ไฟ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
+        return $this->exportMeterSave($data, "ข้อมูลมิเตอร์ไฟ".$month.'-'.$year);
     }
     public function waterExportExcel(Request $request)
     {
-        $month = date('m');
-        $year = date('Y');
-
-        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — รูปแบบผิด/ไม่ส่งมา ใช้เดือนปัจจุบันแทน
-        if($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)){
-            $month = explode('-', $request->month)[1];
-            $year = explode('-', $request->month)[0];
-        }
-
-        //////// หา เดือนก่อนหน้า
-        $year_month_previous = date('Y-m', strtotime($year.'-'.$month . ' -1 month'));
-        // dd($year_month_previous);
-        $month_previous = explode('-', $year_month_previous)[1];
-        $year_previous = explode('-', $year_month_previous)[0];
-        //////// หา เดือนก่อนหน้า จบ
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
+        [$month, $year, $month_previous, $year_previous] = $this->exportMeterMonth($request);
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
-        // ตัวอย่างข้อมูล
-        $results = Room::orderBy('rooms.name')
-                        ->leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
-                        ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
-                        ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
-                        ->Where('meters.month', $month)->Where('meters.year', $year)
-                        ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                        ->with([
-                            // 'meterCurrent' => fn($q) => $q->where('month', $month)->where('year', $year),
-                            'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
-                            ])
-                        // ->WhereHas('room_for_rent', function ($query) {
-                        //     $query->where('status', 0); // กรอง User ที่มี Position status = 'active'
-                        // })
-                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id', 'buildings.ref_branch_id as export_branch_id')
-                        ->when($isProject, fn($q) => $q->reorder('buildings.ref_branch_id')->orderBy('rooms.name')); // ทั้งโครงการ: เรียงตามสาขาก่อน
+        $results = $this->exportMeterRows($request, $month, $year, $month_previous, $year_previous);
 
-
-        if ($request->building != "all") {
-            // return 456;
-            $results->whereHas('floor', function ($query) use ($request) {
-                $query->where('ref_building_id', $request->building);
-            });
-        }
-        if ($request->floor != "all") {
-            // return 123;
-            $results->where('rooms.ref_floor_id', $request->floor);
-        }
-
-        $results = $results->get();
-        $this->applyMoveInToPrevious($request, $results, $month, $year); // ติ๊ก "เลขเข้าพัก" บนหน้าจอ → Excel ใช้เลขเข้าพักเป็นเลขก่อนหน้า
         $data =
         [
             [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
             ['ข้อมูล มิเตอร์น้ำ'],
-            [
-                'เดือน '.date('m/Y', strtotime($year.'-'.$month))
-            ],
+            [ 'เดือน '.$month.'/'.$year ],
             array_merge($isProject ? ["สาขา"] : [], [
                 "ชั้น",
                 "ห้อง",
+                "สถานะห้อง",
                 "เลขมิเตอร์น้ำก่อนหน้า",
                 "เลขมิเตอร์น้ำล่าสุด",
                 "หน่วยที่ใช้",
+                "หมายเหตุ",
             ])
         ];
-        // return $data;
-        foreach($results as $key=>$row){
+        foreach($results as $row){
             $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->floor_name,
                         $row->room_name,
+                        $this->exportMeterStatus($row),
                         (string) intval(optional($row->meterPrevious)->water_unit),
                         (string) intval($row->water_unit),
-                        // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
-                        (string) (intval($row->water_unit) === 0 ? 0 : intval($row->water_unit) - intval(optional($row->meterPrevious)->water_unit ?? 0)),
+                        (string) $this->exportMeterUsage($row, 'water'),
+                        $this->exportMeterRemark($row, 'water'),
             ]);
         }
 
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
-        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
-        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
-            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
-        }
-        $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
-            $sheet->getHighestRow()
-        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
-        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
-        $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลมิเตอร์น้ำ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลมิเตอร์น้ำ".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
+        return $this->exportMeterSave($data, "ข้อมูลมิเตอร์น้ำ".$month.'-'.$year);
     }
     public function allExportExcel(Request $request)
     {
-        $month = date('m');
-        $year = date('Y');
-
-        // เลือกเดือนถัดไปได้ (ไม่ล็อกเดือนอนาคต) — รูปแบบผิด/ไม่ส่งมา ใช้เดือนปัจจุบันแทน
-        if($request->month && preg_match('/^\d{4}-\d{2}$/', $request->month)){
-            $month = explode('-', $request->month)[1];
-            $year = explode('-', $request->month)[0];
-        }
-
-        //////// หา เดือนก่อนหน้า
-        $year_month_previous = date('Y-m', strtotime($year.'-'.$month . ' -1 month'));
-        // dd($year_month_previous);
-        $month_previous = explode('-', $year_month_previous)[1];
-        $year_previous = explode('-', $year_month_previous)[0];
-        //////// หา เดือนก่อนหน้า จบ
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
+        [$month, $year, $month_previous, $year_previous] = $this->exportMeterMonth($request);
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
-        // ตัวอย่างข้อมูล
-        $results = Room::orderBy('rooms.name')
-                        ->leftJoin('meters', 'meters.ref_room_id', '=', 'rooms.id')
-                        ->leftJoin('floors', 'floors.id', '=', 'rooms.ref_floor_id')
-                        ->leftJoin('buildings', 'buildings.id', '=', 'floors.ref_building_id')
-                        ->Where('meters.month', $month)->Where('meters.year', $year)
-                        ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                        ->with([
-                            'meterPrevious' => fn($q) => $q->where('month', $month_previous)->where('year', $year_previous),
-                            ])
-                        ->select('rooms.*', 'floors.name as floor_name', 'rooms.name as room_name', 'meters.water_unit', 'meters.electricity_unit', 'meters.id as meters_id', 'buildings.ref_branch_id as export_branch_id')
-                        ->when($isProject, fn($q) => $q->reorder('buildings.ref_branch_id')->orderBy('rooms.name')) // ทั้งโครงการ: เรียงตามสาขาก่อน
-                        ->get();
-        $this->applyMoveInToPrevious($request, $results, $month, $year); // ติ๊ก "เลขเข้าพัก" บนหน้าจอ → Excel ใช้เลขเข้าพักเป็นเลขก่อนหน้า
+        $results = $this->exportMeterRows($request, $month, $year, $month_previous, $year_previous);
+        $mults = $this->exportEleMultipliers();
+        $has3Phase = max($mults ?: [1]) > 1;
+
         $data =
         [
             [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
-            ['ข้อมูล มิเตอร์น้ำ'],
-            [
-                'เดือน '.date('m/Y', strtotime($year.'-'.$month))
-            ],
+            ['ข้อมูล มิเตอร์น้ำ-ไฟฟ้า'],
+            [ 'เดือน '.$month.'/'.$year ],
             array_merge($isProject ? ["สาขา"] : [], [
                 "ชั้น",
                 "ห้อง",
+                "สถานะห้อง",
                 "เลขมิเตอร์น้ำก่อนหน้า",
                 "เลขมิเตอร์น้ำล่าสุด",
-                "หน่วยที่ใช้",
+                "หน่วยที่ใช้ (น้ำ)",
                 "เลขมิเตอร์ไฟฟ้าก่อนหน้า",
                 "เลขมิเตอร์ไฟฟ้าล่าสุด",
-                "หน่วยที่ใช้"
-            ])
+                "หน่วยที่ใช้ (ไฟ)",
+            ], $has3Phase ? ["หน่วยที่ใช้ไฟ 3 เฟส (x".max($mults).")"] : [], ["หมายเหตุ"])
         ];
-        // return $data;
-        foreach($results as $key=>$row){
-
-            // ยังไม่กรอกเลขมิเตอร์เดือนนี้ (= 0) → หน่วยที่ใช้ 0 (ให้ตรงกับที่แสดงบนหน้าจอ)
-            $water_unit_used = "0";
-            $ele_unit_used = "0";
-            if(intval($row->water_unit) !== 0 && intval($row->water_unit) - intval(@$row->meterPrevious->water_unit) != 0){
-                $water_unit_used = intval($row->water_unit) - intval(@$row->meterPrevious->water_unit);
-            }
-            if(intval($row->electricity_unit) !== 0 && intval($row->electricity_unit) - intval(@$row->meterPrevious->electricity_unit) != 0){
-                $ele_unit_used = intval($row->electricity_unit) - intval(@$row->meterPrevious->electricity_unit);
-            }
-
+        foreach($results as $row){
+            $ele_usage = $this->exportMeterUsage($row, 'ele');
+            $remark = array_filter([$this->exportMeterRemark($row, 'water'), $this->exportMeterRemark($row, 'ele')]);
             $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->floor_name,
                         $row->room_name,
-                        (string) (@$row->meterPrevious->water_unit),
-                        (string) ($row->water_unit),
-                        (string) $water_unit_used,
-                        (string) (@$row->meterPrevious->electricity_unit),
-                        (string) ($row->electricity_unit),
-                        (string) $ele_unit_used,
+                        $this->exportMeterStatus($row),
+                        (string) intval(optional($row->meterPrevious)->water_unit),
+                        (string) intval($row->water_unit),
+                        (string) $this->exportMeterUsage($row, 'water'),
+                        (string) intval(optional($row->meterPrevious)->electricity_unit),
+                        (string) intval($row->electricity_unit),
+                        (string) $ele_usage,
+            ], $has3Phase ? [(string) ($ele_usage * ($mults[(int) $row->export_branch_id] ?? 1))] : [], [
+                        implode(', ', $remark),
             ]);
         }
 
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
-        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
-        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
-            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
-        }
-        $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
-            $sheet->getHighestRow()
-        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
-        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
-        $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลมิเตอร์น้ำ-ไฟฟ้า".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลมิเตอร์น้ำ-ไฟฟ้า".date('m-Y', strtotime($year.'-'.$month)).".xlsx");
+        return $this->exportMeterSave($data, "ข้อมูลมิเตอร์น้ำ-ไฟฟ้า".$month.'-'.$year);
     }
 }

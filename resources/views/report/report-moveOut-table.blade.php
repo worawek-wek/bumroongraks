@@ -370,7 +370,8 @@
                   </div>
                 </div>
                                     @php
-                                        $calculate = ($row->deposit_move_out->total_amount ?? 0) - ($row->receipt_move_out->total_amount ?? 0) - ($row->receipt_rent_bill_move_out->total_amount ?? 0);
+                                        // ยอดจาก ReportController::moveOutSettlement (สูตรเดียวกับ Excel/ใบย้ายออก PDF: เงินประกัน - ใบเสร็จที่หักจากเงินประกัน)
+                                        $calculate = $row->settle_net ?? 0;
                                     @endphp
                                   <div class="col-sm-11 mt-3">
                                       <h4 class="my-4" align="center">

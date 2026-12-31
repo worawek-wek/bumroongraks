@@ -13,7 +13,7 @@
                 <div class="col-md-6 col-lg5" style="line-height: 5px;">
                     <div class="card bg-lightGray card-check shadow-sm h-100">
                         <div class="card-body text-center">
-                            <h5 class="card-title" style="color: black"><b>{{ @$row->room_for_rent->room->name ?? '-' }}</b></h5>
+                            <h5 class="card-title" style="color: black"><b>{{ $row->room_name ?? '-' }}</b></h5>
                                 <p> {{ $row->prefix.' '.$row->name.' '.$row->surname }}</p>
                             <div class="h5 text-center" style="margin-top: 0;margin-bottom: 0;">
                                 {{ $row->phone }}
@@ -48,7 +48,7 @@
                         วันสิ้นสุดสัญญาเช่า
                     </th>
                     <th class="text-center">
-                        อายุสัญญา(เดือน)
+                        อายุสัญญา
                     </th>
                     <th class="text-center">
                         จัดการ
@@ -66,63 +66,10 @@
                         <td class="text-center">{{ $loop->iteration + (($list_data->currentPage() - 1) * $list_data->perPage()) }}</td>
                         <td class="text-left">{{ $row->prefix.' '.$row->name.' '.$row->surname }}</td>
                         <td class="text-center">{{ @$row->room_name ?? '-' }}</td>
-                        <td class="text-center">
-                            @if(@$row->room_for_rent->room->contract->contract_date)
-                            {{ date('d/m/Y', strtotime(@$row->room_for_rent->room->contract->contract_date)) }}
-                            @else
-                            -
-                            @endif
-                        </td>
-                        <td class="text-center">
-                            @if(@$row->room_for_rent->occupancy->booking_type == 1)
-                                @if(@$row->room_for_rent->room->contract->contract_date)
-                                    @php
-                                        $contractDate = @$row->room_for_rent->room->contract->contract_date;
-                                        $period = @$row->room_for_rent->room->contract->period;
-                                        $endDate = null;
-
-                                        if ($contractDate && $period) {
-                                            $period = $period-1;
-                                            if($period > 0){
-                                                $endDate = date('d/m/Y', strtotime("+{$period} days", strtotime($contractDate)));
-                                            }else{
-                                                $endDate = date('d/m/Y', strtotime($contractDate));
-                                            }
-                                        }
-                                    @endphp
-
-                                    {{ $endDate ?? '-' }}
-                                @else
-                                -
-                                @endif
-                            @else
-                                @if(@$row->room_for_rent->room->contract->contract_date)
-                                    @php
-                                        $contractDate = @$row->room_for_rent->room->contract->contract_date;
-                                        $period = @$row->room_for_rent->room->contract->period;
-                                        $endDate = null;
-
-                                        if ($contractDate && $period) {
-                                            $endDate = date('d/m/Y', strtotime("+{$period} months", strtotime($contractDate)));
-                                        }
-                                    @endphp
-
-                                    {{ $endDate ?? '-' }}
-                                @else
-                                -
-                                @endif
-                            @endif
-                        </td>
-                        <td class="text-center">
-                            <b>
-                                @if(@$row->room_for_rent->occupancy->booking_type == 1)
-                                    {{ @$row->room_for_rent->room->contract->period }} &nbsp;วัน
-                                @else
-                                    {{ @$row->room_for_rent->room->contract->period }} &nbsp;เดือน
-                                @endif
-                            </b>
-                            {{-- {{ $row->room_for_rent->room->name }} --}}
-                        </td>
+                        {{-- สัญญาของการเข้าพักของแถวนี้ (RenterController::attachContractInfo) — เดิมใช้ room_for_rent (hasOne) ผู้เช่าหลายห้องจะได้สัญญาของห้องอื่น --}}
+                        <td class="text-center">{{ $row->ct_date }}</td>
+                        <td class="text-center">{{ $row->ct_end }}</td>
+                        <td class="text-center"><b>{{ $row->ct_period }}</b></td>
                         <td class="text-center">
                             <div class="d-inline-block text-nowrap">
                                 <a href="javascript:void(0)" onclick="showRenterDetail({{ (int) $row->room_for_rent_id }})"

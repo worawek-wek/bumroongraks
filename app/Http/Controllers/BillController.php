@@ -1495,12 +1495,25 @@ $invoiceCode = 'INV'. $year
         return $receiptCode;
         
     }
-    public function export_excel()
+    // เดือนที่เลือกในหน้าบิล (input month = "Y-m") → Carbon วันที่ 1 ของเดือน ; ไม่ส่งมา/รูปแบบผิด = เดือนเริ่มต้นของหน้าบิล
+    // ใช้ '!' กัน createFromFormat เติมวันที่ปัจจุบัน (วันที่ 31 → ล้นไปเดือนถัดไป)
+    private function exportBillMonth(Request $request)
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        // ตัวอย่างข้อมูล
-        $results = RentBill::orderBy('rent_bills.id','DESC')
+        $month = (string) $request->input('month', '');
+        if (preg_match('/^\d{4}-\d{2}$/', $month)) {
+            return Carbon::createFromFormat('!Y-m', $month);
+        }
+        $default = self::defaultBillMonth(session('branch_id'));
+        return $default instanceof Carbon ? $default->copy()->startOfMonth() : Carbon::createFromFormat('!Y-m', (string) $default);
+    }
+
+    // query บิลค่าเช่าของ export Excel — เงื่อนไขเดียวกับรายการหน้าบิล (datatable) ทุกตัวกรอง
+    // ต่างกันแค่ขอบเขตสาขา (สาขานี้ / ทั้งโครงการ ?scope=project) ; ไม่เรียก refreshIncompleteBillUtilities (export อ่านอย่างเดียว)
+    private function exportBillRows(Request $request, Carbon $month)
+    {
+        $results = RentBill::orderBy('fg_building_id')
+                                ->orderBy('fg_floor_id')
+                                ->orderBy('rooms.name')
                                 ->join('room_for_rents', 'rent_bills.ref_room_for_rent_id', '=', 'room_for_rents.id')
                                 ->join('renters', 'room_for_rents.ref_renter_id', '=', 'renters.id')
                                 ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
@@ -1508,10 +1521,61 @@ $invoiceCode = 'INV'. $year
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
                                 ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
                                 ->where('rent_bills.ref_type_id', 1)
-                                // ->where('rent_bills.ref_status_id', '!=', 3)
+                                ->where('booking_type', 2)
+                                // ไม่เอาบิลไม่สมบูรณ์ (3) ของผู้เช่าที่ย้ายออก/ยกเลิกไปแล้ว (เหมือน datatable)
+                                ->where(function ($q) {
+                                    $q->where('rent_bills.ref_status_id', '!=', 3)
+                                      ->orWhere(function ($q2) {
+                                          $q2->where('rooms.status', '!=', 0)
+                                             ->whereNotExists(function ($s) {
+                                                 $s->select(DB::raw(1))->from('occupancys')
+                                                   ->whereColumn('occupancys.id', 'rent_bills.ref_occupancy_id')
+                                                   ->whereIn('occupancys.status', [3, 4]);
+                                             });
+                                      });
+                                })
+                                ->where('rent_bills.year', $month->year)
+                                ->where('rent_bills.month', $month->month)
                                 ->distinct('rent_bills.id')
-                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'rooms.furniture_rental', 'rooms.air_rental', 'renters.phone', 'buildings.ref_branch_id as export_branch_id')
-                                ->get();
+                                ->select('rent_bills.*', 'rent_bills.id as rent_bill_id', 'renters.prefix', DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'),
+                                    'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone', 'buildings.ref_branch_id as export_branch_id',
+                                    'buildings.id as fg_building_id', 'buildings.name as fg_building_name', 'floors.id as fg_floor_id', 'floors.name as fg_floor_name');
+
+        if(@$request->search){
+            $results->where(function ($query) use ($request) {
+                $query->whereRaw("CONCAT(renters.prefix ,' ' , renters.name, ' ', renters.surname) LIKE ?", ["%{$request->search}%"])
+                    ->orWhere('rooms.name','LIKE','%'.$request->search.'%');
+            });
+        }
+        if(@$request->ref_status_id && $request->ref_status_id != "all"){
+            $results->where('rent_bills.ref_status_id','LIKE','%'.$request->ref_status_id.'%');
+        }
+        if(@$request->room_name){
+            $results->where('rooms.name','LIKE','%'.$request->room_name.'%');
+        }
+        if(@$request->invoice_number){
+            $results->where('rent_bills.invoice_number','LIKE','%'.$request->invoice_number.'%');
+        }
+        if(@$request->room_rent){
+            $results->where('rent_bills.total', $request->room_rent);
+        }
+        if(@$request->building && $request->building != "all"){
+            $results->where('room_for_rents.ref_building_id', $request->building);
+        }
+        if(@$request->floor && $request->floor != "all"){
+            $results->where('room_for_rents.ref_floor_id', $request->floor);
+        }
+
+        // จัดกลุ่มชั้นแบบผังห้อง ลำดับเดียวกับหน้าจอ
+        return $this->sortByFloorGroup($results->get(), 'room_name');
+    }
+
+    public function export_excel(Request $request)
+    {
+        $month = $this->exportBillMonth($request);
+        // ยอดเงินใช้ยอดที่บันทึกในรายการบิล (payment_lists) — หน้ารายการบิลรีเฟรชยอดบิลไม่สมบูรณ์ทุกครั้งที่โหลด (ทุก 1 นาที)
+        // ปุ่มนี้อยู่บนหน้านั้น ยอดใน Excel จึงตรงกับที่แสดงบนจอ โดย export ไม่ต้องเขียนข้อมูล
+        $results = $this->exportBillRows($request, $month);
         $branch = Branch::find(session("branch_id"));
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา + รวมคอลัมน์บริการทุกสาขา (จับคู่ตามชื่อบริการ)
 
@@ -1548,41 +1612,52 @@ $invoiceCode = 'INV'. $year
                         $isProject ? $this->exportScopeName() : $branch->name
                     ],
                     [
-                        "บิลค่าเช่าห้องเดือน".date('m-Y')
+                        "บิลค่าเช่าห้องเดือน ".$month->format('m-Y')
                     ],
                     array_merge($isProject ? ["สาขา"] : [], $data_1, $service, $data_2)
 
                 ];
         // eager load กัน N+1 (room_monthly_rent → room.room_has_rent_item, total_amount → payment_list, ที่อยู่ → room_for_rent.renter)
-        $results->load(['room.room_has_rent_item', 'payment_list', 'room_for_rent.renter']);
+        $results->load(['payment_list', 'payment_rent_room_array', 'room_for_rent.renter']);
         // ค่าปรับของทุกบิลดึงครั้งเดียว (เดิม query ทีละแถว)
         $fine_by_bill = $results->isEmpty() ? collect() : PaymentList::whereIn('ref_payment_id', $results->pluck('id')->unique()->values())
                             ->where('document_type', 1)->where('fine', 1)->orderBy('id')->get()->groupBy('ref_payment_id');
-        // return $data;
+        // เลขมิเตอร์ [ก่อน, หลัง] จากรายการค่าน้ำ/ไฟในบิล "(หลัง - ก่อน = หน่วย ยูนิต)" — บิลไม่สมบูรณ์อัปเดตรายการนี้ ไม่ได้อัปเดตคอลัมน์ใน rent_bills
+        // ไม่มีรายการ/อ่านไม่ได้ → ใช้คอลัมน์ previous_*_unit / *_unit ของบิล
+        $meterUnits = function ($pl, $prev, $cur) {
+            if ($pl && preg_match('/\(\s*(-?[\d.]+)\s*-\s*(-?[\d.]+)\s*=/', (string) $pl->title, $mm)) {
+                return [(float) $mm[2], (float) $mm[1]];
+            }
+            return [(float) $prev, (float) ($pl && $pl->unit !== null ? $pl->unit : $cur)];
+        };
         foreach($results as $row){
             $fine = optional($fine_by_bill->get($row->id))->first();
             // foreach($service_id as $ser_id){
             //     RoomHasService::where('ref_room_id', $row->room_id)->where('ref_service_id', $ser_id)->first();
             // }
+            // ยอดเงินจากรายการในบิล (ชุดเดียวกับยอดรวมบนจอ) ไม่ใช่คอลัมน์สรุปเก่าใน rent_bills ที่บิลไม่สมบูรณ์ไม่ได้อัปเดต
+            $lists = $row->payment_list->where('discount', 0);
+            $water_pl = $lists->first(fn ($pl) => str_contains((string) $pl->title, 'Water rate'));
+            $ele_pl = $lists->first(fn ($pl) => str_contains((string) $pl->title, 'Electrical rate'));
             $data_list = [
                         $row->room_name,
-                        $row->room_monthly_rent, // ค่าเช่าห้อง + รายการค่าเช่าของสาขา
-                        (string) $row->water_amount,
-                        $row->electricity_amount,
+                        (float) $row->payment_rent_room_array->sum('price'), // ค่าเช่าห้อง + รายการค่าเช่าของสาขา (ตามบิล)
+                        $water_pl ? (float) $water_pl->price : (float) $row->water_amount,
+                        $ele_pl ? (float) $ele_pl->price : (float) $row->electricity_amount,
             ];
             $data_list_2 = [
-                        $fine->price ?? "0",
-                        number_format($row->total_amount),
-                        "0",
-                        "0",
-                        $row->water_unit == 0 ? "0":$row->water_unit,
-                        "0",
-                        $row->electricity_unit ?? "0",
-                        $row->renter_name,
-                        @$row->room_for_rent->renter->fullThaiAddress(),
-                        $row->id_card_number,
+                        (float) ($fine->price ?? 0),
+                        (float) $row->total_amount,
+                        (string) ($row->remark ?? ''),
+                        $meterUnits($water_pl, $row->previous_water_unit, $row->water_unit)[0],
+                        $meterUnits($water_pl, $row->previous_water_unit, $row->water_unit)[1],
+                        $meterUnits($ele_pl, $row->previous_electricity_unit, $row->electricity_unit)[0],
+                        $meterUnits($ele_pl, $row->previous_electricity_unit, $row->electricity_unit)[1],
+                        trim($row->prefix.' '.$row->renter_name),
+                        (string) @$row->room_for_rent->renter->fullThaiAddress(),
+                        (string) $row->id_card_number,
                         "",
-                        $row->phone
+                        (string) $row->phone
             ];
             
             if ($isProject) {
@@ -1614,40 +1689,30 @@ $invoiceCode = 'INV'. $year
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
+        // nullValue = null (ไม่ใช่ค่าเริ่มต้น) → ตัวเลข 0 ยังเขียนเป็น 0 ไม่กลายเป็นช่องว่าง
+        $sheet->fromArray($data, null, 'A1', true);
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
         }
         $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
+            'A1:' .
+            $sheet->getHighestColumn() .
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
+
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/all-".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/all-".date('m-Y', strtotime('-1 month')).".xlsx");
+        // ชื่อไฟล์ตามเดือนที่เลือก (ไม่ชนกับไฟล์ export ผังห้อง)
+        $file = "upload/export_excel/บิลค่าเช่า-".$month->format('Y-m').($isProject ? "-ทั้งโครงการ" : "").".xlsx";
+        $writer->save($file);
+        return redirect($file);
     }
-    public function export_excel_summary()
+    public function export_excel_summary(Request $request)
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        // ตัวอย่างข้อมูล
-        
-        $results = RentBill::orderBy('rooms.name','asc')
-                                ->join('room_for_rents', 'rent_bills.ref_room_for_rent_id', '=', 'room_for_rents.id')
-                                ->join('renters', 'room_for_rents.ref_renter_id', '=', 'renters.id')
-                                ->join('rooms', 'room_for_rents.ref_room_id', '=', 'rooms.id')
-                                ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
-                                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                                ->where('rent_bills.ref_type_id', 1)
-                                ->where('rent_bills.ref_status_id', '!=', 3)
-                                ->distinct('rent_bills.id')
-                                ->select('rent_bills.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.rent', 'buildings.ref_branch_id as export_branch_id')
-                                ->get()
+        // แถวชุดเดียวกับรายการหน้าบิล (ตัวกรองเดียวกันทั้งหมด รวมบิลไม่สมบูรณ์/หนี้สูญที่แสดงบนจอ) — ไม่เขียนข้อมูล
+        $month = $this->exportBillMonth($request);
+        $results = $this->exportBillRows($request, $month)
                                 ->load(['receipt', 'status', 'payment_list']); // eager load กัน N+1 (เดิมยิง query ทีละแถว)
 
         $branch = Branch::find(session("branch_id"));
@@ -1658,7 +1723,7 @@ $invoiceCode = 'INV'. $year
                 $isProject ? $this->exportScopeName() : $branch->name
             ],
             [
-                "ใบสรุปบิล"
+                "ใบสรุปบิลเดือน ".$month->format('m-Y')
             ],
             array_merge($isProject ? ["สาขา"] : [], [
                 "ห้อง",
@@ -1670,23 +1735,20 @@ $invoiceCode = 'INV'. $year
         // return $data;
         foreach($results as $row){
             
-            if (count(@$row->receipt) > 0 & $row->ref_status_id == 7){
-                $status = "ค้างชำระ";
-            }else{
-                $status = $row->status->name;
-            }
+            // สถานะเหมือนหน้าจอ: บิลสถานะ 7 แสดง badge "ค้างชำระ" นอกนั้นใช้ชื่อสถานะ
+            $status = (int) $row->ref_status_id == 7 ? "ค้างชำระ" : (string) optional($row->status)->name;
 
             $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->room_name,
-                        $row->prefix.' '.$row->renter_name,
-                        number_format($row->total_amount),
+                        trim($row->prefix.' '.$row->renter_name),
+                        (float) $row->total_amount,
                         $status
             ]);
         }
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
+        $sheet->fromArray($data, null, 'A1', true); // 0 ยังแสดงเป็น 0
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
@@ -1699,7 +1761,9 @@ $invoiceCode = 'INV'. $year
         
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ใบสรุปบิล-".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ใบสรุปบิล-".date('m-Y', strtotime('-1 month')).".xlsx");
+        // ชื่อไฟล์ตามเดือนที่เลือก
+        $file = "upload/export_excel/ใบสรุปบิล-".$month->format('Y-m').($isProject ? "-ทั้งโครงการ" : "").".xlsx";
+        $writer->save($file);
+        return redirect($file);
     }
 }

@@ -230,7 +230,10 @@ class ReportController extends Controller
 
         return view('report/report-rentBill', $data);
     }
-    public function rent_bill_datatable(Request $request)
+    // ใบเสร็จค่าเช่าของรายงานบิลค่าเช่า — ใช้ร่วมกันทั้งหน้าจอ + Excel ให้ตรงกับการ์ดสรุป (rent_bill_summary)
+    //   ไม่นับใบเสร็จที่ยกเลิก (receipts.ref_status_id = 0) ทั้งรายการและยอดรวม — ดูใบที่ยกเลิกได้ที่รายงานการยกเลิกบิล
+    //   เดือน = เดือนของวันที่ชำระเงิน ; เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง)
+    public function rentBillReceipts(Request $request, array $branchIds) // public: PDFController::report_rent_bill ใช้ร่วม
     {
         // eager load ทุก relation ที่ view ใช้ — เดิมยิง query แยกทีละแถว ~14 query/แถว (N+1) หน้าโหลด ~3 วิ
         $results = Receipt::with([
@@ -245,17 +248,30 @@ class ReportController extends Controller
                                 ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
                                 ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
                                 ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->where('buildings.ref_branch_id', session("branch_id"))
+                                ->whereIn('buildings.ref_branch_id', $branchIds)
                                 ->where('rent_bills.ref_type_id', 1)
                                 ->whereIn('rent_bills.ref_status_id', [2, 5, 7]) // 7 = แบ่งจ่ายแล้วบางส่วน (ใบเสร็จที่ชำระในเดือนนั้น)
+                                ->where('receipts.ref_status_id', '!=', 0) // ไม่นับใบเสร็จที่ยกเลิก (เหมือนการ์ดสรุป)
                                 ->distinct('receipts.id')
-                                ->select('receipts.*','rent_bills.water_amount','rent_bills.electricity_amount', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone',
-                                    'buildings.id as fg_building_id', 'floors.name as fg_floor_name');
-        
+                                ->select('receipts.*', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone',
+                                    'buildings.id as fg_building_id', 'floors.name as fg_floor_name', 'buildings.ref_branch_id as export_branch_id');
+
         self::wherePaidMonth($results, $request->month); // เดือน = เดือนของวันที่ชำระเงิน
 
-        // แสดงทั้งหมด ไม่แบ่งหน้า — เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง)
-        $data['list_data'] = $this->sortByFloorGroup($results->get(), 'room_name');
+        $results = $results->get();
+        foreach ($results as $row) {
+            // "อื่น ๆ" = payment_other_array ที่ไม่ใช่แถวที่แสดงในคอลัมน์อื่นแล้ว
+            //   (เช่น "ชำระส่วนที่เหลือ ค่าห้อง …" ถูกนับทั้งค่าห้องเช่าและอื่น ๆ / ค่าที่จอดรถมอเตอร์ไซค์ถูกนับซ้ำ)
+            $shown = $row->payment_rent_room_array->pluck('id')
+                        ->merge(collect([$row->payment_water, $row->payment_electricity, $row->payment_car_parking_fee, $row->payment_motorcycle_parking_fee])->filter()->pluck('id'));
+            $row->rb_other_amount = (float) $row->payment_other_array->whereNotIn('id', $shown->all())->sum('price');
+        }
+        return $this->sortByFloorGroup($results, 'room_name');
+    }
+    public function rent_bill_datatable(Request $request)
+    {
+        // แสดงทั้งหมด ไม่แบ่งหน้า
+        $data['list_data'] = $this->rentBillReceipts($request, [(int) session("branch_id")]);
         $data['query'] = request()->query();
 
         return view('report/report-rentBill-table', $data);
@@ -693,17 +709,19 @@ class ReportController extends Controller
         // รายงานไม่แบ่งหน้า แสดงทุกแถว + กรอง "เลือกดู" คืนเงินประกัน / เก็บเงินเพิ่ม
         // ใช้สูตรเดียวกับยอดที่แสดงท้ายการ์ดแต่ละห้องใน report-moveOut-table ($calculate)
         // eager load กัน N+1 (เดิมยิง query ทีละแถว): payment_list (total_amount / รายการ) + user ของใบเสร็จย่อย + invoice (ปุ่มพิมพ์)
+        //   ใบเสร็จย่อยที่แสดงในการ์ด ไม่เอาใบที่ยกเลิก (ref_status_id = 0)
+        $notCancelled = fn ($q) => $q->where('ref_status_id', '!=', 0);
         $results = $results->with([
                                 'room.floor', 'invoice',
-                                'deposit_move_out.payment_list',
-                                'receipt_move_out.payment_list', 'receipt_move_out.user',
-                                'receipt_rent_bill_move_out.payment_list', 'receipt_rent_bill_move_out.user',
+                                'deposit_move_out' => $notCancelled, 'deposit_move_out.payment_list',
+                                'receipt_move_out' => $notCancelled, 'receipt_move_out.payment_list', 'receipt_move_out.user',
+                                'receipt_rent_bill_move_out' => $notCancelled, 'receipt_rent_bill_move_out.payment_list', 'receipt_rent_bill_move_out.user',
                             ])->get();
-        $results = $results->filter(function ($row) use ($request) {
-            $calculate = (optional($row->deposit_move_out)->total_amount ?? 0)
-                       - (optional($row->receipt_move_out)->total_amount ?? 0)
-                       - (optional($row->receipt_rent_bill_move_out)->total_amount ?? 0);
-            return $this->move_out_match_settle($request, $calculate >= 0 ? 'refund' : 'collect');
+        // ยอดคืน/เก็บเพิ่ม ใช้สูตรเดียวกับ Excel / ใบย้ายออก PDF (moveOutSettlement) — หักเฉพาะใบเสร็จช่องทาง 7 ไม่นับใบที่ยกเลิก
+        $settles = $this->moveOutSettlement($results);
+        $results = $results->filter(function ($row) use ($request, $settles) {
+            $row->settle_net = $settles[$row->id]['net'];
+            return $this->move_out_match_settle($request, $row->settle_net >= 0 ? 'refund' : 'collect');
         })->values();
         // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง)
         $results = $this->floorGroupByRoom($results, fn ($row) => $row->room);
@@ -730,6 +748,59 @@ class ReportController extends Controller
     private function move_out_match_settle(Request $request, string $type): bool
     {
         return !in_array($request->settle, ['refund', 'collect'], true) || $request->settle === $type;
+    }
+
+    // ยอดสรุปการย้ายออกต่อใบย้ายออก (type 7) — ใช้ร่วมกันทั้งหน้าจอ + Excel (สูตรเดียวกับใบย้ายออก PDFController::invoice)
+    //   ยอดชำระ         = ใบเสร็จที่ชำระปกติ (ไม่ได้หักจากเงินประกัน)
+    //   ยอดหักเงินประกัน = ใบเสร็จที่ชำระโดยหักจากเงินประกัน (payment_channel = 7)
+    //   net             = เงินประกันรวม (บิลเงินประกันทุกใบ) - ยอดหักเงินประกัน ; >= 0 คืนผู้เช่า, < 0 เก็บเพิ่ม
+    //   ไม่นับใบเสร็จที่ยกเลิก (ref_status_id = 0) ; ดึงข้อมูลครั้งเดียวทุกสัญญา กัน N+1
+    //   คืนค่า [receipt id => [contract, room_for_rent, rent_receipts, move_out_receipts, paid_rent, paid_move_out, deducted, deposit, net]]
+    private function moveOutSettlement($results): array
+    {
+        $contract_ids = $results->pluck('ref_contract_id')->filter(fn ($v) => !is_null($v))->unique()->values();
+        $occupancy_ids = $results->pluck('ref_occupancy_id')->filter(fn ($v) => !is_null($v))->unique()->values();
+
+        $pre_contracts = Contract::whereIn('id', $contract_ids)->get()->keyBy('id');
+        $pre_room_for_rents = \App\Models\RoomForRents::whereIn('ref_occupancy_id', $occupancy_ids)->orderBy('id', 'ASC')->get()
+                                ->groupBy('ref_occupancy_id')->map(fn ($g) => $g->first());
+        $pre_rent_receipts = Receipt::with(['invoice', 'user', 'payment_list'])->whereIn('ref_contract_id', $contract_ids)
+                                ->where('ref_type_id', 1)->where('paid_on_checkout', 1)
+                                ->where('ref_status_id', '!=', 0)->orderBy('id', 'ASC')->get()->groupBy('ref_contract_id');
+        $pre_move_out_receipts = Receipt::with(['user', 'payment_list'])->whereIn('ref_contract_id', $contract_ids)
+                                ->where('ref_type_id', 4)
+                                ->where('ref_status_id', '!=', 0)->orderBy('id', 'ASC')->get()->groupBy('ref_contract_id');
+        // บิลเงินประกัน (type 6) เหมือน RentBill::depositBills() แต่ดึงทีเดียวทุกสัญญา
+        $pre_deposit_bills = RentBill::with('payment_list')->where('ref_type_id', 6)->whereIn('ref_contract_id', $contract_ids)
+                                ->orderBy('id', 'ASC')->get()->groupBy('ref_contract_id');
+
+        $out = [];
+        foreach ($results as $row) {
+            $cid = $row->ref_contract_id;
+            $rent_receipts = is_null($cid) ? collect() : $pre_rent_receipts->get($cid, collect());
+            $move_out_receipts = is_null($cid) ? collect() : $pre_move_out_receipts->get($cid, collect());
+
+            // เงินประกันรวมทุกใบ — รวมแบบเดียวกับ RentBill::mergedDepositBill() (รายการทุกใบรวมไว้ที่ใบแรก)
+            $deposit_lists = (is_null($cid) ? collect() : $pre_deposit_bills->get($cid, collect()))
+                                ->flatMap(fn ($bill) => $bill->payment_list)->values();
+            $deposit = $deposit_lists->where('discount', 0)->sum('price') - $deposit_lists->where('discount', 1)->sum('price');
+
+            $deducted = $rent_receipts->where('payment_channel', 7)->sum('total_amount')
+                      + $move_out_receipts->where('payment_channel', 7)->sum('total_amount');
+
+            $out[$row->id] = [
+                'contract'          => is_null($cid) ? null : $pre_contracts->get($cid),
+                'room_for_rent'     => is_null($row->ref_occupancy_id) ? null : $pre_room_for_rents->get($row->ref_occupancy_id),
+                'rent_receipts'     => $rent_receipts,
+                'move_out_receipts' => $move_out_receipts,
+                'paid_rent'         => $rent_receipts->where('payment_channel', '!=', 7)->sum('total_amount'),
+                'paid_move_out'     => $move_out_receipts->where('payment_channel', '!=', 7)->sum('total_amount'),
+                'deducted'          => $deducted,
+                'deposit'           => $deposit,
+                'net'               => $deposit - $deducted,
+            ];
+        }
+        return $out;
     }
     // Excel รายงานย้ายออก — รูปแบบตามไฟล์ตัวอย่าง public/report-10-2026.xlsx
     // ข้อมูล/ฟิลเตอร์ชุดเดียวกับ move_out_datatable (ทุกรายการของเดือนที่เลือก ไม่แบ่งหน้า)
@@ -783,69 +854,28 @@ class ReportController extends Controller
             $sheet->mergeCells($from.$head_row.':'.$to.$head_row);
         }
 
-        // ===== ดึงข้อมูลประกอบล่วงหน้าครั้งเดียว กัน N+1 (เดิมยิง ~6-8 query ต่อห้อง: สัญญา / room_for_rent / ใบเสร็จ 2 ชุด / บิลเงินประกัน / payment_list) =====
-        //   ref_contract_id / ref_occupancy_id ที่เป็น null → ใช้ query เดิม (where col = null = whereNull) ให้ผลเหมือนเดิมทุกกรณี
-        $results->loadMissing(['renter.subdistrict', 'renter.district', 'renter.province']); // fullThaiAddress()
-        $contract_ids = $results->pluck('ref_contract_id')->filter(fn ($v) => !is_null($v))->unique()->values();
-        $occupancy_ids = $results->pluck('ref_occupancy_id')->filter(fn ($v) => !is_null($v))->unique()->values();
-
-        $pre_contracts = Contract::whereIn('id', $contract_ids)->get()->keyBy('id');
-        $pre_room_for_rents = \App\Models\RoomForRents::whereIn('ref_occupancy_id', $occupancy_ids)->orderBy('id', 'ASC')->get()
-                                ->groupBy('ref_occupancy_id')->map(fn ($g) => $g->first());
-        $pre_rent_receipts = Receipt::with(['invoice', 'user', 'payment_list'])->whereIn('ref_contract_id', $contract_ids)
-                                ->where('ref_type_id', 1)->where('paid_on_checkout', 1)
-                                ->where('ref_status_id', '!=', 0)->orderBy('id', 'ASC')->get()->groupBy('ref_contract_id');
-        $pre_move_out_receipts = Receipt::with(['user', 'payment_list'])->whereIn('ref_contract_id', $contract_ids)
-                                ->where('ref_type_id', 4)
-                                ->where('ref_status_id', '!=', 0)->orderBy('id', 'ASC')->get()->groupBy('ref_contract_id');
-        // บิลเงินประกัน (type 6) เหมือน RentBill::depositBills() แต่ดึงทีเดียวทุกสัญญา
-        $pre_deposit_bills = RentBill::with('payment_list')->where('ref_type_id', 6)->whereIn('ref_contract_id', $contract_ids)
-                                ->orderBy('id', 'ASC')->get()->groupBy('ref_contract_id');
+        // ===== ยอดสรุป/ใบเสร็จย่อยของทุกห้อง ดึงครั้งเดียว (moveOutSettlement — ชุดเดียวกับหน้าจอ) =====
+        $results->loadMissing(['renter.subdistrict', 'renter.district', 'renter.province', 'room.floor']); // fullThaiAddress() + จัดกลุ่มชั้น
+        // เรียง ชั้น → ตึก → ห้อง เหมือนหน้าจอ
+        $results = $this->floorGroupByRoom($results, fn ($row) => $row->room);
+        $settles = $this->moveOutSettlement($results);
 
         $r = $head_row + 2;
         $sum_refund = 0;
         $sum_collect = 0;
         $branch_rows = []; // แถวหลัก => id สาขา
         foreach($results as $row){
-            $has_contract = !is_null($row->ref_contract_id);
-            $contract = $has_contract ? $pre_contracts->get($row->ref_contract_id) : Contract::find($row->ref_contract_id);
-            $room_for_rent = !is_null($row->ref_occupancy_id)
-                ? $pre_room_for_rents->get($row->ref_occupancy_id)
-                : \App\Models\RoomForRents::where('ref_occupancy_id', $row->ref_occupancy_id)->orderBy('id', 'ASC')->first();
+            $s = $settles[$row->id];
+            $contract = $s['contract'];
+            $room_for_rent = $s['room_for_rent'];
             $renter = $row->renter;
-
-            // ใบเสร็จของสัญญานี้ที่เกี่ยวกับการย้ายออก (ไม่นับใบที่ยกเลิก = สถานะ 0)
-            if ($has_contract) {
-                $rent_receipts = $pre_rent_receipts->get($row->ref_contract_id, collect());
-                $move_out_receipts = $pre_move_out_receipts->get($row->ref_contract_id, collect());
-            } else {
-                $rent_receipts = Receipt::with(['invoice', 'user'])->where('ref_contract_id', $row->ref_contract_id)
-                                        ->where('ref_type_id', 1)->where('paid_on_checkout', 1)
-                                        ->where('ref_status_id', '!=', 0)->orderBy('id', 'ASC')->get();
-                $move_out_receipts = Receipt::with('user')->where('ref_contract_id', $row->ref_contract_id)
-                                        ->where('ref_type_id', 4)
-                                        ->where('ref_status_id', '!=', 0)->orderBy('id', 'ASC')->get();
-            }
-
-            $paid_rent = $rent_receipts->where('payment_channel', '!=', 7)->sum('total_amount');
-            $paid_move_out = $move_out_receipts->where('payment_channel', '!=', 7)->sum('total_amount');
-            $deducted = $rent_receipts->where('payment_channel', 7)->sum('total_amount')
-                      + $move_out_receipts->where('payment_channel', 7)->sum('total_amount');
-
-            // เงินประกันรวมทุกใบ — รวมแบบเดียวกับ RentBill::mergedDepositBill() (รายการทุกใบรวมไว้ที่ใบแรก)
-            //   (คำนวณเหมือน RentBill::total_amount โดยไม่แก้ relation ของโมเดล — สัญญาเดียวกันอาจมีหลายแถว)
-            if ($has_contract) {
-                $deposit_bills = $pre_deposit_bills->get($row->ref_contract_id, collect());
-                $deposit_lists = $deposit_bills->flatMap(fn ($bill) => $bill->payment_list)->values();
-                $deposit = $deposit_bills->isNotEmpty()
-                    ? $deposit_lists->where('discount', 0)->sum('price') - $deposit_lists->where('discount', 1)->sum('price')
-                    : 0;
-            } else {
-                $deposit_bill = RentBill::mergedDepositBill($row->ref_contract_id);
-                $deposit = $deposit_bill ? $deposit_bill->total_amount : 0;
-            }
-
-            $net = $deposit - $deducted;
+            $rent_receipts = $s['rent_receipts'];
+            $move_out_receipts = $s['move_out_receipts'];
+            $paid_rent = $s['paid_rent'];
+            $paid_move_out = $s['paid_move_out'];
+            $deducted = $s['deducted'];
+            $deposit = $s['deposit'];
+            $net = $s['net'];
             // ฟิลเตอร์ "เลือกดู" (คืนเงินประกัน / เก็บเงินเพิ่ม) — ยอด 0 นับเป็นฝั่งคืน เหมือนหน้าจอ
             if (!$this->move_out_match_settle($request, $net >= 0 ? 'refund' : 'collect')) {
                 continue;
@@ -1229,22 +1259,26 @@ class ReportController extends Controller
         $rowIndex = 3;
         foreach ($results as $row) {
             $sheet->fromArray(array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
+                // เก็บเป็นตัวเลขจริง (ไม่ใช้ number_format ที่กลายเป็นข้อความ) — แสดงคั่นหลักพันด้วย number format ด้านล่าง
                 $row->room_name,
-                number_format($row->rent),
-                number_format($row->water),
-                number_format($row->electricity),
-                number_format($row->car_parking), // ค่าที่จอดรถยนต์
-                number_format($row->motorcycle_parking), // ค่าที่จอดรถมอเตอร์ไซค์
-                number_format($row->common_fee), // ส่วนกลาง
-                number_format($row->electricity_over), // ค่าไฟเกิน
-                number_format($row->booking), // ค่ามัดจำการจอง
-                number_format($row->booking_refund), // คืนมัดจำ
-                number_format($row->deposit), // ค่าประกันห้อง
-                number_format($row->booking_deducted), // หักค่ามัดจำจอง
-                number_format($row->move_out_water), // ค่าน้ำย้ายออก
-                number_format($row->move_out_electricity), // ค่าไฟย้ายออก
-                number_format($row->deposit_refund)  // คืนเงินประกัน
-            ]), null, 'A' . $rowIndex++);
+                (float) $row->rent,
+                (float) $row->water,
+                (float) $row->electricity,
+                (float) $row->car_parking, // ค่าที่จอดรถยนต์
+                (float) $row->motorcycle_parking, // ค่าที่จอดรถมอเตอร์ไซค์
+                (float) $row->common_fee, // ส่วนกลาง
+                (float) $row->electricity_over, // ค่าไฟเกิน
+                (float) $row->booking, // ค่ามัดจำการจอง
+                (float) $row->booking_refund, // คืนมัดจำ
+                (float) $row->deposit, // ค่าประกันห้อง
+                (float) $row->booking_deducted, // หักค่ามัดจำจอง
+                (float) $row->move_out_water, // ค่าน้ำย้ายออก
+                (float) $row->move_out_electricity, // ค่าไฟย้ายออก
+                (float) $row->deposit_refund  // คืนเงินประกัน
+            ]), null, 'A' . $rowIndex++, true); // strictNullComparison: เลข 0 ยังเป็น 0
+        }
+        if ($rowIndex > 3) {
+            $sheet->getStyle($c('B').'3:'.$c('O').($rowIndex - 1))->getNumberFormat()->setFormatCode('#,##0.00');
         }
 
         // สร้างไฟล์ (เดิมตั้งชื่อผิดเป็น "รายงานจองรายเดือน_")
@@ -1252,85 +1286,88 @@ class ReportController extends Controller
         $this->applyReportHeader($sheet, $title);
         return $this->downloadReportExcel($spreadsheet, $title);
     }
+    // Excel รายงานหนี้สูญ — ข้อมูลชุดเดียวกับหน้าจอ badDebt_datatable (ใบย้ายออกผู้เช่าหนี type 7 move_out_type 2 กรองเดือนของวันที่ชำระเงิน)
+    //   คอลัมน์ตามการ์ดหน้าจอ: ค่าน้ำ / ค่าไฟ / รายการหนี้ / รวม / เงินประกัน / หอพักได้รับเงินประกัน-หนี้สูญ
+    //   ใบที่ยกเลิกหนี้สูญแล้ว (status 0) แสดงพร้อมสถานะ "ยกเลิกแล้ว" แต่ไม่นับในแถวรวม
     public function badDebt_export_excel(Request $request)
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        
-        $results = RentBill::orderBy('rooms.name', 'ASC')
-                            ->join('room_for_rents', function ($join) {
-                                $join->on('rent_bills.ref_room_for_rent_id', '=', 'room_for_rents.id')
-                                    ->where('room_for_rents.status', 0); // ใส่เงื่อนไขเพิ่มตรงนี้
-                            })
-                            ->join('rooms', 'rent_bills.ref_room_id', '=', 'rooms.id')
-                            ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
-                            ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                            ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                            ->where('rent_bills.ref_type_id', 1)
-                            ->where('rent_bills.ref_status_id', '!=', 5)
-                            ->whereIn('rent_bills.ref_occupancy_id', function ($q) {
-                                $q->select('ref_occupancy_id')->from('receipts')
-                                  ->where('ref_type_id', 7)->where('move_out_type', 2)->where('ref_status_id', 5); // ไม่นับหนี้สูญที่ยกเลิกแล้ว (status 0)
-                            })
-                            ->select(
-                                'rent_bills.*',
-                                'room_for_rents.payment_method as payment_method',
-                                'room_for_rents.date_stay as date_stay',
-                                'rooms.name as room_name',
-                                'rooms.rent',
-                                'buildings.ref_branch_id as export_branch_id'
-                            )
-                            ->with(['payment_water', 'payment_electricity']) // eager load กัน N+1 (เดิม payment_electricity ยิง query ทีละแถว)
-                            ->distinct('rent_bills.id');
+        $results = Receipt::orderBy('id','DESC')
+                            ->whereIn('ref_status_id', [5, 0])
+                            ->where('ref_type_id', 7)
+                            ->where('move_out_type', 2)
+                            ->with(['payment_list', 'room.floor.building'])
+                            ->whereHas('room.floor.building', function ($query) {
+                                $query->whereIn('ref_branch_id', $this->exportBranchIds()); // สาขานี้ / ทั้งโครงการ (?scope=project)
+                            });
+        self::wherePaidMonth($results, $request->month); // เดือนของวันที่ชำระเงิน (เหมือนหน้าจอ)
 
-        if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
-            [$year, $month] = explode('-', $request->month);
-            $results = $results->where('rent_bills.year', $year)
-                            ->where('rent_bills.month', $month);
-        }
+        // เรียง ชั้น → ตึก → ห้อง เหมือนหน้าจอ
+        $results = $this->floorGroupByRoom($results->get(), fn ($row) => $row->room);
 
-
-        $results = $results->get();
-        
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
-        $data =
-        [
+        $data = [
             array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
-                "ห้อง",
-                "รอบบิล",
-                "ค่าเช่าห้อง",
-                "ค่าน้ำ",
-                "ค่าไฟ",
-                "ชำระแล้ว",
-                "คืนเงินประกัน",
-                "วันที่",
+                "ห้อง", "เลขที่ใบเสร็จ", "วันที่", "ค่าน้ำ", "ค่าไฟ", "รายการหนี้", "รวม", "เงินประกัน", "หอพักได้รับเงินประกัน", "หนี้สูญ", "สถานะ", "หมายเหตุ",
             ])
         ];
-        foreach($results as $key=>$row){
-            $data[] = array_merge([$key+1], $isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
-                        $row->room_name,
-                        $row->month.'/'.$row->year,
-                        $row->rent,
-                        optional($row->payment_water)->price ?? 0,
-                        optional($row->payment_electricity)->price ?? 0,
-                        0,
-                        0,
-                        date('d/m/Y',strtotime($row->created_at)),
+        $sum = ['water' => 0, 'electric' => 0, 'debt' => 0, 'total' => 0, 'deposit' => 0, 'received' => 0, 'bad' => 0];
+        foreach ($results as $key => $row) {
+            // สูตรเดียวกับ report-badDebt-table
+            $items = $row->payment_list ?? collect();
+            $water = $items->filter(fn ($i) => str_contains($i->title, 'ค่าน้ำ'))->sum('price');
+            $electric = $items->filter(fn ($i) => str_contains($i->title, 'ค่าไฟ'))->sum('price');
+            $depositSum = $items->filter(fn ($i) => str_contains($i->title, 'ประกัน'))->sum('price');
+            $debtSum = $items->reject(fn ($i) => str_contains($i->title, 'ค่าน้ำ') || str_contains($i->title, 'ค่าไฟ') || str_contains($i->title, 'ประกัน'))->sum('price');
+            $moveOutTotal = $water + $electric + $debtSum;
+            $received = $depositSum - $moveOutTotal;
+            $isCancelled = (int) $row->ref_status_id === 0;
+
+            if (!$isCancelled) { // ยกเลิกหนี้สูญแล้ว ไม่นับในแถวรวม (เหมือนยอดสรุปหน้าจอ)
+                $sum['water'] += $water;
+                $sum['electric'] += $electric;
+                $sum['debt'] += $debtSum;
+                $sum['total'] += $moveOutTotal;
+                $sum['deposit'] += $depositSum;
+                $sum['received'] += max(0, $received);
+                $sum['bad'] += max(0, -$received);
+            }
+
+            $data[] = array_merge([$key + 1], $isProject ? [$this->exportBranchName(optional(optional(optional($row->room)->floor)->building)->ref_branch_id)] : [], [
+                optional($row->room)->name,
+                $row->receipt_number,
+                $row->paid_at ? date('d/m/Y', strtotime($row->paid_at)) : '-',
+                (float) $water,
+                (float) $electric,
+                (float) $debtSum,
+                (float) $moveOutTotal,
+                (float) $depositSum,
+                $received >= 0 ? (float) $received : 0,
+                $received < 0 ? (float) abs($received) : 0,
+                $isCancelled ? 'ยกเลิกแล้ว' : 'หนี้สูญ',
+                trim((string) $row->remark.($isCancelled ? ' (เหตุผลยกเลิก: '.($row->cancel_remark ?: '-').')' : '')),
             ]);
         }
+        $data[] = array_merge(['รวม'], $isProject ? [''] : [], [
+            '', '', '', $sum['water'], $sum['electric'], $sum['debt'], $sum['total'], $sum['deposit'], $sum['received'], $sum['bad'], '', '',
+        ]);
+
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
-        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        $sheet->fromArray($data, null, 'A1', true); // strictNullComparison: เลข 0 ยังเป็น 0
+        $highestColumn = $sheet->getHighestColumn();
+        $highestRow = $sheet->getHighestRow();
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($highestColumn);
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
         }
-        $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
-            $sheet->getHighestRow()
-        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
+        $sheet->getStyle('A1:'.$highestColumn.$highestRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        // คอลัมน์เงิน (ค่าน้ำ … หนี้สูญ) เป็นตัวเลขจริง แสดงคั่นหลักพัน
+        $off = $isProject ? 1 : 0;
+        $moneyFrom = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(5 + $off);
+        $moneyTo = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(11 + $off);
+        $sheet->getStyle($moneyFrom.'2:'.$moneyTo.$highestRow)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->getStyle('A'.$highestRow.':'.$highestColumn.$highestRow)->getFont()->setBold(true);
+
         $title = 'ภาพรวมหนี้สูญ '.$this->reportMonthText($request);
         $this->applyReportHeader($sheet, $title);
         return $this->downloadReportExcel($spreadsheet, $title);
@@ -1478,22 +1515,9 @@ class ReportController extends Controller
         return trim(($label ?: 'วันที่').' '.$range);
     }
 
-    public function daily_booking_datatable(Request $request)
+    // ฟิลเตอร์ย่อย: สถานะ / การชำระ / ค้นหา + เรียงลำดับ — ใช้ร่วมกันทั้งหน้าจอ / PDF / Excel
+    private function daily_booking_list($base, Request $request)
     {
-        $base = $this->daily_booking_filtered($request);
-
-        // สรุปการ์ดด้านบน (อิงช่วงวันที่ที่เลือก)
-        $data['count_total']    = $base->count();
-        $data['count_checkin']  = $base->where('status_key', 'checkin')->count();
-        $data['count_checkout'] = $base->where('status_key', 'checkout')->count();
-        $data['count_cancel']   = $base->where('status_key', 'cancel')->count();
-
-        $active = $base->where('status_key', '!=', 'cancel');
-        $data['sum_net']     = $active->sum('net_total');
-        $data['sum_paid']    = $active->sum('paid');
-        $data['sum_balance'] = $active->sum('balance');
-
-        // ฟิลเตอร์ย่อย: สถานะ / การชำระ / ค้นหา
         $list = $base;
         if (!empty($request->status)) {
             $list = $list->where('status_key', $request->status);
@@ -1510,7 +1534,25 @@ class ReportController extends Controller
             });
         }
         // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง) — บิลล่าสุดก่อนเป็นตัวรองในห้องเดียวกัน
-        $list = $this->sortByFloorGroup($list->values(), 'room_name');
+        return $this->sortByFloorGroup($list->values(), 'room_name');
+    }
+
+    public function daily_booking_datatable(Request $request)
+    {
+        $base = $this->daily_booking_filtered($request);
+
+        // สรุปการ์ดด้านบน (อิงช่วงวันที่ที่เลือก)
+        $data['count_total']    = $base->count();
+        $data['count_checkin']  = $base->where('status_key', 'checkin')->count();
+        $data['count_checkout'] = $base->where('status_key', 'checkout')->count();
+        $data['count_cancel']   = $base->where('status_key', 'cancel')->count();
+
+        $active = $base->where('status_key', '!=', 'cancel');
+        $data['sum_net']     = $active->sum('net_total');
+        $data['sum_paid']    = $active->sum('paid');
+        $data['sum_balance'] = $active->sum('balance');
+
+        $list = $this->daily_booking_list($base, $request);
 
         // manual paginate
         $limit = self::NO_PAGINATE_LIMIT; // รายงานไม่แบ่งหน้า แสดงทุกแถว
@@ -1529,7 +1571,8 @@ class ReportController extends Controller
 
     public function daily_booking_excel(Request $request)
     {
-        $list = $this->daily_booking_filtered($request);
+        // ฟิลเตอร์ชุดเดียวกับหน้าจอ: ช่วงวันที่ + สถานะ / การชำระ / ค้นหา
+        $list = $this->daily_booking_list($this->daily_booking_filtered($request), $request);
 
         $spreadsheet = new Spreadsheet();
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (ไม่มีคอลัมน์ลำดับ → ไว้หน้าสุด)
@@ -1675,7 +1718,7 @@ class ReportController extends Controller
     // PDF สำหรับพิมพ์
     public function daily_booking_pdf(Request $request)
     {
-        $data['list_data'] = $this->daily_booking_filtered($request);
+        $data['list_data'] = $this->daily_booking_list($this->daily_booking_filtered($request), $request); // ฟิลเตอร์เดียวกับหน้าจอ
         $data['month'] = $request->month;
         $data['range_text'] = $this->daily_booking_range_text($request);
         return view('report/pdf-dailyBooking', $data);
@@ -1833,32 +1876,10 @@ class ReportController extends Controller
         return view('report/pdf-monthlyBooking', $data);
     }
     
+    // Excel รายงานบิลค่าเช่า — ข้อมูล/คอลัมน์/ลำดับเดียวกับหน้าจอ (rentBillReceipts) ; แถวรวมท้ายตาราง = ยอด "ชำระแล้ว" ของการ์ดสรุป
     public function rent_bill_excel(Request $request)
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        
-        // eager load กัน N+1 (เดิมยิง ~4 query ทีละแถว: user / rent_room_amount / payment_discount_total_amount / total_amount)
-        $results = Receipt::with(['user', 'payment_list', 'payment_rent_room_array', 'payment_discount_array'])
-                                ->orderBy('rooms.id','ASC')
-                                ->join('rent_bills', 'receipts.ref_rent_bill_id', '=', 'rent_bills.id')
-                                ->join('renters', 'receipts.ref_renter_id', '=', 'renters.id')
-                                ->join('rooms', 'receipts.ref_room_id', '=', 'rooms.id')
-                                ->join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
-                                ->join('buildings', 'floors.ref_building_id', '=', 'buildings.id')
-                                ->whereIn('buildings.ref_branch_id', $this->exportBranchIds()) // สาขานี้ / ทั้งโครงการ (?scope=project)
-                                ->where('rent_bills.ref_type_id', 1)
-                                ->whereIn('rent_bills.ref_status_id', [2, 5, 7]) // 7 = แบ่งจ่ายแล้วบางส่วน (ใบเสร็จที่ชำระในเดือนนั้น)
-                                ->distinct('receipts.id')
-                                ->select('receipts.*','rent_bills.water_amount','rent_bills.electricity_amount', 'renters.prefix' , DB::raw('CONCAT(renters.name, " ", COALESCE(renters.surname, "")) as renter_name'), 'rooms.name as room_name', 'rooms.id as room_id', 'rooms.rent', 'renters.phone',
-                                    'buildings.id as fg_building_id', 'floors.name as fg_floor_name', 'buildings.ref_branch_id as export_branch_id');
-
-        if (!empty($request->month) && preg_match('/^\d{4}-\d{2}$/', $request->month)) {
-            [$year, $month] = explode('-', $request->month);
-            $results = $results->whereRaw("DATE_FORMAT(COALESCE(receipts.payment_date, receipts.created_at), '%Y-%m') = ?", [sprintf('%04d-%02d', $year, $month)]); // เดือนของวันที่ชำระเงิน
-        }
-
-        $results = $results->get();
+        $results = $this->rentBillReceipts($request, $this->exportBranchIds()); // สาขานี้ / ทั้งโครงการ (?scope=project)
 
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (ไม่มีคอลัมน์ลำดับ → ไว้หน้าสุด)
         $data =
@@ -1875,44 +1896,61 @@ class ReportController extends Controller
                 "ค่าไฟ",
                 "ค่าที่จอด รถยนต์",
                 "ค่าที่จอด รถมอเตอร์ไซค์",
-                "ส่วนกลาง",
+                "อื่น ๆ",
                 "ส่วนลด",
                 "รวม",
-                "สถานะ"
+                "สถานะ",
+                "หมายเหตุ",
             ])
         ];
-        foreach($results as $key => $row){
+        $sum = array_fill(0, 8, 0);
+        foreach($results as $row){
+            // แหล่งข้อมูลเดียวกับ report-rentBill-table (รายการในใบเสร็จ payment_lists — rent_bills.water_amount/electricity_amount ไม่ได้ถูกบันทึก)
+            $amounts = [
+                (float) $row->rent_room_amount,
+                (float) (optional($row->payment_water)->price ?? 0),
+                (float) (optional($row->payment_electricity)->price ?? 0),
+                (float) (optional($row->payment_car_parking_fee)->price ?? 0),
+                (float) (optional($row->payment_motorcycle_parking_fee)->price ?? 0),
+                (float) $row->rb_other_amount, // อื่น ๆ (ไม่นับซ้ำกับคอลัมน์อื่น)
+                (float) ($row->payment_discount_total_amount ?? 0),
+                (float) $row->total_amount,
+            ];
+            foreach ($amounts as $i => $v) {
+                $sum[$i] += $v;
+            }
+            $paid_status = in_array($row->ref_status_id, [2, 5]); // ช่องทาง/รับชำระโดย แสดงเฉพาะใบที่ชำระแล้ว เหมือนหน้าจอ
             $data[] = array_merge($isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
-                        $row->room_name,
-                        $row->renter_name,
-                        $row->receipt_number,
-                        date("d/m/Y" , strtotime($row->payment_date)),
-                        \App\Models\IncomeExpenses::PAYMENT_CHANNELS[$row->payment_channel] ?? '-',
-                        optional($row->user)->name,
-                        $row->rent_room_amount,
-                        $row->water_amount,
-                        $row->electricity_amount,
-                        '-',
-                        '-',
-                        '-',
-                        @$row->payment_discount_total_amount ?? 0,
-                        $row->total_amount,
-                        "ชำระแล้ว"
+                        optional($row->room)->name ?? $row->room_name,
+                        optional($row->renter)->fullName(),
+                        $row->receipt_number ?? '-',
+                        $row->payment_date ? date("d/m/Y", strtotime($row->payment_date)) : '', // ไม่มีวันที่ → ว่าง (กัน 01/01/1970)
+                        $paid_status ? (\App\Models\IncomeExpenses::PAYMENT_CHANNELS[$row->payment_channel] ?? '-') : '',
+                        $paid_status ? optional($row->user)->name : '',
+                    ], $amounts, [
+                        optional($row->status)->name ?? '-',
+                        $row->remark,
             ]);
         }
+        $data[] = array_merge($isProject ? [''] : [], ['รวม', '', '', '', '', ''], $sum, ['', '']);
+
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
-        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
+        $sheet->fromArray($data, null, 'A1', true); // strictNullComparison: เลข 0 ยังเป็น 0
+        $highestColumn = $sheet->getHighestColumn();
+        $highestRow = $sheet->getHighestRow();
+        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($highestColumn);
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
         }
-        $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
-            $sheet->getHighestRow()
-        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
+        $sheet->getStyle('A1:'.$highestColumn.$highestRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        // คอลัมน์เงิน (ค่าห้องเช่า … รวม) แสดงคั่นหลักพัน
+        $off = $isProject ? 1 : 0;
+        $moneyFrom = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(7 + $off);
+        $moneyTo = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(14 + $off);
+        $sheet->getStyle($moneyFrom.'2:'.$moneyTo.$highestRow)->getNumberFormat()->setFormatCode('#,##0.00');
+        $sheet->getStyle('A'.$highestRow.':'.$highestColumn.$highestRow)->getFont()->setBold(true);
+
         $title = 'ภาพรวมบิลค่าเช่า '.$this->reportMonthText($request);
         $this->applyReportHeader($sheet, $title);
         return $this->downloadReportExcel($spreadsheet, $title);
@@ -1926,17 +1964,20 @@ class ReportController extends Controller
                             });
 
         $results = $this->applyMoveInFilter($results, $request); // ห้อง + เดือน
-        $results = $results->get();
+        // เรียง ชั้น → ตึก → ห้อง เหมือนหน้าจอ (ลำดับเดิม id DESC เป็นตัวรอง)
+        $results = $this->floorGroupByRoom($results->get(), fn ($row) => $row->room);
 
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา (ไม่มีคอลัมน์ลำดับ → ไว้หน้าสุด)
+        // คอลัมน์ตามหน้าจอ report-moveIn-table ("วันที่เข้าพัก" = วันที่ในสัญญา contract_date เหมือนหน้าจอ)
         $data =
         [
             array_merge($isProject ? ["สาขา"] : [], [
                 "ห้อง",
                 "ผู้เช่า",
                 "รูปแบบ",
-                "วันที่ทำสัญญา",
-                "วันที่สิ้นสุดสัญญา"
+                "วันที่เข้าพัก",
+                "วันที่สิ้นสุดสัญญา",
+                "หมายเหตุ",
             ])
         ];
         foreach($results as $key => $row){
@@ -1948,14 +1989,15 @@ class ReportController extends Controller
                         $renter ? $renter->fullName() : '-',
                         $row->booking_type == 1 ? "รายวัน" : "รายเดือน",
                         $contract && $contract->contract_date ? date('d/m/Y', strtotime($contract->contract_date)) : '-',
-                        $contract && $contract->contract_end_date ? date('d/m/Y', strtotime($contract->contract_end_date)) : '-'
+                        $contract && $contract->contract_end_date ? date('d/m/Y', strtotime($contract->contract_end_date)) : '-',
+                        optional($contract)->remark,
             ]);
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
         $lastRow = $sheet->getHighestRow();
-        $lastCol = $isProject ? 'F' : 'E'; // ทั้งโครงการ มีคอลัมน์สาขาเพิ่ม 1 คอลัมน์
+        $lastCol = $isProject ? 'G' : 'F'; // ทั้งโครงการ มีคอลัมน์สาขาเพิ่ม 1 คอลัมน์
 
         // จัดกลาง + หัวตารางตัวหนา + เส้นตาราง + ความกว้างอัตโนมัติ
         $sheet->getStyle('A1:'.$lastCol.$lastRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -1973,7 +2015,8 @@ class ReportController extends Controller
     }
     public function monthly_booking_excel(Request $request)
     {
-        $results = $this->monthly_booking_rows($request);
+        // เรียง ชั้น → ตึก → ห้อง เหมือนหน้าจอ (วันที่เข้าพักเป็นตัวรอง)
+        $results = $this->sortByFloorGroup($this->monthly_booking_rows($request), 'room_name');
 
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data =
@@ -1997,7 +2040,7 @@ class ReportController extends Controller
                         $row->stay_date ? date("d/m/Y", strtotime($row->stay_date)) : '-',
                         $row->channel,
                         $row->user_name,
-                        number_format($row->deposit),
+                        (float) $row->deposit, // ตัวเลขจริง (ไม่ใช้ number_format)
                         $row->is_cancel
                             ? $row->status_label . ' (เหตุผล: ' . ($row->cancel_remark ?: '-') . ')'
                             : $row->status_label,
@@ -2005,7 +2048,9 @@ class ReportController extends Controller
         }
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
+        $sheet->fromArray($data, null, 'A1', true); // strictNullComparison: เลข 0 ยังเป็น 0
+        $depCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($isProject ? 9 : 8); // ค่ามัดจำ
+        if (count($data) > 1) $sheet->getStyle($depCol.'2:'.$depCol.count($data))->getNumberFormat()->setFormatCode('#,##0.00');
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
@@ -2146,7 +2191,8 @@ class ReportController extends Controller
         // กรองสถานะ เช่าอยู่ / แจ้งย้ายออก / ย้ายออก (+ คอลัมน์ move_out_notice)
         $results = $this->applyDepositStatusFilter($results, $request->status);
 
-        $results = $results->get();
+        // เรียง ชั้น → ตึก → ห้อง เหมือนหน้าจอ
+        $results = $this->sortByFloorGroup($results->get(), 'room_name');
 
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data = [
@@ -2178,20 +2224,27 @@ class ReportController extends Controller
                 $row->contract_date ? date('d/m/Y', strtotime($row->contract_date)) : '-',
                 $row->contract_end_date ? date('d/m/Y', strtotime($row->contract_end_date)) : '-',
                 \App\Models\Receipt::DEPOSIT_STATUS[$row->deposit_status]['label'],
-                number_format($row->security_deposit ?? $row->total_amount),
-                $row->created_at ? date('d/m/Y', strtotime($row->created_at)) : '-',
-                $row->receipt_number,
-                number_format($row->total_amount),
-                $moved ? number_format($refund) : '',
-                $moved ? number_format($seized) : '',
-                $moved && $row->deposit_move_out->created_at ? date('d/m/Y', strtotime($row->deposit_move_out->created_at)) : '',
+                // ตัวเลขจริง (ไม่ใช้ number_format) + วันที่ = วันที่ชำระเงิน (paid_at) เหมือนหน้าจอ
+                (float) ($row->security_deposit ?? $row->total_amount),
+                $row->paid_at ? date('d/m/Y', strtotime($row->paid_at)) : '-',
+                $row->receipt_number ?? '-',
+                (float) $row->total_amount,
+                $moved ? (float) $refund : '',
+                $moved ? (float) $seized : '',
+                $moved && $row->deposit_move_out->paid_at ? date('d/m/Y', strtotime($row->deposit_move_out->paid_at)) : '',
                 $row->remark,
             ]);
         }
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
+        $sheet->fromArray($data, null, 'A1', true); // strictNullComparison: เลข 0 ยังเป็น 0
+        // คอลัมน์เงิน แสดงคั่นหลักพัน (ค่ายังเป็นตัวเลข)
+        $dOff = $isProject ? 1 : 0;
+        foreach ([7, 10, 11, 12] as $colNo) {
+            $colL = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colNo + $dOff);
+            if (count($data) > 1) $sheet->getStyle($colL.'2:'.$colL.count($data))->getNumberFormat()->setFormatCode('#,##0.00');
+        }
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
@@ -2274,6 +2327,10 @@ class ReportController extends Controller
     public function damaged_asset_excel(Request $request)
     {
         $results = $this->damaged_asset_filter_month($this->damaged_asset_query(), $request)->get();
+        // ลำดับเดียวกับหน้าจอ: เรียง ชั้น → ตึก → ห้อง แล้วจัดกลุ่มตามห้อง + ผู้เช่า
+        $results = $this->sortByFloorGroup($results, 'room_name')
+                        ->groupBy(fn ($r) => $r->ref_room_id.'-'.$r->ref_occupancy_id.'-'.$r->ref_renter_id)
+                        ->flatten(1)->values();
 
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $data = [
@@ -2293,7 +2350,7 @@ class ReportController extends Controller
                 $row->room_name,
                 $row->renter_name,
                 $row->asset_name,
-                number_format($row->damage_price),
+                (float) $row->damage_price, // ตัวเลขจริง (ไม่ใช้ number_format)
                 $row->inspected_at ? date('d/m/Y', strtotime($row->inspected_at)) : '-',
                 $row->inspector_name,
                 $row->remark,
@@ -2302,7 +2359,9 @@ class ReportController extends Controller
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
+        $sheet->fromArray($data, null, 'A1', true); // strictNullComparison: เลข 0 ยังเป็น 0
+        $priceCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($isProject ? 6 : 5);
+        if (count($data) > 1) $sheet->getStyle($priceCol.'2:'.$priceCol.count($data))->getNumberFormat()->setFormatCode('#,##0.00');
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);

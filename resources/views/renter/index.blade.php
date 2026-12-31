@@ -1393,7 +1393,8 @@
     function old_export_excel(){
         var searchOldData = {};
 
-        $('.p_old_search').each(function() {
+        // ช่องค้นหาใช้ร่วมกันทั้ง 2 แท็บ (class p_current_search) — เดิมอ่าน .p_old_search ที่ไม่มีอยู่จริง → Excel ไม่กรองตามคำค้น
+        $('.p_current_search').each(function() {
             var inputName = $(this).attr('name');
             var inputValue = $(this).val();
             searchOldData[inputName] = inputValue;

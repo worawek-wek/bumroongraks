@@ -435,7 +435,9 @@
                     endDateObject.setDate(endDateObject.getDate() + (periodVal - 1));
                 } else {
                     // ✅ รายเดือน: บวกตามจำนวนเดือน (เดือนชนเดือน)
+                    var __day = endDateObject.getDate(); // บวกเดือนแบบไม่ล้น: 31/01 + 1 เดือน = 28/02 (ไม่ใช่ 03/03)
                     endDateObject.setMonth(endDateObject.getMonth() + periodVal);
+                    if (endDateObject.getDate() !== __day) endDateObject.setDate(0);
                 }
 
                 // 🔧 ปรับให้ "วันก่อนหน้า" ถ้าต้องการให้นับสิ้นสุดก่อนวันเริ่ม 1 วัน

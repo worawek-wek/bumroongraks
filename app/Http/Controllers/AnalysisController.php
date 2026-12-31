@@ -217,7 +217,7 @@ class AnalysisController extends Controller
         $month = $request->input('month');
         if($month){
             try {
-                return Carbon::createFromFormat('Y-m', $month)->startOfMonth();
+                return Carbon::createFromFormat('!Y-m', $month)->startOfMonth();
             } catch (\Exception $e) {
                 // รูปแบบไม่ถูกต้อง → ใช้เดือนปัจจุบัน
             }

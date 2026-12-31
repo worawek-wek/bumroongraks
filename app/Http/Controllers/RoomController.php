@@ -3973,7 +3973,7 @@ $invoiceCode = 'INV'. $year
 
         // $data['expenses'] = AdditionalCosts::where('ref_rent_bill_id', $id)->get();
         $data['invoice'] = $invoice;
-        $data['bill_month'] = Carbon::createFromFormat('Y-m', $month)->locale('th')->isoFormat('MMMM/YYYY');
+        $data['bill_month'] = Carbon::createFromFormat('!Y-m', $month)->locale('th')->isoFormat('MMMM/YYYY');
         // ฟอร์มชำระเงินบิลรายเดือนในแท็บชำระเงิน (ส่งไป bill/payment_bill เหมือนหน้าบิล)
         $data['room'] = $room;
         $data['bank'] = Bank::get();
@@ -8044,63 +8044,72 @@ $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
         
     }
     
-    public function export_excel()
+    public function export_excel(Request $request)
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        // ตัวอย่างข้อมูล
-        $latestRoomForRent = DB::table('room_for_rents as r1')
-                                ->select('r1.*')
-                                ->whereRaw('r1.updated_at = (
-                                    SELECT MAX(r2.updated_at)
-                                    FROM room_for_rents r2
-                                    WHERE r2.ref_room_id = r1.ref_room_id
-                                )');
-
+        // แถวชุดเดียวกับผังห้อง (datatable): ตัวกรองค้นหา / ตึก / ชั้น / สถานะห้อง เดียวกัน เรียงกลุ่มชั้นแบบเดียวกัน
+        // ชื่อผู้เช่า = room_for_rent_main.renter (ผู้เช่าปัจจุบัน) ; สถานะ = กติกาเดียวกับมุมมองตาราง (room/table)
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $branchIds = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (?scope=project)
 
-        $results = Room::orderBy('rooms.ref_floor_id','ASC')
-                            ->orderBy('rooms.name', 'ASC')
+        $results = Room::join('floors', 'rooms.ref_floor_id', '=', 'floors.id')
+                            ->leftJoin('buildings as export_buildings', 'floors.ref_building_id', '=', 'export_buildings.id')
                             ->whereHas('floor.building', function ($query) use ($branchIds) {
                                 $query->whereIn('ref_branch_id', $branchIds);
                             })
-                            // สาขาของห้อง (คอลัมน์สาขา) — floors/buildings 1 แถวต่อห้อง ไม่ทำให้แถวซ้ำ
-                            ->leftJoin('floors as export_floors', 'rooms.ref_floor_id', '=', 'export_floors.id')
-                            ->leftJoin('buildings as export_buildings', 'export_floors.ref_building_id', '=', 'export_buildings.id')
-                            ->leftJoinSub($latestRoomForRent, 'room_for_rents', function ($join) {
-                                $join->on('rooms.id', '=', 'room_for_rents.ref_room_id');
-                            })
-                            ->leftJoin('contracts', 'rooms.id', '=', 'contracts.ref_room_id')
-                            ->leftJoin('renters', 'room_for_rents.ref_renter_id', '=', 'renters.id')
                             ->leftJoin('rent_bills', function ($join) {
-                                $join->on('room_for_rents.id', '=', 'rent_bills.ref_room_for_rent_id')
-                                    ->orderBy('rent_bills.created_at', 'desc')
+                                $join->on('rooms.id', '=', 'rent_bills.ref_room_id')
                                     ->where('rent_bills.ref_type_id', 3);
                             })
                             ->leftJoin('receipts', 'rent_bills.id', '=', 'receipts.ref_rent_bill_id')
                             ->groupBy('rooms.id')
+                            ->with(['room_for_rent_main.renter', 'floor'])
                             ->select(
                                 'rooms.id',
+                                DB::raw('MAX(rooms.ref_floor_id) as ref_floor_id'),
+                                DB::raw('MAX(floors.ref_building_id) as ref_building_id'),
                                 DB::raw('MAX(rooms.name) as room_name'),
                                 DB::raw('MAX(rooms.status) as status'),
-                                DB::raw('MAX(renters.prefix) as renter_prefix'),
-                                DB::raw('MAX(CONCAT(renters.name, " ", COALESCE(renters.surname, ""))) as renter_name'),
+                                DB::raw('MAX(rooms.ref_occupancy_id) as ref_occupancy_id'),
                                 DB::raw('MAX(rent_bills.ref_status_id) as rent_bill_status'),
-                                DB::raw('MAX(rent_bills.id) as rent_bill_id'),
-                                DB::raw('MAX(receipts.id) as receipt_id'),
                                 DB::raw('
                                     CASE 
-                                        WHEN MAX(rent_bills.ref_status_id) != 5 AND MAX(receipts.id) IS NULL THEN "ค้างชำระ"
+                                        WHEN MAX(rent_bills.ref_status_id) = 7 AND MAX(rooms.status) = 0 THEN "ค้างชำระ"
                                         WHEN MAX(rooms.status) = 0 THEN "ห้องว่าง"
                                         WHEN MAX(rooms.status) = 1 THEN "ห้องจอง"
                                         WHEN MAX(rooms.status) = 2 THEN "มีผู้พักอาศัย"
                                     END as status_name
                                 '),
                                 DB::raw('MAX(export_buildings.ref_branch_id) as export_branch_id')
-                            )
-                            ->when($isProject, fn($q) => $q->reorder('export_branch_id')->orderBy('rooms.ref_floor_id', 'ASC')->orderBy('rooms.name', 'ASC')) // ทั้งโครงการ: เรียงตามสาขาก่อน
-                            ->get();
+                            );
+
+        if (@$request->search) {
+            $results->where('rooms.name', 'LIKE', '%'.$request->search.'%');
+        }
+        if (@$request->building && $request->building != "all") {
+            $results->whereHas('floor', function ($query) use ($request) {
+                $query->where('ref_building_id', $request->building);
+            });
+        }
+        if (@$request->floor && $request->floor != "all") {
+            $results->where('rooms.ref_floor_id', $request->floor);
+        }
+
+        // เรียงเหมือนผังห้อง: ชื่อชั้น (natural) → ตึก → ชื่อห้อง ; ทั้งโครงการเรียงตามสาขาก่อน
+        $results = $results->get()->sort(function ($a, $b) use ($isProject) {
+                return ($isProject ? ((int) $a->export_branch_id <=> (int) $b->export_branch_id) : 0)
+                    ?: strnatcasecmp(trim((string) optional($a->floor)->name), trim((string) optional($b->floor)->name))
+                    ?: ((int) $a->ref_building_id <=> (int) $b->ref_building_id)
+                    ?: strnatcasecmp((string) $a->room_name, (string) $b->room_name)
+                    ?: ($a->id <=> $b->id);
+            })->values();
+
+        // filter สถานะห้อง (เลือกหลายสถานะได้) เหมือน datatable
+        $statuses = array_values(array_intersect(array_keys(self::ROOM_FILTER_STATUSES), (array) $request->input('statuses', [])));
+        if ($statuses) {
+            $tags = $this->roomFilterTags($results, Room::overdueRoomIds($results));
+            $results = $results->filter(fn ($room) => array_intersect($tags[$room->id] ?? [], $statuses))->values();
+        }
+
         $data =
         [
             [ $isProject ? $this->exportScopeName() : Branch::find(session('branch_id'))->name ],
@@ -8110,13 +8119,12 @@ $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
                 "สถานะ"
             ])
         ];
-        // return $data;
         foreach($results as $row){
             $name = '-';
             if ($row->status_name != "ห้องว่าง"){
-                $name = $row->prefix.' '.$row->renter_name;
+                $name = trim((string) optional(optional($row->room_for_rent_main)->renter)->fullName()) ?: '-';
             }
-            if ($row->status == 1 && $row->status_name == "ค้างชำระ"){
+            if ($row->status == 1 && $row->rent_bill_status != 5){
                 $status = "ห้องจอง(ค้างชำระ)";
             }else{
                 $status = $row->status_name;
@@ -8131,7 +8139,7 @@ $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
+        $sheet->fromArray($data, null, 'A1', true);
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
@@ -8144,7 +8152,9 @@ $latestInvoice = RentBill::where('invoice_number', 'LIKE', $check_last_inv.'%')
         
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/all-".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/all-".date('m-Y', strtotime('-1 month')).".xlsx");
+        // ชื่อไฟล์ผังห้อง (ไม่ชนกับไฟล์บิลค่าเช่า)
+        $file = "upload/export_excel/ผังห้อง-".Carbon::now()->format('Y-m-d-His').($isProject ? "-ทั้งโครงการ" : "").".xlsx";
+        $writer->save($file);
+        return redirect($file);
     }
 }

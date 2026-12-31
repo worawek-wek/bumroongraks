@@ -59,7 +59,7 @@
                     <td class="text-center">{{ $key+1 }}</td>
                     <td class="text-center">{{ $monthNames[$row->month].' '.$row->year }}</td>
                     <td class="text-center">{{ $row->invoice_number }}</td>
-                    <td class="text-center">{{ $type[$row->ref_type_id] }}</td>
+                    <td class="text-center">{{ $type[$row->ref_type_id] ?? '-' }}</td>
                     {{-- <td class="text-center text-{{ $row->status->color }}">{{ $row->status->name }}</td> --}}
                     <td class="text-end text-danger">{{ number_format($overdue) }}</td>
                     <td class="text-end">{{ number_format($row->total_amount) }}</td>

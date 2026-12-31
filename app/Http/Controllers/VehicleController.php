@@ -205,96 +205,72 @@ class VehicleController extends Controller
         }
     }
 
-    public function current_datatable(Request $request)
+    // query ยานพาหนะ ใช้ร่วมกันระหว่างหน้าจอ (datatable) และ Excel → แถว/ตัวกรองเดียวกันเสมอ
+    //   $old = false ผู้เช่าปัจจุบัน / true ผู้เช่าเก่า ; $branchIds = สาขา (หน้าจอ = สาขาปัจจุบัน, Excel = exportBranchIds)
+    //   ตัวกรองห้อง = ห้องของรถคันนั้น (room_for_rent ของรถ) — เดิมหน้าผู้เช่าเก่าใช้ rooms.name ที่ไม่ได้ join → SQL error
+    private function vehicleQuery(Request $request, bool $old, array $branchIds)
     {
         $results = Vehicle::orderBy('vehicles.id','DESC')
                             ->join('vehicle_types', 'vehicles.ref_type_id', '=', 'vehicle_types.id')
-                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) {
-                                $query->where('ref_branch_id', session("branch_id"));
+                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) use ($branchIds) {
+                                $query->whereIn('ref_branch_id', $branchIds);
                             })
-                            ->whereHas('room_for_rent.room', function ($query) {
-                                $query->whereIn('rooms.status', [2]);
-                            })
-                            ->whereHas('room_for_rent', function ($query) {
-                                $query->whereIn('status', [1]);
-                            })
-                            ->select('vehicles.*','vehicle_types.name');
+                            // join vehicle_types แล้วต้อง select vehicles.* → id / created_at เป็นของรถ (ไม่ใช่ของประเภทรถ)
+                            ->select('vehicles.*', 'vehicle_types.name');
+        if ($old) {
+            $results->whereHas('room_for_rent', function ($query) {
+                $query->whereIn('status', [0]);
+            });
+        } else {
+            $results->whereHas('room_for_rent.room', function ($query) {
+                        $query->whereIn('rooms.status', [2]);
+                    })
+                    ->whereHas('room_for_rent', function ($query) {
+                        $query->whereIn('status', [1]);
+                    });
+        }
 
         if (@$request->car_registration) {
             $results = $results->where('vehicles.car_registration', 'LIKE', '%' . $request->car_registration . '%');
         }
         if (@$request->room) {
-            $results = $results->whereHas('renter.room_for_rent.room', function ($query) use ($request) {
-                                $query->where('name', 'LIKE', '%' . $request->room . '%');
-                                // $query->whereIn('status', [2]);
+            $results = $results->whereHas('room_for_rent.room', function ($query) use ($request) {
+                                $query->where('rooms.name', 'LIKE', '%' . $request->room . '%');
                             });
         }
-        if (@$request->ref_type_id != "all") {
+        if ($request->filled('ref_type_id') && $request->ref_type_id != "all") {
             $results = $results->where('vehicles.ref_type_id', $request->ref_type_id);
         }
+        return $results;
+    }
 
-        $limit = $request['limit'] ?? 15;
-        $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
-        // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง) ; ห้องเดียวกันคงลำดับเดิม (ล่าสุดก่อน)
-        $results->getCollection()->load('room_for_rent.room.floor')->each(function ($row) {
+    // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง) ; ห้องเดียวกันคงลำดับเดิม (ล่าสุดก่อน)
+    private function vehicleFloorGroupFields($items)
+    {
+        $items->load('room_for_rent.room.floor.building')->each(function ($row) {
             $fgRoom = optional($row->room_for_rent)->room;
             $row->fg_floor_name = optional(optional($fgRoom)->floor)->name;
             $row->fg_building_id = optional(optional($fgRoom)->floor)->ref_building_id;
             $row->fg_room_name = optional($fgRoom)->name;
+            $row->fg_branch_id = optional(optional(optional($fgRoom)->floor)->building)->ref_branch_id;
         });
-        $results = $this->sortByFloorGroup($results, 'fg_room_name');
+    }
 
-
-        $data['list_data'] = $results->appends(request()->query());
-        $data['query'] = request()->query();
-        $data['query']['limit'] = $limit;
-
-        $data['list_data'] = $results;
-        
-        if(@$request->re){
-            return $data['list_data'];
-        }
-
-
-        $results->getCollection()->load(['renter', 'type']); // eager load ที่ view ใช้ต่อแถว กัน N+1 (หลัง re=1 เพื่อให้ JSON เหมือนเดิม)
-        return view('vehicle/current-table', $data);
+    public function current_datatable(Request $request)
+    {
+        return $this->vehicleDatatable($request, false);
     }
     public function old_datatable(Request $request)
     {
-        $results = Vehicle::orderBy('vehicles.id','DESC')
-                            ->join('vehicle_types', 'vehicles.ref_type_id', '=', 'vehicle_types.id')
-                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) {
-                                $query->where('ref_branch_id', session("branch_id"));
-                            })
-                            ->whereHas('room_for_rent', function ($query) {
-                                $query->whereIn('status', [0]);
-                                // $query->whereIn('status', [2]);
-                            });
-                            // ->whereHas('renter.room_for_rent.room', function ($query) {
-                            //     $query->whereIn('rooms.status', [0]);
-                            // });
-        // join vehicle_types แล้วไม่ select → id ของแถวกลายเป็น id ประเภทรถ (ปุ่มรูปภาพจะชี้ผิดคัน)
-        $results = $results->select('vehicles.*', 'vehicle_types.name');
-
-        if (@$request->car_registration) {
-            $results = $results->where('vehicles.car_registration', 'LIKE', '%' . $request->car_registration . '%');
-        }
-        if (@$request->room) {
-            $results = $results->where('rooms.name', 'LIKE', '%' . $request->room . '%');
-        }
-        if (@$request->ref_type_id != "all") {
-            $results = $results->where('vehicles.ref_type_id', $request->ref_type_id);
-        }
+        return $this->vehicleDatatable($request, true);
+    }
+    private function vehicleDatatable(Request $request, bool $old)
+    {
+        $results = $this->vehicleQuery($request, $old, [(int) session("branch_id")]);
 
         $limit = $request['limit'] ?? 15;
         $results = $results->paginate(self::NO_PAGINATE_LIMIT, ['*'], 'page', 1); // ทั้งโปรเจ็คไม่แบ่งหน้า
-        // เรียง ชั้น → ตึก → ห้อง (จัดกลุ่มชั้นแบบผังห้อง) ; ห้องเดียวกันคงลำดับเดิม (ล่าสุดก่อน)
-        $results->getCollection()->load('room_for_rent.room.floor')->each(function ($row) {
-            $fgRoom = optional($row->room_for_rent)->room;
-            $row->fg_floor_name = optional(optional($fgRoom)->floor)->name;
-            $row->fg_building_id = optional(optional($fgRoom)->floor)->ref_building_id;
-            $row->fg_room_name = optional($fgRoom)->name;
-        });
+        $this->vehicleFloorGroupFields($results->getCollection());
         $results = $this->sortByFloorGroup($results, 'fg_room_name');
 
         $data['list_data'] = $results->appends(request()->query());
@@ -302,227 +278,35 @@ class VehicleController extends Controller
         $data['query']['limit'] = $limit;
 
         $data['list_data'] = $results;
-        
+
         if(@$request->re){
             return $data['list_data'];
         }
 
         $results->getCollection()->load(['renter', 'type']); // eager load ที่ view ใช้ต่อแถว กัน N+1 (หลัง re=1 เพื่อให้ JSON เหมือนเดิม)
-        return view('vehicle/old-table', $data);
+        return view($old ? 'vehicle/old-table' : 'vehicle/current-table', $data);
     }
-    public function current_export_excel(Request $request)
+
+    // Excel ยานพาหนะ — 1 แถวต่อรถ 1 คัน เหมือนตารางบนหน้าจอ (วันที่เพิ่มข้อมูล = วันที่เพิ่มรถคันนั้น, ประเภทรถของคันนั้น)
+    private function vehicleExportExcel(Request $request, bool $old)
     {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $branch = Branch::find(session("branch_id"));
         $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
         $branchIds = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (?scope=project)
-        $scopeName = $isProject ? $this->exportScopeName() : $branch->name; // ชื่อไฟล์
+        $scopeName = $isProject ? $this->exportScopeName() : trim((string) optional(Branch::find(session("branch_id")))->name); // หัวรายงาน/ชื่อไฟล์
 
-        $results = Vehicle::orderBy('vehicles.id','DESC')
-                            ->join('vehicle_types', 'vehicles.ref_type_id', '=', 'vehicle_types.id')
-                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) use ($branchIds) {
-                                $query->whereIn('ref_branch_id', $branchIds);
-                            })
-                            ->whereHas('room_for_rent.room', function ($query) {
-                                $query->whereIn('rooms.status', [2]);
-                            })
-                            ->whereHas('room_for_rent', function ($query) {
-                                $query->whereIn('status', [1]);
-                            })
-                            ->select('vehicles.*','vehicle_types.name');
-
-        if (@$request->car_registration) {
-            $results = $results->where('vehicles.car_registration', 'LIKE', '%' . $request->car_registration . '%');
+        $rows = $this->vehicleQuery($request, $old, $branchIds)->get();
+        $this->vehicleFloorGroupFields($rows);
+        $rows->load(['renter', 'type']);
+        $results = $this->sortByFloorGroup($rows, 'fg_room_name'); // ลำดับเดียวกับหน้าจอ
+        if ($isProject) { // ทั้งโครงการ: เรียงตามสาขาก่อน (sortBy คงลำดับเดิมภายในสาขา ; ไม่รู้สาขาไว้ท้ายสุด)
+            $order = array_flip($branchIds);
+            $results = $results->sortBy(fn ($r) => $order[(int) $r->fg_branch_id] ?? PHP_INT_MAX)->values();
         }
-        if (@$request->room) {
-            $results = $results->whereHas('renter.room_for_rent.room', function ($query) use ($request) {
-                                $query->where('name', 'LIKE', '%' . $request->room . '%');
-                                // $query->whereIn('status', [2]);
-                            });
-        }
-        if (@$request->ref_type_id != "all") {
-            $results = $results->where('vehicles.ref_type_id', $request->ref_type_id);
-        }
-        $results = $results->get()->load(['room.room_for_rent_s.renter.vehicles.room_for_rent.room', 'type']); // eager load กัน N+1 (เดิมยิง query ซ้อนหลายชั้นทีละแถว)
-        // สาขาของห้อง (ทั้งโครงการเท่านั้น) — ใช้เติมคอลัมน์สาขา + เรียงตามสาขา (sortBy คงลำดับเดิมภายในสาขา)
-        $vehicleBranchId = fn($v) => optional(optional(optional($v->room)->floor)->building)->ref_branch_id;
-        if ($isProject) {
-            $results->load('room.floor.building');
-            $results = $results->sortBy($vehicleBranchId)->values();
-        }
-        // หัวตาราง
-        $sheet->fromArray([
-            [ 'ข้อมูลยานพาหนะ ' . ($isProject ? $this->exportScopeName() : session('branch_name')) ], // แถวแรก เป็นชื่อสาขา
-            [], // แถวว่าง
-            array_merge($isProject ? ["สาขา"] : [], [ "วันที่เพิ่มข้อมูล", "เลขห้อง", "ผู้เช่า", "ประเภทรถ", "ทะเบียนรถ", "รายละเอียดรถ", "หมายเหตุ" ]) // แถวหัวคอลัมน์
-        ], null, 'A1');
-
-        $rowNum = 4; // เริ่มเขียนข้อมูลแถวที่ 4
-
-        $room_id = null;
-        foreach ($results as $room) {
-            // return $room;
-            // return $room;
-            if($room->ref_renter_id == $room_id){
-                continue;
-            }
-            foreach ($room->room->room_for_rent_s as $rentData) {
-                if($rentData->status == 0){
-                    continue;
-                }
-                $renter = $rentData->renter;
-                $renterName = $renter->prefix . ' ' . $renter->name . ' ' . $renter->surname;
-                $vehicles = $renter->vehicles ?? [];
-
-                $branchCol = $isProject ? [$this->exportBranchName($vehicleBranchId($room))] : []; // คอลัมน์สาขา (ทั้งโครงการ)
-                if (!empty($vehicles)) {
-                    foreach ($vehicles as $vehicle) {
-                        $sheet->fromArray(array_merge($branchCol, [
-                            $rentData->created_at->format('d/m/Y'), // วันที่เพิ่มข้อมูล
-                            $vehicle->room_for_rent->room->name,                             // เลขห้อง
-                            $renterName,                             // ผู้เช่า
-                            $room->type->name,                   // ประเภทรถ
-                            (string) " $vehicle->car_registration",             // ทะเบียนรถ
-                            (string) $vehicle->detail,                        // รายละเอียดรถ
-                            $vehicle->remark                         // หมายเหตุ
-                        ]), null, 'A' . $rowNum);
-                        $rowNum++;
-                    }
-                } else {
-                    // ถ้าไม่มีรถ
-                    $sheet->fromArray(array_merge($branchCol, [
-                        $rentData->created_at->format('Y-m-d'),
-                        $room->name,
-                        $renterName,
-                        '',
-                        '',
-                        '',
-                        ''
-                    ]), null, 'A' . $rowNum);
-                    $rowNum++;
-                }
-            }
-            $room_id = $room->ref_renter_id;
-        }
-
-        // บันทึกไฟล์
-        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
-        $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
-        // ตัวอย่างข้อมูล
-        
-        return $results = Room::whereIn('status', [2])
-                        ->whereHas('room_for_rent_s.renter.vehicles')->with('room_for_rent_s.renter.vehicles')->orderBy('id', 'DESC')
-                        ->whereHas('floor.building', function ($query) {
-                            $query->where('ref_branch_id', session("branch_id"));
-                        })
-                        ->get();
-
-        $branch = Branch::find(session("branch_id"));
-
-        $data = 
-        [
-            [
-                'ข้อมูลยานพาหนะ '.$branch->name
-            ],
-            [
-
-            ],
-            [
-                "วันที่เพิ่มข้อมูล",
-                "เลขห้อง",
-                "ผู้เช่า",
-                "ประเภทรถ",
-                "ทะเบียนรถ",
-                "รายละเอียดรถ",
-                "หมายเหตุ"
-            ]
-        ];
-        // return $data;
-        foreach($results as $row){
-            $data[] = [
-                        date('d/m/Y',strtotime($row->created_at)),
-                        $row->room_for_rent->room->name,
-                        $row->renter->prefix.' '.$row->renter->name.' '.$row->renter->surname,
-                        $row->type->name,
-                        $row->car_registration,
-                        $row->detail,
-                        $row->remark
-                        
-            ];
-        }
-
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        $sheet->fromArray($data);
-        $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
-        for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
-            $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
-        }
-        $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
-            $sheet->getHighestRow()
-        )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
-        \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
-        $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$branch->name".date('m-Y', strtotime('-1 month')).".xlsx");
-    }
-    public function old_export_excel(Request $request)
-    {
-        $spreadsheet = new Spreadsheet();
-        $sheet = $spreadsheet->getActiveSheet();
-        // ตัวอย่างข้อมูล
-        $isProject = $this->exportIsProject(); // ทั้งโครงการ → เพิ่มคอลัมน์สาขา
-        $branchIds = $this->exportBranchIds(); // สาขานี้ / ทั้งโครงการ (?scope=project)
-
-        $results = Vehicle::orderBy('vehicles.id','DESC')
-                            ->join('vehicle_types', 'vehicles.ref_type_id', '=', 'vehicle_types.id')
-                            ->whereHas('renter.room_for_rent.room.floor.building', function ($query) use ($branchIds) {
-                                $query->whereIn('ref_branch_id', $branchIds);
-                            })
-                            ->whereHas('room_for_rent', function ($query) {
-                                $query->whereIn('status', [0]);
-                                // $query->whereIn('status', [2]);
-                            });
-                            // ->whereHas('renter.room_for_rent.room', function ($query) {
-                            //     $query->whereIn('rooms.status', [0]);
-                            // });
-
-        if (@$request->car_registration) {
-            $results = $results->where('vehicles.car_registration', 'LIKE', '%' . $request->car_registration . '%');
-        }
-        if (@$request->room) {
-            $results = $results->where('rooms.name', 'LIKE', '%' . $request->room . '%');
-        }
-        if (@$request->ref_type_id != "all") {
-            $results = $results->where('vehicles.ref_type_id', $request->ref_type_id);
-        }
-
-        $results = $results->get()->load(['room_for_rent.room', 'renter', 'type']); // eager load กัน N+1
-
-        // สาขาของห้อง (ทั้งโครงการเท่านั้น) — ใช้เติมคอลัมน์สาขา + เรียงตามสาขา (sortBy คงลำดับเดิมภายในสาขา)
-        $vehicleBranchId = fn($v) => optional(optional(optional(optional($v->room_for_rent)->room)->floor)->building)->ref_branch_id;
-        if ($isProject) {
-            $results->load('room_for_rent.room.floor.building');
-            $results = $results->sortBy($vehicleBranchId)->values();
-        }
-
-        $branch = Branch::find(session("branch_id"));
-        $scopeName = $isProject ? $this->exportScopeName() : $branch->name; // หัวรายงาน/ชื่อไฟล์
 
         $data =
         [
-            [
-                'ข้อมูลยานพาหนะ '.$scopeName
-            ],
-            [
-
-            ],
+            [ 'ข้อมูลยานพาหนะ'.($old ? 'ผู้เช่าเก่า ' : ' ').$scopeName ],
+            [ ],
             array_merge($isProject ? ["สาขา"] : [], [
                 "วันที่เพิ่มข้อมูล",
                 "เลขห้อง",
@@ -533,36 +317,49 @@ class VehicleController extends Controller
                 "หมายเหตุ"
             ])
         ];
-        // return $data;
         foreach($results as $row){
-            $data[] = array_merge($isProject ? [$this->exportBranchName($vehicleBranchId($row))] : [], [
+            $data[] = array_merge($isProject ? [$this->exportBranchName($row->fg_branch_id)] : [], [
                         date('d/m/Y',strtotime($row->created_at)),
-                        $row->room_for_rent->room->name,
-                        $row->renter->prefix.' '.$row->renter->name.' '.$row->renter->surname,
-                        $row->type->name,
-                        $row->car_registration,
-                        $row->detail,
-                        $row->remark
-
+                        $row->room_for_rent->room->name ?? '-',
+                        trim(($row->renter->prefix ?? '').' '.($row->renter->name ?? '').' '.($row->renter->surname ?? '')),
+                        (string) optional($row->type)->name,
+                        (string) $row->car_registration,
+                        (string) $row->detail,
+                        (string) $row->remark,
             ]);
         }
 
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->fromArray($data);
+        // ทะเบียนรถเป็นข้อความเสมอ (ทะเบียนที่เป็นตัวเลขล้วน เช่น 111 ไม่ให้กลายเป็นตัวเลข)
+        $plateCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($isProject ? 6 : 5);
+        foreach (array_values($results->all()) as $i => $row) {
+            $sheet->setCellValueExplicit($plateCol.($i + 4), (string) $row->car_registration, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        }
         $highestColumnIndex = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestColumn());
         for ($colIndex = 1; $colIndex <= $highestColumnIndex; $colIndex++) {
             $sheet->getColumnDimension(\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex))->setAutoSize(true);
         }
         $sheet->getStyle(
-            'A1:' . 
-            $sheet->getHighestColumn() . 
+            'A1:' .
+            $sheet->getHighestColumn() .
             $sheet->getHighestRow()
         )->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
-        
+
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลยานพาหนะ-$scopeName".date('m-Y', strtotime('-1 month')).".xlsx");
+        // ใส่วันเวลาในชื่อไฟล์ กันเบราว์เซอร์ส่งไฟล์เดิมที่แคชไว้
+        $file = "upload/export_excel/ข้อมูลยานพาหนะ".($old ? 'ผู้เช่าเก่า' : '')."-$scopeName ".date('d-m-Y His').".xlsx";
+        $writer->save($file);
+        return redirect($file);
+    }
+    public function current_export_excel(Request $request)
+    {
+        return $this->vehicleExportExcel($request, false);
+    }
+    public function old_export_excel(Request $request)
+    {
+        return $this->vehicleExportExcel($request, true);
     }
 }

@@ -519,7 +519,7 @@ class UserController extends Controller
         //
     }
 
-    public function exportExcel()
+    public function exportExcel(Request $request)
     {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -527,13 +527,25 @@ class UserController extends Controller
         // ทั้งโครงการ: 1 แถวต่อ 1 สาขาที่พนักงานสังกัด (พนักงานที่อยู่หลายสาขาในโครงการจะมีหลายแถว แยกด้วยคอลัมน์สาขา)
         $isProject = $this->exportIsProject();
         $results = User::join('user_has_branchs', 'users.id', '=', 'user_has_branchs.ref_user_id')
+                      ->leftJoin('positions', 'positions.id', '=', 'user_has_branchs.ref_position_id')
                       ->whereIn('user_has_branchs.ref_branch_id', $this->exportBranchIds())
-                      ->select('users.*', 'user_has_branchs.ref_branch_id as export_branch_id')
+                      ->select('users.*', 'user_has_branchs.ref_branch_id as export_branch_id', 'positions.position_name as export_position_name', 'positions.sort_order as export_position_sort')
                       ->distinct();
+        // ค้นหาเดียวกับหน้าจอ (datatable)
+        if(@$request->search){
+            $results = $results->where(function ($query) use ($request) {
+                                    $query->where('users.name','LIKE','%'.$request->search.'%')
+                                        ->orWhere('users.email','LIKE','%'.$request->search.'%')
+                                        ->orWhere('users.phone','LIKE','%'.$request->search.'%')
+                                        ->orWhere('users.remark','LIKE','%'.$request->search.'%');
+                                });
+        }
         if ($isProject) {
             $results = $results->orderBy('user_has_branchs.ref_branch_id', 'ASC'); // จัดกลุ่มตามสาขา
         }
-        $results = $results->orderBy('users.id','DESC')
+        // เรียงแบบหน้าจอ: ลำดับตำแหน่ง (positions.sort_order) แล้ว users.id
+        $results = $results->orderBy('positions.sort_order', 'ASC')
+                      ->orderBy('users.id','ASC')
                       ->get();
         $data =
         [
@@ -545,10 +557,12 @@ class UserController extends Controller
             array_merge(["ลำดับ"], $isProject ? ["สาขา"] : [], [
                 "ชื่อพนักงาน",
                 "ชื่อผู้ใช้งาน",
-                "อีเมล",
                 "เบอร์โทรศัพท์",
+                "อีเมล",
                 // "เงินเดือน",
-                "วันที่เริ่มทำงาน"
+                "วันที่เริ่มทำงาน",
+                "ตำแหน่ง",
+                "หมายเหตุ"
             ])
         ];
         // return $data;
@@ -556,10 +570,13 @@ class UserController extends Controller
             $data[] = array_merge([$key+1], $isProject ? [$this->exportBranchName($row->export_branch_id)] : [], [
                         $row->name,
                         $row->username,
-                        $row->email,
                         $row->phone,
+                        $row->email,
                         // $row->salary,
-                        date('d/m/Y', strtotime($row->work_start_date)),
+                        // ไม่มีวันที่เริ่มทำงาน → "-" แบบหน้าจอ (เดิมได้ 01/01/1970)
+                        $row->work_start_date ? date('d/m/Y', strtotime($row->work_start_date)) : '-',
+                        (string) $row->export_position_name,
+                        (string) $row->remark,
             ]);
         }
 
@@ -578,8 +595,9 @@ class UserController extends Controller
         
         \App\Support\ExcelAlign::apply($spreadsheet); // ข้อความชิดซ้าย ตัวเลขชิดขวา
         $writer = new WriterXlsx($spreadsheet);
-        $writer->save("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");
-        return redirect("upload/export_excel/ข้อมูลผู้ใช้งาน".date('m-Y', strtotime('-1 month')).".xlsx");
+        $file = "upload/export_excel/ข้อมูลผู้ใช้งาน ".date('d-m-Y His').".xlsx"; // ใส่วันเวลา กันเบราว์เซอร์ส่งไฟล์เดิมที่แคชไว้
+        $writer->save($file);
+        return redirect($file);
     }
 
     

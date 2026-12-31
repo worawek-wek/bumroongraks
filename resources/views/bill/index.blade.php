@@ -278,7 +278,7 @@
                                                         tabindex="0" aria-controls="DataTables_Table_0"
                                                         type="button" aria-haspopup="dialog"
                                                         aria-expanded="false"
-                                                        onclick="window.open('{{$page_url}}/export/excel', '_blank')">
+                                                        onclick="exportBillExcel('{{$page_url}}/export/excel')">
                                                     <span>
                                                     <i class="ti ti-upload"></i> ดาวน์โหลด Excel</span>
                                                 </button>
@@ -288,7 +288,7 @@
                                                         tabindex="0" aria-controls="DataTables_Table_0"
                                                         type="button" aria-haspopup="dialog"
                                                         aria-expanded="false"
-                                                        onclick="window.open('{{$page_url}}/export/excel-summary', '_blank')"
+                                                        onclick="exportBillExcel('{{$page_url}}/export/excel-summary')"
                                                         {{-- onclick="printPdfBill()" --}}
                                                         >
                                                     <span>
@@ -839,6 +839,16 @@
                 }
             });
             // alert(page);
+        }
+        // ดาวน์โหลด Excel ตามตัวกรองเดียวกับรายการบนจอ (เดือน / สถานะ / ตึก / ชั้น / ค้นหา) — ไม่ส่ง limit
+        function exportBillExcel(url) {
+            var params = {};
+            $('.p_search').each(function() {
+                var name = $(this).attr('name');
+                if (!name || name === 'limit') return;
+                params[name] = $(this).val() == null ? '' : $(this).val();
+            });
+            window.open(url + '?' + $.param(params), '_blank');
         }
         function formatThaiMonth(monthStr) {
             const months = [

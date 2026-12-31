@@ -1316,7 +1316,9 @@
                 var date = new Date(year, month - 1, day);
 
                 // เพิ่มเดือนตาม period ที่ใส่
+                var __day = date.getDate(); // บวกเดือนแบบไม่ล้น: 31/01 + 1 เดือน = 28/02 (ไม่ใช่ 03/03)
                 date.setMonth(date.getMonth() + parseInt(period));
+                if (date.getDate() !== __day) date.setDate(0);
 
                 // แปลงวันที่กลับเป็นรูปแบบ day/month/year
                 var newDate = ('0' + date.getDate()).slice(-2) + '/' + ('0' + (date.getMonth() + 1)).slice(-2) + '/' + date.getFullYear();
